@@ -4,6 +4,7 @@ import {
 } from '../builder/compatibility.ts'
 import { useCompatibility, type CompatibilityState } from '../builder/useCompatibility.ts'
 import type { PartInput, PartType } from '../pc-scan/types.ts'
+import { getPartTypeInfo } from '../pc/partCategories.ts'
 import { getPartStatus } from '../pc/partDraft.ts'
 import type { PartDraft } from '../pc/types.ts'
 import type { UpgradePlan } from './upgradeRecommendation.ts'
@@ -69,6 +70,69 @@ export function compatCounts(result: CompatibilityResult | null): CompatCounts {
   return counts
 }
 
+export type CompatibilityAssessment = {
+  tone: 'good' | 'caution' | 'danger' | 'neutral'
+  title: string
+  detail: string
+}
+
+function scopeAction({ unlinked, missing }: PlanCompatibility): string | null {
+  if (unlinked.length) return `내 PC에서 ${getPartTypeInfo(unlinked[0]).label} 항목을 카탈로그에 연결하세요.`
+  if (!missing.length) return null
+  if (missing[0] === 'GPU') return '별도 그래픽카드를 사용한다면 내 PC에 모델을 입력하세요.'
+  if (missing[0] === 'PSU') return '그래픽카드의 전원 조건을 확인하려면 파워를 입력하세요.'
+  if (missing[0] === 'CASE') return '그래픽카드의 장착 공간을 확인하려면 케이스를 입력하세요.'
+  return `내 PC에 ${getPartTypeInfo(missing[0]).label} 정보를 입력하면 관련 규격을 검사할 수 있습니다.`
+}
+
+/** 기본 플랜과 보드 교체안에 같은 판정 기준을 쓴다. 미입력·미검사 행은 검사 건수에 더하지 않는다. */
+export function compatibilityAssessment(compat: PlanCompatibility): CompatibilityAssessment {
+  const { state, result, byIndex } = compat
+  if (state.status === 'loading') return {
+    tone: 'neutral', title: '검사 중…', detail: '선택한 구성의 부품 규격을 대조하고 있습니다.',
+  }
+  if (state.status === 'error') return {
+    tone: 'caution', title: '검사 실패', detail: '호환 여부를 확인하지 못했습니다. 다시 검사해 주세요.',
+  }
+  const action = scopeAction(compat)
+  if (state.status !== 'done' || !result?.checks.length) return {
+    tone: 'neutral', title: state.status === 'idle' ? '검사 전' : '검사 결과 없음',
+    detail: action ?? '검사할 부품 정보를 확인한 뒤 다시 검사해 주세요.',
+  }
+
+  const counts = compatCounts(result)
+  const incompatible = result.checks.find((check) => check.status === 'INCOMPATIBLE')
+  if (incompatible) return {
+    tone: 'danger', title: `비호환 ${counts.INCOMPATIBLE}건`,
+    detail: incompatible.message.trim().replace(/\s+/g, ' ') || '맞지 않는 부품 조합을 변경하세요.',
+  }
+  const pending = result.checks.filter((check) => displayStatus(check) === 'NEEDS_CHECK')
+  if (pending.length) {
+    const priority = pending.find((check) => check.code === 'CPU_BIOS') ?? pending[0]
+    const reason = priority.message.trim().replace(/\s+/g, ' ')
+    return {
+      tone: 'caution', title: `확인 필요 ${counts.NEEDS_CHECK}건`,
+      detail: action && priority.code.includes('CATALOG_LINK') ? action : reason || '아래 검사 항목의 조건을 확인하세요.',
+    }
+  }
+  if (action) return { tone: 'caution', title: '부품 정보 확인 필요', detail: action }
+  const gap = result.checks.find((check) => displayStatus(check) === 'INFO')
+  if (gap) return {
+    tone: 'caution', title: `자료 부족 ${counts.INFO}건`,
+    detail: gap.code === 'CPU_MANUFACTURER_SUPPORT' ? '메인보드 제조사의 CPU 지원 목록을 확인하세요.'
+      : `${gap.code === 'CPU_RAM_CAPACITY' ? 'CPU' : '메인보드'} 제조사에서 최대 메모리 용량을 확인하세요.`,
+  }
+  if (!result.checks.some((check) => check.code === 'CPU_SOCKET' && check.status === 'COMPATIBLE')) {
+    return { tone: 'caution', title: '소켓 확인 필요', detail: 'CPU와 메인보드의 소켓 일치를 검사 결과에서 확인할 수 없습니다.' }
+  }
+  if (byIndex.some((row) => row?.status === 'UNCHECKED') || !byIndex.some((row) => row?.status === 'COMPATIBLE')) {
+    return { tone: 'caution', title: '일부 검사 제외', detail: '검사 결과가 없는 부품의 규격은 따로 확인하세요.' }
+  }
+  return {
+    tone: 'good', title: '검사 항목 호환', detail: '검사한 규격이 일치합니다. 쿨러와 저장장치 등은 별도 확인이 필요합니다.',
+  }
+}
+
 // 검사 항목 코드 → 부품 조합. 순서가 화면 순서다.
 const PAIR_GROUPS: { label: string; match: (code: string) => boolean }[] = [
   { label: 'CPU ↔ 메인보드', match: (code) => code === 'CPU_SOCKET' },
@@ -80,7 +144,7 @@ const PAIR_GROUPS: { label: string; match: (code: string) => boolean }[] = [
   { label: '케이스 ↔ 메인보드·파워', match: (code) => code === 'MOTHERBOARD_CASE_FORM' || code.startsWith('PSU_CASE_') },
 ]
 
-// 조합 한 줄에 보일 짧은 이유. 비호환·확인 필요는 원문을, 참고는 짧은 안내를, 호환은 ':' 뒤 값(예: AM4, DDR4)만 쓴다.
+// 소켓·DDR 등 같은 값을 비교할 때만 '일치'를 붙인다. 전력·치수의 조건부 안내는 보존한다.
 function shortReason(status: CompatStatus, code: string, message: string): string {
   if (status === 'INCOMPATIBLE') return message
   if (status === 'INFO') {
@@ -88,7 +152,7 @@ function shortReason(status: CompatStatus, code: string, message: string): strin
   }
   if (status === 'NEEDS_CHECK') return code.startsWith('CATALOG_LINK') ? '카탈로그 연결 필요' : message
   const value = message.split(':').slice(1).join(':').trim()
-  return value ? `${value} 일치` : '맞음'
+  return value && /일치합니다\s*:/.test(message) ? `${value} 일치` : value || '맞음'
 }
 
 /**
@@ -144,6 +208,10 @@ function localCheckIndexes(check: CompatibilityCheck, drafts: PartDraft[]): numb
 
 /** 요청에 포함한 행의 서버 결과와 요청에서 제외한 행의 로컬 검증을 구분해 표시한다. */
 export function summarizePlanCompatibility(drafts: PartDraft[], plan: UpgradePlan, state: CompatibilityState): PlanCompatibility {
+  return summarizeReplacementCompatibility(drafts, plan.items.flatMap((item) => item.choice ? [item.choice.id] : []), state)
+}
+
+export function summarizeReplacementCompatibility(drafts: PartDraft[], replacementIds: string[], state: CompatibilityState): PlanCompatibility {
   const result = state.status === 'done' ? state.result : null
   const fieldIndexes = requestedFieldIndexes(drafts)
   const localChecks = new Map(localCompatibilityChecks(drafts).map((check) => [check.code, check]))
@@ -158,20 +226,21 @@ export function summarizePlanCompatibility(drafts: PartDraft[], plan: UpgradePla
       if (status !== 'COMPATIBLE' && !found[index].messages.includes(check.message)) found[index].messages.push(check.message)
     }
   }
+  const filled = drafts.filter((draft) => getPartStatus(draft) !== 'empty')
   const byIndex: PartCompat[] = drafts.map((draft, index) => {
-    if (!CHECKED_TYPES.includes(draft.type)) return null
+    if (!CHECKED_TYPES.includes(draft.type) || getPartStatus(draft) === 'empty') return null
     if (!draft.catalogProductId) return { status: 'UNCHECKED', messages: [] }
     if (!result) return null
     const status = (Object.keys(RANK) as CompatStatus[]).find((key) => RANK[key] === found[index].rank) ?? 'UNCHECKED'
     return { status, messages: found[index].messages }
   })
-  const replaced = new Set(plan.items.flatMap((item) => item.choice ? [item.choice.id] : []))
+  const replaced = new Set(replacementIds)
   const badReplacedIds = [...new Set(drafts.filter((draft, index) => draft.catalogProductId && replaced.has(draft.catalogProductId)
     && byIndex[index]?.status === 'INCOMPATIBLE').map((draft) => draft.catalogProductId!))]
   return {
     state, result, byIndex, badReplacedIds,
-    unlinked: CHECKED_TYPES.filter((type) => drafts.some((draft) => draft.type === type && !draft.catalogProductId)),
-    missing: CHECKED_TYPES.filter((type) => !drafts.some((draft) => draft.type === type)),
+    unlinked: CHECKED_TYPES.filter((type) => filled.some((draft) => draft.type === type && !draft.catalogProductId)),
+    missing: CHECKED_TYPES.filter((type) => !filled.some((draft) => draft.type === type)),
   }
 }
 

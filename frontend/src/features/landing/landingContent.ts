@@ -110,7 +110,7 @@ export function nameInitial(name: string): string {
   return Array.from(name.trim())[0] ?? '?'
 }
 
-// 랜딩 테마는 이 화면에서만 쓰는 사용자 편의 설정이다. 저장하지 못하면 다크로 시작한다.
+// 홈과 PC 화면에서 함께 쓰는 테마. 저장하지 못하면 다크로 시작한다.
 export type LandingTheme = 'dark' | 'light'
 const themeKey = 'pc-upgrade-lab.landing-theme'
 

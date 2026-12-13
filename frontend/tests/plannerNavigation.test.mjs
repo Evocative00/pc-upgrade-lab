@@ -10,16 +10,18 @@ import ts from 'typescript'
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url))
 const GIB = 1024 ** 3
 
-test('추천 행에서 현재가, 지난 판매가와 참고 추정가가 서로 구분된다', () => {
+test('추천 행에 서버가 구분한 가격 종류와 한국 관측일 또는 추정 근거가 표시된다', () => {
   const h = harness()
   const { PriceLine } = h.load('features/planner/UpgradeRecommendationPanel.tsx')
   const product = { priceKrw: 200000, priceSource: '판매처 예시', priceUrl: 'https://example.com/product' }
   const current = text(h.paint(PriceLine, { product: { ...product, priceKind: 'CURRENT' } }))
+  const stale = text(h.paint(PriceLine, { product: { ...product, priceKind: 'STALE', observedAt: '2026-10-10T23:00:00Z' } }))
   const past = text(h.paint(PriceLine, { product: { ...product, priceKind: 'PAST', observedAt: '2026-10-11T00:00:00Z' } }))
-  const estimate = text(h.paint(PriceLine, { product: { ...product, priceKind: 'ESTIMATE' } }))
-  assert.match(current, /현재가 · 판매처 예시/)
-  assert.match(past, /지난 판매가 · 10\/11 관측 · 판매처 예시/)
-  assert.match(estimate, /참고 추정가/)
+  const estimate = text(h.paint(PriceLine, { product: { ...product, priceKind: 'ESTIMATE', estimateBasis: 'LAUNCH_PRICE' } }))
+  assert.match(current, /현재가 · 관측일 미상 · 판매처 예시/)
+  assert.match(stale, /48시간 경과 판매가 · 2026-10-11 관측 · 판매처 예시/)
+  assert.match(past, /지난 판매가 · 2026-10-11 관측 · 판매처 예시/)
+  assert.match(estimate, /참고 추정가 · 출시가/)
   assert.doesNotMatch(estimate, /판매처 예시/)
 })
 
@@ -95,14 +97,145 @@ test('직접 입력한 게임은 조합 완료 후 Enter로 추가하고 선택 
   tree = h.paint(UpgradePlanner, props)
   assert.equal(input(tree).props.value, '')
   assert.equal(button(tree, '진단 결과 보기 →').props.disabled, false)
+  assert.match(text(tree), /목록에 없는 게임은 사양 자료가 없어 진단과 추천 계산에서 제외됩니다/)
   remove(tree).props.onClick()
   tree = h.paint(UpgradePlanner, props)
   assert.equal(remove(tree), undefined)
   assert.equal(button(tree, '진단 결과 보기 →').props.disabled, true)
 })
 
+// 후보가 없는 상태와 직접 편집 가능한 추천 상태를 구별한다.
+function catalogWithCpu(type) {
+  const time = '2026-11-02T00:00:00Z'
+  const items = type === 'CPU' ? [{ id: 'cpu3900', type, manufacturer: 'AMD', modelName: 'Ryzen 9 3900X',
+    currentPrice: { amountKrw: 400_000, sourceName: 'TEST', sourceUrl: 'https://example.com', observedAt: time },
+    priceStatus: { origin: 'SHARED', lookupStatus: 'OK', freshness: 'FRESH', catalogVersion: 'test',
+      checkedAt: time, lastSuccessAt: time, includedInTotal: true } }] : []
+  return { items, page: 0, size: 100, totalElements: items.length, totalPages: items.length, attributions: [],
+    specifications: items.length ? { cpu3900: { socketCode: 'AM4', coreCount: 12 } } : {} }
+}
+
+test('같은 GPU 상품을 재사용해도 Blender와 영상 편집의 추천과 배율 기준이 바뀐다', async () => {
+  const h = harness({ realPlanner: true, searchCatalog: async type => {
+    assert.equal(type, 'GPU')
+    const sample = catalogWithCpu('CPU').items[0]
+    const items = [
+      { ...sample, type, manufacturer: 'MSI', id: 'render', modelName: 'GeForce RTX 5060' },
+      { ...sample, type, manufacturer: 'Sapphire', id: 'video', modelName: 'Radeon RX 7700 XT' },
+    ]
+    return { items, page: 0, size: 100, totalElements: 2, totalPages: 1, attributions: [],
+      specifications: { render: { vramBytes: 8 * GIB }, video: { vramBytes: 12 * GIB } } }
+  } })
+  const { useUpgradePlan } = h.load('features/planner/useUpgradePlan.ts')
+  const { UpgradeRecommendationPanel } = h.load('features/planner/UpgradeRecommendationPanel.tsx')
+  const { defaultGoal } = h.load('features/planner/plannerGoal.ts')
+  const parts = [part('CPU', 'Ryzen 7 5800X', { cores: 8 }), part('GPU', 'GeForce GTX 1650', { vramBytes: 4 * GIB }),
+    part('RAM', 'DDR4', { capacityBytes: 32 * GIB })]
+  function Probe({ program }) {
+    const goal = { ...defaultGoal(), purpose: 'CREATION', programs: [program] }
+    const props = { parts, goal, option: 'BALANCED', overrides: {}, excludedIds: [], excludedCount: 0 }
+    return UpgradeRecommendationPanel({ ...props, state: useUpgradePlan({ ...props, enabled: true }) })
+  }
+  const paint = program => h.paint(Probe, { program })
+  paint('Blender')
+  await settle()
+  const render = paint('Blender')
+  assert.match(text(render), /GPU 렌더 점수 약 8\.7배/)
+  assert.match(text(render), /GPU 약 5~9초/)
+  assert.match(text(find(render, node => node.props?.['aria-checked'] === true)), /RTX 5060/)
+  const video = paint('Premiere Pro')
+  assert.match(text(video), /GPU 상대 점수 약 4\.2배/)
+  assert.match(text(find(video, node => node.props?.['aria-checked'] === true)), /RX 7700 XT/)
+  assert.deepEqual(h.calls.map(call => call.type), ['GPU'])
+})
+
+test('개발 추가 비교는 CPU만 조회하며 Docker의 동시 실행 수 대신 컴파일 시간을 보여 준다', async () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async type => catalogWithCpu(type) })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const stateKey = 'pc:1:'
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'DEVELOPMENT', programs: ['Docker·가상 머신'] },
+    defaultGoal, isUpgradeGoal)
+  const paint = () => h.paint(UpgradePlanner, { stateKey, pcName: '개발 PC', onBackToPc() {},
+    parts: [part('CPU', 'Ryzen 5 5600', { cores: 6 }), part('RAM', 'DDR4', { capacityBytes: 32 * GIB })] })
+  button(paint(), '추가 성능 향상 비교').props.onClick()
+  paint()
+  paint()
+  await settle()
+  const tree = paint()
+  assert.deepEqual(h.calls.map(call => call.type), ['CPU'])
+  assert.match(text(tree), /Docker·가상 머신 · 컴파일 시간/)
+  assert.match(text(tree), /예상 컴파일 처리량 약 1\.8배/)
+  assert.doesNotMatch(text(tree), /CPU와 그래픽카드의 추가 성능/)
+})
+
+test('빈 상품 목록에는 0원 비교안 대신 재조회가 보이고, 다시 조회해 상품을 받으면 비교한다', async () => {
+  let ready = false
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4',
+    searchCatalog: async (type) => catalogWithCpu(ready ? type : '') })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const stateKey = 'pc:1:'
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'OFFICE', programs: ['브라우저 탭'] }, defaultGoal, isUpgradeGoal)
+  const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 5600')], onBackToPc() {} }
+  h.paint(UpgradePlanner, props)
+  await settle()
+  let tree = h.paint(UpgradePlanner, props)
+  assert.match(text(tree), /비교할 상품 정보가 부족합니다/)
+  assert.match(text(tree), /선택한 용도의 진단 자료가 없어/)
+  assert.doesNotMatch(text(tree), /₩0|최종 구성/)
+  assert.equal(elements(tree).some((item) => item.props?.role === 'radio'), false)
+  ready = true
+  button(tree, '다시 조회').props.onClick()
+  h.paint(UpgradePlanner, props)
+  await settle()
+  tree = h.paint(UpgradePlanner, props)
+  assert.match(text(tree), /세 가지 안의 교체 부품이 같습니다/)
+  const radios = elements(tree).filter((item) => item.props?.role === 'radio')
+  assert.deepEqual(radios.map((item) => item.props.tabIndex), [-1, 0, -1])
+  assert.match(text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약')), /₩400,000/)
+  let focused, prevented = false
+  radios[1].props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented = true },
+    currentTarget: { parentElement: { querySelectorAll() { return radios.map((_, i) => ({ focus() { focused = i } })) } } } })
+  assert.equal(focused, 2)
+  assert.ok(prevented)
+  tree = h.paint(UpgradePlanner, props)
+  assert.match(text(find(tree, (item) => item.props?.role === 'radio' && item.props['aria-checked'])), /^최고 성능/)
+})
+
+test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상품을 유지한다', async () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4',
+    searchCatalog: async (type) => catalogWithCpu(type) })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const stateKey = 'pc:1:'
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'GAME', games: ['발로란트'] }, defaultGoal, isUpgradeGoal)
+  const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 1600')], onBackToPc() {} }
+  const estimates = h.load('features/planner/frameEstimate.ts')
+  estimates.estimateGameFrames = () => [{ preset: { label: '높음' }, low: 54, high: 66, target: 'BORDERLINE' }]
+  const compatibility = h.load('features/builder/useCompatibility.ts')
+  compatibility.useCompatibility = () => ({ status: 'error', message: '호환성 검사 실패' })
+  h.paint(UpgradePlanner, props)
+  await settle()
+  let tree = h.paint(UpgradePlanner, props)
+  const summary = (value) => text(find(value, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
+  assert.match(summary(tree), /목표 경계/)
+  assert.doesNotMatch(summary(tree), /목표 미달/)
+  assert.match(summary(tree), /검사 실패/)
+  const before = h.calls.length
+  compatibility.useCompatibility = () => ({ status: 'loading' })
+  button(tree, '호환성 다시 검사').props.onClick()
+  tree = h.paint(UpgradePlanner, props)
+  assert.match(summary(tree), /검사 중/)
+  assert.match(summary(tree), /₩400,000/)
+  assert.equal(h.calls.length, before)
+})
+
 test('선택된 추천 안을 다시 눌러도 직접 바꾼 부품을 유지하며 되돌리기에서만 초기화한다', async () => {
-  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4' })
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => catalogWithCpu(type) })
   const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
   const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
   const { KEEP, isPlanOverrides } = h.load('features/planner/upgradeRecommendation.ts')
@@ -115,7 +248,10 @@ test('선택된 추천 안을 다시 눌러도 직접 바꾼 부품을 유지하
   h.paint(UpgradePlanner, props)
   await new Promise(setImmediate)
   let tree = h.paint(UpgradePlanner, props)
-  find(tree, (node) => node.props?.role === 'radio' && node.props['aria-checked']).props.onClick()
+  const selected = find(tree, (node) => node.props?.role === 'radio' && node.props['aria-checked'])
+  assert.match(text(selected), /직접 수정.*현재 구성 유지/)
+  assert.doesNotMatch(text(selected), /₩400,000/)
+  selected.props.onClick()
   tree = h.paint(UpgradePlanner, props)
   assert.deepEqual(pageStateStore().read(`${stateKey}planOverrides`, {}, isPlanOverrides), overrides)
   button(tree, '추천대로 되돌리기').props.onClick()
@@ -125,9 +261,9 @@ test('선택된 추천 안을 다시 눌러도 직접 바꾼 부품을 유지하
 test('진단에서 먼저 시작한 상품 조회를 추천 단계와 세 가지 추천 안에서 이어 쓴다', async () => {
   let release
   const pending = new Promise((resolve) => { release = resolve })
-  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=3', searchCatalog: async () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=3', searchCatalog: async (type) => {
     await pending
-    return { items: [], page: 0, size: 100, totalElements: 0, totalPages: 0, attributions: [] }
+    return catalogWithCpu(type)
   } })
   const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
   const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
@@ -171,6 +307,312 @@ for (const status of ['loading', 'error']) {
     assert.doesNotMatch(text(tree), /최종 구성|호환성 (호환|비호환|확인 필요)|검사 제외/)
   })
 }
+
+test('혼합 가격의 재확인 금액은 현재가를 빼고, 펼치면 전체 합계의 근거가 표시된다', () => {
+  const h = harness()
+  const { PlanSummary } = h.load('features/planner/PlanSummary.tsx')
+  const props = {
+    label: '기본안', costLabel: '교체 비용', budgetWon: 1200000, totalKrw: 1188860,
+    products: [{ priceKind: 'STALE', priceKrw: 668860 }, { priceKind: 'CURRENT', priceKrw: 120000 },
+      { priceKind: 'PAST', priceKrw: 400000 }],
+    performance: { tone: 'good', title: '사양 기준 충족', detail: '제원 충족' },
+    compat: { state: { status: 'idle' }, unlinked: [], missing: ['CASE'], result: null, byIndex: [] },
+  }
+  const paint = () => h.paint(PlanSummary, props)
+  let tree = paint()
+  const disclosure = (root) => find(root, (item) => item.props?.['aria-controls'])
+  assert.equal(disclosure(tree).props['aria-expanded'], false)
+  assert.match(text(disclosure(tree)), /구매가 재확인 2개 · ₩1,068,860/)
+  disclosure(tree).props.onClick()
+  tree = paint()
+  const breakdown = find(tree, (item) => item.props?.id === disclosure(tree).props['aria-controls'])
+  assert.equal(breakdown.props.hidden, false)
+  assert.match(text(breakdown), /현재가 1개 ₩120,000.*48시간 경과 판매가 1개 ₩668,860.*지난 판매가 1개 ₩400,000/)
+  assert.match(text(tree), /₩1,188,860.*예산 잔액 ₩11,140/)
+  disclosure(tree).props.onClick()
+  assert.equal(disclosure(paint()).props['aria-expanded'], false)
+})
+
+test('교체안의 성능이 충분해도 비호환이면 같은 조합의 모든 비교 카드에 경고를 표시한다', async () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => catalogWithCpu(type) })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  pageStateStore().write('pc:1:goal', { ...defaultGoal(), purpose: 'CREATION', programs: ['Blender'] }, defaultGoal, isUpgradeGoal)
+  const parts = [part('CPU', 'Ryzen 5 1600', { cores: 6 }), part('MOTHERBOARD', 'MSI B350'),
+    part('RAM', 'DDR4', { capacityBytes: 16 * GIB }, 2), part('GPU', 'GeForce RTX 4070', { vramBytes: 12 * GIB })]
+  const compatibility = h.load('features/builder/useCompatibility.ts')
+  compatibility.useCompatibility = () => ({ status: 'done', result: { status: 'INCOMPATIBLE', checks: [
+    { code: 'CPU_BIOS', status: 'INCOMPATIBLE', message: '현재 보드에서 지원하지 않는 CPU입니다.', affectedFields: ['cpuProductId'] },
+  ] } })
+  const paint = () => h.paint(UpgradePlanner, { stateKey: 'pc:1:', pcName: '작업용 PC', parts, onBackToPc() {} })
+  paint()
+  await settle()
+  const tree = paint()
+  const summary = find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약')
+  assert.match(text(summary), /부품 변경 후 재평가 필요.*비호환 1건.*지원하지 않는 CPU/)
+  const radios = elements(tree).filter((item) => item.props?.role === 'radio')
+  assert.equal(radios.length, 3)
+  for (const choice of radios) assert.match(text(choice), /비호환 · 부품 변경 필요/)
+  compatibility.useCompatibility = () => ({ status: 'loading' })
+  const changed = paint()
+  assert.doesNotMatch(text(changed), /비호환 · 부품 변경 필요/)
+  assert.match(text(changed), /검사 중/)
+})
+
+test('메인보드 대안은 열 때만 조회하고 호환성 재시도·다른 조합 비교 후 기존 PC와 추천을 보존한다', async () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => {
+    const item = catalogWithCpu('CPU').items[0]
+    const product = (id, modelName, amountKrw) => ({ ...item, id, type, manufacturer: '', modelName,
+      currentPrice: { ...item.currentPrice, amountKrw } })
+    const items = type === 'CPU' ? [product('intel', 'Core i5-14600KF', 348680)]
+      : type === 'MOTHERBOARD' ? [product('asus', 'ASUS PRIME H610M-K D4', 77400), product('msi', 'MSI PRO B760M-P DDR4', 125090)] : []
+    const board = { socketCode: 'LGA1700', memoryType: 'DDR4', memoryFormFactor: 'DIMM', maxMemoryBytes: 128 * GIB }
+    return { ...catalogWithCpu(''), items, totalElements: items.length, totalPages: Number(items.length > 0),
+      specifications: { intel: { socketCode: 'LGA1700', coreCount: 14, hasIntegratedGraphics: false },
+        asus: { ...board, memorySlotCount: 2 }, msi: { ...board, memorySlotCount: 4 } } }
+  } })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const checks = []
+  h.load('features/builder/compatibility.ts').checkCompatibility = async (request) => {
+    checks.push(request.motherboardProductId)
+    if (checks.length === 1) throw new Error('일시적인 검사 오류')
+    const affectedFields = ['cpuProductId', 'motherboardProductId']
+    return { status: 'NEEDS_CHECK', checks: [
+      { code: 'CPU_SOCKET', status: 'COMPATIBLE', message: '소켓 일치', affectedFields },
+      { code: 'CPU_BIOS', status: 'NEEDS_CHECK', message: 'BIOS 버전 확인 필요', affectedFields },
+    ] }
+  }
+  const stateKey = 'pc:1:'
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'GAME', games: ['사이버펑크 2077'] }, defaultGoal, isUpgradeGoal)
+  const parts = [part('CPU', 'Core i5-10400F', { cores: 6 }), part('MOTHERBOARD', 'ASUS PRIME B460M-A'),
+    part('RAM', 'DDR4', { capacityBytes: 16 * GIB }, 2), part('GPU', 'GeForce RTX 4070', { vramBytes: 12 * GIB })]
+  const original = structuredClone(parts)
+  const paint = () => h.paint(UpgradePlanner, { stateKey, pcName: '기존 PC', parts, onBackToPc() {} })
+  const refresh = async () => { paint(); await settle(); return paint() }
+  let tree = await refresh()
+  const initial = text(tree)
+  assert.deepEqual(h.calls.map(({ type }) => type), ['CPU'])
+  button(tree, '메인보드 교체 대안 보기').props.onClick()
+  await refresh()
+  tree = await refresh()
+  assert.match(text(tree), /현재 구성 · Core i5-10400F · ASUS PRIME B460M-A/)
+  assert.match(text(tree), /일시적인 검사 오류/)
+  button(tree, '호환성 다시 검사').props.onClick()
+  tree = await refresh()
+  assert.match(text(tree), /₩426,080/)
+  assert.match(text(tree), /현재가 기준 · 예산 잔액 ₩373,920/)
+  assert.match(text(tree), /기존 메모리 재사용 예상/)
+  const platform = text(find(tree, (node) => node.props?.['aria-label'] === '메인보드 교체 대안 요약'))
+  assert.match(platform, /확인 필요 1건.*BIOS 버전 확인 필요/)
+  assert.match(platform, /목표 충족 예상/)
+  button(tree, '다음 조합 검사').props.onClick()
+  tree = await refresh()
+  assert.match(text(tree), /₩473,770/)
+  button(tree, '이전 조합').props.onClick()
+  tree = await refresh()
+  assert.match(text(tree), /₩426,080/)
+  button(tree, '다음 조합').props.onClick()
+  tree = await refresh()
+  assert.match(text(tree), /₩473,770/)
+  assert.deepEqual(checks, ['asus', 'asus', 'msi'])
+  assert.deepEqual(h.calls.map(({ type }) => type).sort(), ['CPU', 'MOTHERBOARD', 'RAM'])
+  button(tree, '대안 접기').props.onClick()
+  assert.equal(text(paint()), initial)
+  assert.deepEqual(parts, original)
+})
+
+function premierePlanner({ ram, budgetWon = 920_000, videoResolution = '4K', noPrice = false,
+  saleAmount = () => 939_000, onBackToPc = () => {} }) {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => {
+    if (type !== 'RAM') return catalogWithCpu(type)
+    const sample = catalogWithCpu('CPU').items[0]
+    const sale = { ...sample, type, manufacturer: '판매처', modelName: 'DDR5 32GB', id: 'sale',
+      currentPrice: noPrice ? null : { ...sample.currentPrice, amountKrw: saleAmount() } }
+    const reference = { ...sale, id: 'ref', manufacturer: '참고', currentPrice: null,
+      referenceEstimate: noPrice ? null : { amountKrw: 919_000, moduleCount: 2 } }
+    const spec = { moduleCount: 2, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR5' }
+    return { items: [sale, reference], page: 0, size: 100, totalElements: 2, totalPages: 1, attributions: [],
+      specifications: { sale: spec, ref: spec } }
+  } })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const stateKey = 'pc:1:'
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'CREATION', programs: ['Premiere Pro'],
+    videoResolution, budgetWon }, defaultGoal, isUpgradeGoal)
+  const props = { stateKey, pcName: '편집 PC', parts: [part('CPU', 'Ryzen 5 7600'),
+    part('GPU', 'GeForce RTX 4060', { vramBytes: 8 * GIB }), ram], onBackToPc }
+  return { paint: () => h.paint(UpgradePlanner, props), calls: h.calls, store: pageStateStore(), stateKey, load: h.load,
+    goal: () => pageStateStore().read(`${stateKey}goal`, defaultGoal, isUpgradeGoal) }
+}
+
+test('선택한 작업 기준을 충족하면 상품 조회 없이 구성 유지를 안내하고 추가 비교만 별도 요청한다', async () => {
+  const { paint, calls } = premierePlanner({ videoResolution: 'FHD', ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
+  const tree = paint()
+  await settle()
+  assert.equal(calls.length, 0)
+  assert.match(text(tree), /확인한 기준은 현재 구성으로 충족합니다/)
+  assert.match(text(tree), /Premiere Pro · RAM·VRAM 기준 충족/)
+  assert.match(text(tree), /RAM 16GB · VRAM 4GB/)
+  assert.doesNotMatch(text(tree), /확인 필요: CPU|상품 정보가 부족|제품과 가격을 불러오는 중/)
+  button(tree, '추가 성능 향상 비교').props.onClick()
+  paint()
+  paint()
+  await settle()
+  assert.deepEqual(calls.map((call) => call.type), ['CPU', 'GPU'])
+  button(paint(), '현재 구성 유지').props.onClick()
+  assert.match(text(paint()), /확인한 기준은 현재 구성으로 충족합니다/)
+})
+
+test('RAM 규격 불명·규격 불일치·가격 누락을 각각 다른 사유로 표시한다', async () => {
+  for (const [name, noPrice, expected] of [['미상', false, /내 PC의 DDR 규격 확인 필요/],
+    ['DDR4', false, /규격 불일치 2개/], ['DDR5', true, /가격 미확인 2개/]]) {
+    const { paint, calls } = premierePlanner({ ram: part('RAM', name, { capacityBytes: 16 * GIB }), noPrice })
+    paint()
+    await settle()
+    const tree = paint()
+    assert.deepEqual(calls.map((call) => call.type), ['RAM'])
+    assert.match(text(tree), expected)
+    assert.doesNotMatch(text(tree), /예산 부족|최종 구성|₩0/)
+  }
+})
+
+function clickRecovery(tree, label) {
+  const matches = elements(tree).filter((node) => node.type === 'button' && text(node) === label)
+  assert.equal(matches.length, 1, label)
+  const { disabled, 'aria-disabled': ariaDisabled, onClick } = matches[0].props
+  assert.ok(!disabled && String(ariaDisabled) !== 'true', label)
+  onClick()
+}
+
+test('추천 복구로 예산을 올리면 추천 플랜과 입력값이 함께 바뀌고 상품 재조회 없이 이전 조건으로 복원된다', async () => {
+  const { paint, calls, store, stateKey, load, goal } = premierePlanner({ ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
+  const { isPlanOption } = load('features/planner/upgradeRecommendation.ts')
+  const { isString } = load('lib/pageState.ts')
+  const budget = () => store.read(`${stateKey}budgetText`, '', isString)
+  const option = () => store.read(`${stateKey}planOption`, null, isPlanOption)
+  const selected = (tree) => text(find(tree, (item) => item.props?.role === 'radio' && item.props['aria-checked']))
+  const initialGoal = goal()
+  store.write(`${stateKey}planOption`, 'VALUE', 'BALANCED', isPlanOption)
+  store.write(`${stateKey}budgetText`, '920000', '', isString)
+  paint()
+  await settle()
+  const initial = paint()
+  assert.match(selected(initial), /^가성비/)
+  assert.doesNotMatch(text(initial), /편집 FHD 적용/)
+  clickRecovery(initial, '₩939,000으로 다시 추천')
+  const changed = paint()
+  assert.match(selected(changed), /^추천/)
+  assert.equal(option(), 'BALANCED')
+  assert.equal(budget(), '939000')
+  assert.deepEqual(goal(), { ...initialGoal, budgetWon: 939_000 })
+  const summary = text(find(changed, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
+  assert.match(summary, /₩939,000/)
+  assert.match(summary, /16GB → 32GB/)
+  clickRecovery(changed, '이전 조건으로 복원')
+  const restored = paint()
+  assert.match(selected(restored), /^가성비/)
+  assert.match(text(restored), /₩19,000 부족/)
+  assert.equal(option(), 'VALUE')
+  assert.equal(budget(), '920000')
+  assert.deepEqual(goal(), initialGoal)
+  await settle()
+  assert.deepEqual(calls.map((call) => call.type), ['RAM'])
+})
+
+test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지하고 4K로 복원하면 다시 조회한 가격을 쓴다', async () => {
+  let price = 5_010_000
+  const { paint, calls, goal } = premierePlanner({
+    ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }), budgetWon: 200_000, saleAmount: () => price,
+  })
+  const original = goal()
+  paint()
+  await settle()
+  const initial = paint()
+  assert.doesNotMatch(text(initial), /으로 다시 추천/)
+  clickRecovery(initial, '편집 FHD 적용')
+  const maintained = paint()
+  assert.deepEqual(goal(), { ...original, videoResolution: 'FHD' })
+  assert.match(text(maintained), /확인한 기준은 현재 구성으로 충족합니다/)
+  await settle()
+  assert.deepEqual(calls.map((call) => call.type), ['RAM'])
+  price = 180_000
+  clickRecovery(maintained, '이전 조건으로 복원')
+  paint()
+  paint()
+  await settle()
+  const restored = paint()
+  assert.deepEqual(goal(), original)
+  assert.deepEqual(calls.map((call) => call.type), ['RAM', 'RAM'])
+  const summary = text(find(restored, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
+  assert.match(summary, /₩180,000/)
+  assert.match(summary, /16GB → 32GB/)
+  assert.doesNotMatch(text(restored), /이전 조건으로 복원|편집 FHD 적용/)
+})
+
+test('추천 복구에서 가격 누락은 재조회하고 DDR 정보 누락은 내 PC 확인으로 연결한다', async () => {
+  for (const noPrice of [true, false]) {
+    let visits = 0
+    const { paint, calls } = premierePlanner({ ram: part('RAM', noPrice ? 'DDR5' : '미상', { capacityBytes: 16 * GIB }),
+      noPrice, onBackToPc: () => { visits++ } })
+    paint()
+    await settle()
+    const tree = paint()
+    assert.doesNotMatch(text(tree), /으로 다시 추천|편집 FHD 적용|참고 추정가까지 비교/)
+    const unwanted = noPrice ? '내 PC 정보 확인' : '다시 조회'
+    assert.equal(elements(tree).some((node) => node.type === 'button' && text(node) === unwanted), false)
+    clickRecovery(tree, noPrice ? '다시 조회' : '내 PC 정보 확인')
+    paint()
+    await settle()
+    assert.equal(visits, noPrice ? 0 : 1)
+    assert.deepEqual(calls.map((call) => call.type), noPrice ? ['RAM', 'RAM'] : ['RAM'])
+  }
+})
+
+for (const selection of ['KEEP', 'removed-product']) {
+  test(`추천 복구에서 교체 후보가 없어도 직접 선택(${selection})을 해제할 수 있다`, async () => {
+    const { paint, calls, store, stateKey, load } = premierePlanner({ ram: part('RAM', '미상', { capacityBytes: 16 * GIB }) })
+    const { isPlanOverrides } = load('features/planner/upgradeRecommendation.ts')
+    const { isBoolean } = load('lib/pageState.ts')
+    const key = `${stateKey}planOverrides`
+    store.write(key, { RAM: selection }, {}, isPlanOverrides)
+    store.write(`${stateKey}includeEstimates`, true, false, isBoolean)
+    paint()
+    await settle()
+    const initial = paint()
+    assert.equal(button(initial, '관측가 우선으로 복원').props.disabled, true)
+    clickRecovery(initial, '추천대로 되돌리기')
+    const restored = paint()
+    assert.deepEqual(store.read(key, {}, isPlanOverrides), {})
+    assert.doesNotMatch(text(restored), /추천대로 되돌리기/)
+    assert.match(text(restored), /내 PC 정보 확인/)
+    clickRecovery(restored, '관측가 우선으로 복원')
+    assert.equal(store.read(`${stateKey}includeEstimates`, true, isBoolean), false)
+    assert.deepEqual(calls.map((call) => call.type), ['RAM'])
+  })
+}
+
+test('추정가 전환은 현재 상품 목록에서 예산 내 조합을 다시 계산하고 복원한다', async () => {
+  const { paint, calls } = premierePlanner({ ram: part('RAM', '미상', { capacityBytes: 16 * GIB, smbiosMemoryType: 34 }) })
+  paint()
+  await settle()
+  const initial = paint()
+  assert.match(text(initial), /₩19,000 부족/)
+  assert.match(text(find(initial, (item) => item.props?.['aria-label'] === '추천 조건 안내')), /₩919,000/)
+  const summary = (tree) => text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
+  assert.match(summary(initial), /교체 없음/)
+  clickRecovery(initial, '참고 추정가까지 비교')
+  const expanded = paint()
+  assert.match(summary(expanded), /₩919,000/)
+  assert.match(summary(expanded), /16GB → 32GB/)
+  assert.match(summary(expanded), /참고 추정가 포함/)
+  clickRecovery(expanded, '관측가 우선으로 복원')
+  assert.match(summary(paint()), /교체 없음/)
+  assert.deepEqual(calls.map((call) => call.type), ['RAM'])
+})
 
 test('사양이 미확인인 추천 화면은 부족 부품이 없어도 목표 충족을 확정하지 않는다', () => {
   const h = harness()

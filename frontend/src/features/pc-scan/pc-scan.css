@@ -1,16 +1,39 @@
-.pc-scan { margin: 32px 20px; padding: 28px; border: 1px solid var(--border); border-radius: 16px; text-align: left; }
+.pc-scan {
+  padding: 14px 20px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+  text-align: left;
+  font-size: 14px;
+}
 .pc-scan p { margin: 12px 0; line-height: 1.6; }
 .pc-scan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0; }
-.pc-scan button { padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font: inherit; }
 .pc-scan :is(button, a):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .pc-scan-table-wrap { overflow-x: auto; margin: 20px 0; }
 .pc-scan table { width: 100%; border-collapse: collapse; min-width: 360px; }
 .pc-scan caption { text-align: left; padding: 12px 0; }
 .pc-scan th, .pc-scan td { padding: 10px; border-bottom: 1px solid var(--border); text-align: left; }
 .pc-scan details { margin: 16px 0; }
-.pc-scan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.pc-scan-head h2 { margin: 0; }
-.pc-scan .pc-scan-toggle { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: transparent; color: var(--text-h); }
+.pc-scan-head { display: flex; align-items: center; gap: 12px; }
+.pc-scan-icon { flex: none; color: var(--accent); }
+.pc-scan-copy { flex: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 16px; }
+.pc-scan-copy h2 { margin: 0; font-size: 16px; }
+.pc-scan-copy p { margin: 0; word-break: keep-all; }
+.pc-scan-description { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.pc-scan-description p { margin: 3px 0; }
+.pc-scan-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.pc-scan-toggle:is(:hover, [aria-expanded='true']) { color: var(--accent); background: var(--accent-bg); }
 .pc-scan-toggle svg { transition: transform 200ms ease; }
 .pc-scan-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .pc-scan-toggle svg { transition: none; } }

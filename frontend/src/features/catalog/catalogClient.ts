@@ -188,6 +188,10 @@ function isRecommendationSpecification(type: PartType, value: unknown): boolean 
   const quantity = (item: unknown) => item === null || typeof item === 'number' && Number.isInteger(item) && item > 0
   if (type === 'CPU') return (value.socketCode === null || isText(value.socketCode, 32)) && quantity(value.coreCount)
   if (type === 'GPU') return quantity(value.vramBytes)
+  if (type === 'MOTHERBOARD') return (value.socketCode === null || isText(value.socketCode, 32)) &&
+    (value.memoryType === null || isText(value.memoryType, 10)) &&
+    (value.memoryFormFactor === null || isText(value.memoryFormFactor, 16)) &&
+    quantity(value.memorySlotCount) && quantity(value.maxMemoryBytes)
   if (type === 'RAM') return (value.memoryType === null || isText(value.memoryType, 10)) &&
     quantity(value.moduleCount) && quantity(value.moduleCapacityBytes)
   return false

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isString } from '../../lib/pageState.ts'
 import { usePageState } from '../../lib/usePageState.ts'
 import { isExpandedId, isSearchMode, isSearchRequest } from './catalogSearchState.ts'
@@ -7,8 +7,10 @@ import { catalogClient } from './catalogClient.ts'
 import { CatalogModelPicker } from './CatalogModelPicker.tsx'
 import { CatalogSearchHelp } from './CatalogSearchHelp.tsx'
 import { CatalogAttributions, CatalogProductDetail } from './CatalogProductDetail.tsx'
-import { formatProjectPrice } from './catalogPresentation.ts'
+import { CatalogPrice } from './CatalogPrice.tsx'
+import { CatalogPagination, CatalogSearchBar, CatalogSearchError } from './CatalogSearchControls.tsx'
 import type { CatalogDetail, CatalogModel, CatalogPage, CatalogProduct } from './catalogTypes.ts'
+import './catalog-picker.css'
 
 type Props = {
   stateKey: string
@@ -32,7 +34,6 @@ type DetailState =
   | { status: 'error'; product: CatalogProduct; message: string }
 
 export function CatalogPicker({ stateKey, type, initialQuery, onSelect, onSelectModel, onClose }: Props) {
-  const inputId = useId()
   const [query, setQuery] = usePageState(`${stateKey}query`, initialQuery.slice(0, 100), isString)
   const [mode, setMode] = usePageState(`${stateKey}mode`, 'product', isSearchMode)
   const [request, setRequest] = usePageState(`${stateKey}request`, null, isSearchRequest)
@@ -118,21 +119,9 @@ export function CatalogPicker({ stateKey, type, initialQuery, onSelect, onSelect
     setMode('model')
   }
 
-  // 부품 입력 폼 안에 있으므로 Enter가 폼 전체를 제출하지 않게 막는다.
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      void runSearch()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
-    }
-  }
-
   return (
-    <div className="catalog-picker" aria-label="부품 카탈로그 검색">
-      {modelSelection && <div className="catalog-picker__bar" aria-label="확인 범위">
+    <section className="catalog-picker" aria-label="부품 카탈로그 검색">
+      {modelSelection && <div className="catalog-modes" role="group" aria-label="확인 범위">
         <button type="button" className="button" aria-pressed={mode === 'product'} onClick={() => {
           if (mode === 'product') return
           setSearch({ status: request ? 'loading' : 'idle' })
@@ -142,72 +131,36 @@ export function CatalogPicker({ stateKey, type, initialQuery, onSelect, onSelect
       </div>}
       {mode === 'model' && modelSelection ? <CatalogModelPicker stateKey={stateKey} type={type} initialQuery={query}
         onSelect={modelSelection} onClose={onClose} /> : <>
-      <div className="catalog-picker__bar">
-        <label htmlFor={inputId} className="visually-hidden">
-          부품 검색어
-        </label>
-        <input
-          id={inputId}
-          type="search"
-          value={query}
-          maxLength={100}
-          placeholder="제조사·모델명·부품번호"
-          onChange={(event) => changeQuery(event.target.value)}
-          onKeyDown={handleKeyDown}
-          autoFocus
-        />
-        <button type="button" className="button" onClick={() => void runSearch()}>
-          검색
-        </button>
-        <button type="button" className="button button--ghost" onClick={() => {
-          setQuery('')
-          void runSearch(0, '')
-        }}>전체 보기</button>
-        <button type="button" className="button button--ghost" onClick={onClose}>
-          닫기
-        </button>
-      </div>
-
-      <p className="muted">
-        등록된 부품을 조회합니다. 제품을 연결한 뒤 구성 화면에서 규격과 장착·전원 조건을 확인할 수 있습니다.
-      </p>
-
-      {search.status === 'idle' && <p className="muted">검색어를 입력하거나 ‘전체 보기’로 이 종류의 등록 부품을 확인해 주세요.</p>}
-      {search.status === 'loading' && <p role="status" className="muted">검색 중…</p>}
-      {search.status === 'error' && (
-        <>
-          <p role="alert" className="error">검색 실패: {search.message}</p>
-          {request && <button type="button" className="button button--ghost"
-            onClick={() => runSearch(request.page, request.keyword)}>다시 검색</button>}
-        </>
-      )}
+      <p className="muted">정확한 판매 제품을 찾아 가격과 제원을 확인한 뒤 내 PC에 연결하세요.</p>
+      <CatalogSearchBar mode="product" query={query} onChange={changeQuery} onSearch={runSearch} onClose={onClose} />
+      {search.status === 'idle' && <p className="catalog-search-hint muted">검색어를 입력하거나 ‘전체 보기’로 등록된 제품을 살펴보세요.</p>}
+      {search.status === 'loading' && <p role="status" className="catalog-loading muted">제품을 찾는 중…</p>}
+      {search.status === 'error' && <CatalogSearchError message={search.message}
+        onRetry={request ? () => runSearch(request.page, request.keyword) : undefined} />}
       {search.status === 'done' && <>
-        <p role="status" className="muted">{search.keyword ? `‘${search.keyword}’ 검색 결과` : '등록 부품'} {search.result.totalElements}개</p>
+        <p role="status" className="catalog-count muted">
+          {search.keyword ? `‘${search.keyword}’ 검색 결과` : '등록 제품'} <strong>{search.result.totalElements}개</strong>
+        </p>
         {search.result.items.length === 0 ? (
-          <>
-            <p className="muted">일치하는 제품이 없습니다. 현재 입력한 내용은 유지되며 직접 입력해 저장할 수 있습니다.</p>
-            <CatalogSearchHelp type={type} mode="product" onShowModels={modelSelection ? showModels : undefined} />
-          </>
-        ) : <>
+          <CatalogSearchHelp type={type} mode="product" onShowModels={modelSelection ? showModels : undefined} />
+        ) : (
           <ul className="catalog-picker__results">
             {search.result.items.map((product) => {
               // 상세 정보는 목록 맨 아래가 아니라 누른 부품 바로 아래에 펼친다. 다시 누르면 접는다.
               const expanded = expandedId === product.id
               return (
                 <li key={product.id}>
-                  <button type="button" onClick={() => expanded ? clearDetail() : void showDetail(product)}
-                    aria-expanded={expanded}
-                    aria-label={`${product.modelName} 상세 ${expanded ? '접기' : '보기'}`}>
-                    <span><span className="muted">{product.manufacturer}</span> {product.modelName}</span>
+                  <button type="button" aria-expanded={expanded} onClick={() => expanded ? clearDetail() : showDetail(product)}>
+                    <span className="catalog-result__title"><span className="muted">{product.manufacturer}</span> {product.modelName}</span>
                     <span className="catalog-picker__meta muted">
-                      {formatProjectPrice(product)}
-                      {expanded ? ' · 상세 접기' : ' · 상세 보기'}
+                      <CatalogPrice product={expanded && detail.status === 'done' ? detail.result.product : product} />
+                      <span className="catalog-result__action">상세 {expanded ? '접기' : '보기'}</span>
                     </span>
                   </button>
                   {expanded && <div className="catalog-picker__inline-detail">
-                    {(detail.status === 'idle' || detail.status === 'loading') && <p role="status" className="muted">{product.modelName} 상세 조회 중…</p>}
-                    {detail.status === 'error' && <div role="alert">
-                      <p className="error">{detail.message}</p>
+                    {(detail.status === 'idle' || detail.status === 'loading') && <p role="status" className="catalog-loading muted">{product.modelName} 상세 조회 중…</p>}
+                    {detail.status === 'error' && <div className="catalog-search-error">
+                      <p role="alert" className="error">{detail.message}</p>
                       <button type="button" className="button" onClick={() => void showDetail(detail.product)}>상세 다시 조회</button>
                     </div>}
                     {detail.status === 'done' && <CatalogProductDetail detail={detail.result} onSelect={onSelect}
@@ -217,20 +170,15 @@ export function CatalogPicker({ stateKey, type, initialQuery, onSelect, onSelect
               )
             })}
           </ul>
-        </>}
-        {search.result.totalPages > 1 && <div className="catalog-pagination" aria-label="부품 검색 페이지">
-          <button type="button" className="button" disabled={search.result.page === 0}
-            onClick={() => void runSearch(search.result.page - 1, search.keyword)}>이전</button>
-          <span>{search.result.page + 1} / {search.result.totalPages} 페이지</span>
-          <button type="button" className="button" disabled={search.result.page + 1 >= search.result.totalPages}
-            onClick={() => void runSearch(search.result.page + 1, search.keyword)}>다음</button>
-        </div>}
+        )}
+        <CatalogPagination page={search.result.page} totalPages={search.result.totalPages}
+          onChange={(page) => runSearch(page, search.keyword)} />
       </>}
       {(detail.status === 'done' || search.status === 'done') && (
         <CatalogAttributions items={detail.status === 'done' ? detail.result.attributions
           : search.status === 'done' ? search.result.attributions : []} />
       )}
       </>}
-    </div>
+    </section>
   )
 }

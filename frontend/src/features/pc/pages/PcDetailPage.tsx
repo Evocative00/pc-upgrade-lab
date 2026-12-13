@@ -105,16 +105,15 @@ export function PcDetailPage({ id }: { id: number }) {
           <a href={paths.list()} className="back-link">
             ← 목록
           </a>
-          <p className="eyebrow">&gt; BUILD DETAIL</p>
           <h1>{pc.name}</h1>
         </div>
         <div className="actions">
           <DeletePcButton id={pc.id} name={pc.name} />
-          <a className="button button--ghost button--lg" href={paths.upgradePc(pc.id)}>
-            이 PC로 업그레이드
+          <a className="button button--ghost button--lg" href={paths.edit(pc.id)}>
+            PC 구성 수정
           </a>
-          <a className="button button--primary button--lg" href={paths.edit(pc.id)}>
-            수정
+          <a className="button button--primary button--lg" href={paths.upgradePc(pc.id)}>
+            이 PC로 업그레이드 →
           </a>
         </div>
       </div>

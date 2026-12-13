@@ -5,6 +5,8 @@ import com.pcupgradelab.catalog.seed.CatalogSeedService;
 import com.pcupgradelab.pc.PartType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -97,7 +99,7 @@ class CatalogControllerTests {
 
     @Test
     void optInPagesIncludeExactDetailSpecificationsWithoutChangingTheRegularPage() throws Exception {
-        for (String type : List.of("CPU", "GPU", "RAM")) {
+        for (String type : List.of("CPU", "GPU", "MOTHERBOARD", "RAM")) {
             var regular = body(mvc.perform(get(URL).param("type", type).param("size", "2"))
                     .andExpect(status().isOk()).andReturn());
             var disabled = body(mvc.perform(get(URL).param("type", type).param("size", "2")
@@ -135,11 +137,12 @@ class CatalogControllerTests {
         assertThat(empty.get("specifications").size()).isZero();
     }
 
-    @Test
-    void optInFailsClosedWhenAPageProductHasNoSpecification() throws Exception {
-        products.create(new CatalogProductCreateRequest(PartType.CPU, "Missing Spec Fixture", "Unspecified CPU", null));
-        assertSearch("CPU", "Missing Spec Fixture", 1);
-        mvc.perform(get(URL).param("type", "CPU").param("q", "Missing Spec Fixture")
+    @ParameterizedTest
+    @EnumSource(value = PartType.class, names = {"CPU", "MOTHERBOARD"})
+    void optInFailsClosedWhenAPageProductHasNoSpecification(PartType type) throws Exception {
+        products.create(new CatalogProductCreateRequest(type, "Missing Spec Fixture", "Unspecified " + type, null));
+        assertSearch(type.name(), "Missing Spec Fixture", 1);
+        mvc.perform(get(URL).param("type", type.name()).param("q", "Missing Spec Fixture")
                         .param("includeSpecifications", "true"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("CATALOG_SPECIFICATION_MISSING"));

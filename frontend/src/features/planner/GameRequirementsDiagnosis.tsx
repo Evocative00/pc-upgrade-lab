@@ -6,6 +6,8 @@ import { estimateGameFrames, frameText, SOURCE_KIND_LABEL, supportsFrameEstimate
 import { FRAME_SOURCES, GAME_FRAME_PROFILES, type FrameResolution } from './gameFrameData.ts'
 import { GPU_SCORE_SOURCES } from './gpuRelativeScores.ts'
 import { comparePartScore, formatRatio, type PartScoreComparison, type ScoredPart } from './partScores.ts'
+import { combineVerdicts, gameGoalChecks } from './gameGoal.ts'
+import { primaryGpu } from './primaryGpu.ts'
 
 const STATUS: Record<Verdict, string> = { PASS: '확인 항목 충족', FAIL: '부족 확인', UNKNOWN: '추가 확인 필요' }
 const CHECK_STATUS: Record<Verdict, string> = { PASS: '충족', FAIL: '부족', UNKNOWN: '확인 불가' }
@@ -108,14 +110,16 @@ function Sources({ game }: { game: string }) {
   </p>
 }
 
-const SUMMARY: Record<Verdict, string> = { PASS: '권장 사양 충족', FAIL: '권장 사양 부족', UNKNOWN: '일부 확인 필요' }
+const SUMMARY: Record<Verdict, string> = { PASS: '목표 충족 예상', FAIL: '목표 미달 예상', UNKNOWN: '일부 확인 필요' }
 
 export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps }: {
   games: string[]; parts: PartInput[]; resolution: FrameResolution; targetFps: number
 }) {
   return <section className="planner-card" aria-labelledby="planner-game-diagnosis">
     <h2 id="planner-game-diagnosis">게임별 진단</h2>
-    <p className="planner-caveat">벤치마크·예상 프레임은 추정이며 전체 실행 가능 여부를 보증하지 않습니다.</p>
+    <p className="planner-caveat">권장 사양을 충족하고 한 가지 이상의 화질에서 목표 FPS에 도달하는지 확인합니다. 예상치는 실제와 다를 수 있습니다.</p>
+    {parts.filter((part) => part.type === 'GPU').length > 1 &&
+      <p className="planner-caveat">성능과 VRAM 비교에 사용한 그래픽카드 · {primaryGpu(parts)?.displayName ?? '미확인'}</p>}
     <div className="planner-game-list">
       {games.map((name) => {
         const game = Object.hasOwn(GAME_REQUIREMENTS, name) ? GAME_REQUIREMENTS[name] : undefined
@@ -123,11 +127,13 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
           <h3>{name}</h3><p className="muted">공식 사양 자료가 없어 판단하지 않습니다.</p>
         </article>
         const result = diagnoseGame(parts, game)
-        const short = result.recommended.checks.filter((check) => check.verdict === 'FAIL').map((check) => check.label)
+        const checks = gameGoalChecks(parts, { games: [name], resolution, targetFps })
+        const verdict = combineVerdicts([checks.CPU, checks.GPU, checks.RAM])
+        const short = (['CPU', 'GPU', 'RAM'] as const).filter((kind) => checks[kind] === 'FAIL')
         return <article className="planner-game" key={name}>
           <div className="planner-card-head"><h3>{game.name}</h3>
-            <span className={`planner-verdict planner-verdict--${result.recommended.verdict.toLowerCase()}`}>
-              {SUMMARY[result.recommended.verdict]}</span></div>
+            <span className={`planner-verdict planner-verdict--${verdict.toLowerCase()}`}>
+              {SUMMARY[verdict]}</span></div>
           {short.length > 0 && <p className="planner-short">부족: {short.join(', ')}</p>}
           {supportsFrameEstimate(name) &&
             <FrameEstimates parts={parts} game={name} resolution={resolution} targetFps={targetFps} />}

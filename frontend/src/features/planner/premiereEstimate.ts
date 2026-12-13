@@ -39,6 +39,11 @@ const EXPORT_MODEL: Record<VideoResolution, { secondsPerSecond: number; cpuExpon
 export const EXPORT_CLIP_SECONDS = 600
 const EXPORT_SPREAD = 0.4
 
+export function exportExponents(resolution: VideoResolution): { cpuExponent: number; gpuExponent: number } {
+  const { cpuExponent, gpuExponent } = EXPORT_MODEL[resolution]
+  return { cpuExponent, gpuExponent }
+}
+
 // 타임라인 재생 수준(팀 기준). CPU는 Blender 점수, GPU는 게임 성능 상대값(GTX 1060 6GB = 100), VRAM은 Puget 해상도별 최소값.
 const PLAYBACK_RULES: Record<VideoResolution, {
   smooth: { cpu: number; gpu: number; vram: number }; occasional: { cpu: number; vram: number }

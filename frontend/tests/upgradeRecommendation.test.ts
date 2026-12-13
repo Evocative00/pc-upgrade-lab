@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { boardFitsMemory, installedMemory } from '../src/features/planner/platformMemory.ts'
+import * as platform from '../src/features/planner/upgradePlatform.ts'
 import type { PartInput, PartType } from '../src/features/pc-scan/types.ts'
 import { defaultGoal, type UpgradeGoal } from '../src/features/planner/plannerGoal.ts'
 import { buildCompatibilityRequest } from '../src/features/builder/compatibility.ts'
@@ -333,4 +335,290 @@ test('실제 관측 가격(지난 판매가 포함) 제품이 있으면 계산�
   const { plans } = buildUpgradeOptions({ ...optionInput(), kinds: ['GPU'], targets: { GPU: need(200) }, budgetWon: 800_000,
     productsByKind: { GPU: [past, estimate] } })
   assert.equal(plans.BALANCED.items[0].choice?.priceKind, 'PAST')
+})
+
+
+test('플랫폼 소켓을 보드명·칩셋·소켓 제원에서 찾되 다른 모델명 일부를 칩셋으로 보지 않는다', () => {
+  assert.equal(platform.currentSocket([part('MOTHERBOARD', 'MSI B550M PRO-VDH')]), 'AM4')
+  assert.equal(platform.currentSocket([part('MOTHERBOARD', 'ASUS PRIME B760M-A D4')]), 'LGA1700')
+  assert.equal(platform.currentSocket([part('MOTHERBOARD', 'B650I AORUS ULTRA')]), 'AM5')
+  assert.equal(platform.currentSocket([part('MOTHERBOARD', '미확인', { chipset: 'AMD X670E' })]), 'AM5')
+  assert.equal(platform.currentSocket([part('CPU', '미확인', { socketCode: 'LGA 1700' })]), 'LGA1700')
+  assert.equal(platform.currentSocket([part('MOTHERBOARD', 'AB550M B550MXYZ')]), null)
+  assert.equal(platform.cpuSocket('Intel(R) Core(TM) Ultra 7 265K'), 'LGA1851')
+  assert.equal(platform.cpuSocket('AMD Ryzen 5 56000'), null)
+})
+
+test('플랫폼 CPU 판정은 서로 다른 소켓 근거가 있으면 순서와 관계없이 교체를 보류한다', () => {
+  const conflicting = [part('CPU', 'AMD Ryzen 5 5600'), part('MOTHERBOARD', 'B650M')]
+  const amd = { name: 'Ryzen 7 5800X3D' }
+  for (const parts of [conflicting, [...conflicting].reverse(), [part('MOTHERBOARD', 'B550M', { socketCode: 'AM5' })],
+    [part('MOTHERBOARD', 'B550M'), part('MOTHERBOARD', 'B760M')]]) {
+    assert.equal(platform.currentSocket(parts), null)
+    assert.equal(platform.platformMatch('CPU', parts, amd), 'CONFLICT_PC')
+  }
+  assert.equal(platform.platformMatch('CPU', [], amd), 'UNKNOWN_PC')
+  assert.equal(platform.platformMatch('CPU', pc, amd), 'MATCH')
+  assert.equal(platform.platformMatch('CPU', pc, { name: 'Ryzen 5 7600' }), 'MISMATCH')
+  assert.equal(platform.platformMatch('CPU', pc, { name: '미확인' }), 'UNKNOWN_PRODUCT')
+  assert.equal(platform.platformMatch('CPU', pc, { ...amd, specification: { socketCode: 'AM5' } }), 'UNKNOWN_PRODUCT')
+  assert.equal(platform.platformMatch('GPU', conflicting, { name: 'RTX 5060' }), 'MATCH')
+})
+
+test('플랫폼 CPU 판정은 노트북 프로세서를 데스크톱 보드로 덮어쓰지 않는다', () => {
+  for (const model of ['AMD Ryzen 9 7945HX3D', 'Intel Core i7-1165G7', 'Core Ultra 7 258V', 'Ryzen 7 7840HS']) {
+    const parts = [part('CPU', model), part('MOTHERBOARD', 'B550M')]
+    assert.equal(platform.currentSocket(parts), null)
+    assert.equal(platform.platformMatch('CPU', parts, { name: 'Ryzen 7 5800X3D' }), 'UNSUPPORTED_PC')
+  }
+})
+
+test('플랫폼 메모리는 수집한 SMBIOS 규격 코드가 있으면 부품 번호만 있는 RAM도 판정한다', () => {
+  for (const [code, generation] of [[24, 3], [26, 4], [34, 5]]) {
+    const parts = [part('RAM', '제조사 부품 번호', { smbiosMemoryType: code, capacityBytes: 8 * GIB }, 2)]
+    assert.equal(platform.platformMatch('RAM', parts, { name: '32GB', specification: { memoryType: 'DDR' + generation } }), 'MATCH')
+    assert.equal(platform.platformMatch('RAM', parts, { name: 'DDR-' + generation + ' 32GB' }), 'MATCH')
+    assert.equal(platform.platformMatch('RAM', parts, { name: '다른 모듈 32GB' }), 'UNKNOWN_PRODUCT')
+  }
+  for (const code of [null, 0, 2, 999]) {
+    const parts = [part('RAM', 'M378A1K43', { smbiosMemoryType: code, speedMhz: 3200 })]
+    assert.equal(platform.platformMatch('RAM', parts, { name: 'DDR4' }), 'UNKNOWN_PC')
+  }
+})
+
+test('플랫폼 메모리는 DDR 혼용·모듈 내부 충돌·보드와의 충돌을 미확인과 구분한다', () => {
+  const board = part('MOTHERBOARD', 'PRIME B760M-A D4')
+  const ram = part('RAM', 'DDR5-5600')
+  assert.equal(platform.platformMatch('RAM', [board], { name: 'DDR4' }), 'MATCH')
+  assert.equal(platform.platformMatch('RAM', [part('MOTHERBOARD', 'B760M-A')], { name: 'DDR4' }), 'UNKNOWN_PC')
+  for (const parts of [[board, ram], [ram, part('RAM', 'DDR4')], [part('RAM', 'DDR4', { smbiosMemoryType: 34 })],
+    [part('RAM', 'DDR4', { memoryType: 'DDR5' })]]) {
+    assert.equal(platform.platformMatch('RAM', parts, { name: 'DDR4' }), 'CONFLICT_PC')
+  }
+  assert.equal(platform.platformMatch('RAM', pc, { name: 'DDR5' }), 'MISMATCH')
+  assert.equal(platform.platformMatch('RAM', pc, { name: 'DDR5', specification: { memoryType: 'DDR4' } }), 'UNKNOWN_PRODUCT')
+})
+
+test('플랫폼 메모리는 LPDDR·그래픽 메모리·노트북 모듈을 일반 데스크톱 RAM으로 오인하지 않는다', () => {
+  for (const name of ['LPDDR5X', 'LPDDR4', 'GDDR5', 'DDR50', 'DDR4 / DDR5', 'DDR5 SO-DIMM']) {
+    assert.equal(platform.ddrGeneration(name), null)
+  }
+  assert.equal(platform.ddrGeneration('삼성 DDR4-3200 16GB'), 4)
+  for (const code of [27, 28, 29, 30, 35]) {
+    const parts = [part('RAM', '부품 번호', { smbiosMemoryType: code })]
+    assert.equal(platform.platformMatch('RAM', parts, { name: 'DDR5' }), 'UNSUPPORTED_PC')
+  }
+  const laptop = part('RAM', 'DDR4', { moduleFormFactor: 'SO_DIMM' })
+  assert.equal(platform.platformMatch('RAM', [laptop], { name: 'DDR4' }), 'UNSUPPORTED_PC')
+  assert.equal(platform.platformMatch('RAM', pc, { name: 'LPDDR4' }), 'MISMATCH')
+})
+
+test('플랫폼 판정이 추천에 반영되어 수집한 8GiB 두 장의 규격과 맞는 32GiB 키트만 제안한다', () => {
+  const module = (code: number): PartInput => ({
+    ...part('RAM', 'M378A1K43', { capacityBytes: 8 * GIB, smbiosMemoryType: code }), source: 'AUTO',
+  })
+  const result = plan({ kinds: ['RAM'], parts: [module(26), module(26)] })
+  assert.equal(result.items[0].choice?.name, 'Samsung DDR4-3200 32GB (2x16GB)')
+  assert.equal(result.items[0].choice?.ratio, 2)
+  const mixed = plan({ kinds: ['RAM'], parts: [module(26), module(34)] })
+  assert.equal(mixed.items[0].choice, null)
+})
+
+test('Premiere의 선택한 해상도를 우선하고 여러 프로그램은 각 항목의 가장 높은 기준을 쓴다', () => {
+  const parts = [part('CPU', 'Ryzen 5 5600', { cores: 6 }), part('RAM', 'DDR4', { capacityBytes: 8 * GIB }, 2),
+    part('GPU', 'GeForce GTX 1650', { vramBytes: 4 * GIB })]
+  const goal: UpgradeGoal = { ...defaultGoal(), purpose: 'CREATION', programs: ['Premiere Pro'], videoResolution: 'FHD' }
+  const targets = planTargets(parts, goal)
+  assert.equal(targets.CPU?.applicable, false)
+  assert.equal(targets.GPU?.needed, false)
+  assert.equal(targets.RAM?.needed, false)
+  assert.equal(buildUpgradeOptions({ ...optionInput(), parts, targets }).hasUnknownTargets, false)
+  const combined = planTargets(parts, { ...goal, programs: ['Premiere Pro', 'Blender'] })
+  assert.deepEqual([combined.CPU?.minCores, combined.GPU?.minVramGiB, combined.RAM?.minScore], [8, 8, 32])
+  assert.equal(combined.CPU?.needed, true)
+  const missing = planTargets(parts.slice(1), { ...goal, programs: ['Blender'] })
+  assert.equal(missing.CPU?.applicable, true)
+  assert.equal(missing.CPU?.needed, null)
+})
+
+test('관측가 우선·추정가 비교를 전환하면 예산 안 후보와 모듈 가격이 함께 바뀐다', () => {
+  const base = products.RAM![1]
+  const input: PlanInput = { ...optionInput(), parts: [part('RAM', 'DDR5', { capacityBytes: 16 * GIB })],
+    budgetWon: 920_000, kinds: ['RAM'], targets: { RAM: need(32) },
+    productsByKind: { RAM: [
+      { ...base, priceKrw: 939_000, priceKind: 'PAST' },
+      { ...base, id: 'other', priceKrw: 919_000, priceKind: 'ESTIMATE' },
+    ] } }
+  const observed = buildUpgradeOptions(input)
+  assert.equal(observed.plans.BALANCED.totalKrw, 0)
+  assert.equal(observed.plans.BEST.totalKrw, 939_000)
+  assert.equal(observed.reviews.RAM?.estimatesHeld, 1)
+  assert.equal(observed.reviews.RAM?.withinBudget, 0)
+  const expanded = buildUpgradeOptions({ ...input, includeEstimates: true })
+  assert.equal(expanded.plans.BALANCED.totalKrw, 919_000)
+  assert.equal(expanded.plans.BALANCED.items[0].choice?.priceKind, 'ESTIMATE')
+  assert.equal(expanded.reviews.RAM?.withinBudget, 1)
+  assert.equal(expanded.reviews.RAM?.estimatesHeld, 0)
+  assert.equal(expanded.reviews.RAM?.alternatives, 1)
+  const low = buildUpgradeOptions({ ...input, budgetWon: 500_000, includeEstimates: true })
+  assert.equal(low.plans.BEST.totalKrw, 0)
+  assert.equal(low.cheapestFixKrw, 919_000)
+})
+
+test('조회부터 최종 후보까지 탈락 사유는 상품당 하나로 집계한다', () => {
+  const options = buildUpgradeOptions({ ...optionInput(), kinds: ['RAM'], counts: {
+    RAM: { total: 8, noPrice: 1, noScore: 0, invalidKit: 1 },
+  }, excludedIds: ['excluded'], productsByKind: { RAM: [
+    ...products.RAM!, { ...products.RAM![0], id: 'excluded' },
+    { ...products.RAM![0], id: 'duplicate', priceKrw: 200_000 },
+    { ...products.RAM![0], id: 'small', specification: { moduleCount: 1, moduleCapacityBytes: 8 * GIB } },
+    { ...products.RAM![0], id: 'missing', name: '모듈', specification: { moduleCount: 1, moduleCapacityBytes: 32 * GIB } },
+  ] } })
+  const review = options.reviews.RAM!
+  for (const key of ['noPrice', 'invalidKit', 'MISMATCH', 'UNKNOWN_PRODUCT', 'noGain', 'excluded', 'alternatives', 'kept'] as const) {
+    assert.equal(review[key], 1, key)
+  }
+  assert.equal(review.total, 8)
+  assert.equal(applyOverrides(options.plans.BALANCED, { RAM: 'excluded' }, options).custom, false)
+})
+
+const leagueGoal: UpgradeGoal = { ...defaultGoal(), purpose: 'GAME', games: ['리그 오브 레전드'], targetFps: 240 }
+function gamingPc(cpu: string, gpu: string) {
+  return [part('CPU', cpu), part('GPU', gpu), part('RAM', 'DDR4', { capacityBytes: 32 * GIB })]
+}
+
+test('게임 권장 사양을 넘어도 CPU 상한 또는 GPU 상한이 목표 미만이면 해당 부품이 부족하다', () => {
+  const limited = planTargets(gamingPc('Ryzen 5 5600', 'RTX 4060 8GB'), leagueGoal)
+  assert.equal(limited.CPU?.needed, true)
+  assert.deepEqual(limited.CPU?.cpuLimited, leagueGoal.games)
+  const old = planTargets(gamingPc('Ryzen 7 7800X3D', 'GTX 1060 6GB'), leagueGoal)
+  assert.equal(old.CPU?.needed, false)
+  assert.equal(old.GPU?.needed, true)
+})
+
+test('경계 또는 한쪽 경계값만으로 목표를 증명할 수 없을 때는 보류한다', () => {
+  const borderline = planTargets(gamingPc('Ryzen 7 7800X3D', 'GTX 1660 SUPER'), { ...leagueGoal, targetFps: 144 })
+  assert.equal(borderline.GPU?.needed, null)
+  const partial = planTargets(gamingPc('Ryzen 7 7800X3D', 'RTX 4070 12GB'),
+    { ...leagueGoal, games: ['사이버펑크 2077'], targetFps: 144 })
+  assert.equal(partial.GPU?.needed, null)
+  assert.deepEqual(partial.GPU?.uncertain, ['사이버펑크 2077'])
+})
+
+test('벤치마크 점수가 올라도 선택한 4K의 예상 프레임 범위가 낮아지는 GPU는 제외한다', () => {
+  const parts = gamingPc('Ryzen 7 7800X3D', 'RTX 3060 8GB')
+  const targets = planTargets(parts, { ...leagueGoal, resolution: '4K', targetFps: 120 })
+  const result = buildUpgradeOptions({ ...optionInput(), kinds: ['GPU'], parts, targets,
+    productsByKind: { GPU: [product('RTX 4060 8GB', 200_000)] } })
+  assert.equal(result.reviews.GPU?.regression, 1)
+  assert.equal(result.candidates.GPU?.length, 0)
+})
+
+test('교체한 GPU로 처음 추정 가능한 해상도라면 유지한 CPU의 상한도 다시 판정한다', () => {
+  const parts = gamingPc('Ryzen 5 5600', 'GeForce GTX 1650')
+  const goal: UpgradeGoal = { ...leagueGoal, resolution: '4K' }
+  const targets = planTargets(parts, goal)
+  const result = buildUpgradeOptions({ ...optionInput(), kinds: ['CPU', 'GPU'], parts, targets,
+    productsByKind: { GPU: [product('Radeon RX 7600 8GB', 400_000)] } })
+  const plan = result.plans.BALANCED
+  assert.equal(targets.CPU?.needed, false)
+  assert.equal(plan.items.find((item) => item.kind === 'CPU')?.meets, false)
+  assert.equal(plan.gameVerdict, 'FAIL')
+  assert.equal(planTargets(applyPlan(parts, plan), goal).CPU?.needed, true)
+  const kept = applyOverrides(plan, { GPU: KEEP }, result)
+  assert.equal(kept.items.find((item) => item.kind === 'CPU')?.meets, true)
+  assert.equal(kept.gameVerdict, 'UNKNOWN')
+})
+
+test('다른 GPU의 VRAM을 빌려 권장 사양을 통과시키지 않는다', () => {
+  const fast = part('GPU', 'GeForce RTX 4070', { vramBytes: 4 * GIB })
+  const slow = part('GPU', 'GeForce GTX 1070', { vramBytes: 8 * GIB })
+  for (const parts of [[fast, slow], [slow, fast]]) {
+    const game = GAME_REQUIREMENTS['사이버펑크 2077']
+    const result = diagnoseGame(parts, game).recommended
+    assert.equal(result.checks.find((row) => row.label === 'VRAM')?.verdict, 'FAIL')
+    assert.equal(planTargets(parts, { ...leagueGoal, games: [game.name] }).GPU?.needed, true)
+  }
+})
+
+
+test('LGA1200은 H410·B460에 11세대를 추천하지 않고 PRIME B460M-A R2.0의 H470을 구분한다', () => {
+  const cpu = part('CPU', 'Intel Core i5-10400F')
+  const next = { name: '11th Gen Intel(R) Core(TM) i5-11400F', specification: { socketCode: 'LGA1200' } }
+  for (const board of [part('MOTHERBOARD', 'ASUS PRIME B460M-A'), part('MOTHERBOARD', 'H410M-K'),
+    part('MOTHERBOARD', '모델 미확인', { chipset: 'Intel B460' })]) {
+    assert.equal(platform.platformMatch('CPU', [cpu, board], next), 'MISMATCH')
+    assert.equal(platform.platformMatch('CPU', [cpu, board], { name: 'Intel Core i7-10700F' }), 'MATCH')
+    assert.equal(platform.platformMatch('CPU', [cpu, board], { name: 'LGA1200' }), 'UNKNOWN_PRODUCT')
+  }
+  const revision = part('MOTHERBOARD', 'ASUS PRIME B460M-A R2.0')
+  assert.equal(platform.platformMatch('CPU', [cpu, revision], next), 'MATCH')
+  const versioned = part('MOTHERBOARD', 'ASUS PRIME B460M-A', { revision: 'R2.0' })
+  assert.equal(platform.platformMatch('CPU', [cpu, versioned], next), 'MATCH')
+  assert.equal(platform.platformMatch('CPU', [cpu, part('MOTHERBOARD', 'MSI B560M PRO-VDH')], next), 'MATCH')
+  assert.equal(platform.platformMatch('CPU', [cpu, part('MOTHERBOARD', 'H410M V2')], next), 'UNKNOWN_PC')
+  assert.equal(platform.platformMatch('CPU', [cpu, part('MOTHERBOARD', 'B460M', { revision: '2' })], next), 'UNKNOWN_PC')
+  assert.equal(platform.platformMatch('CPU', [cpu, { ...revision, specs: { chipset: 'B460' } }], next), 'CONFLICT_PC')
+  assert.equal(platform.platformMatch('CPU', [cpu, part('MOTHERBOARD', '미상', { chipset: 'B460 / B560' })], next), 'CONFLICT_PC')
+  assert.equal(platform.platformMatch('CPU', [cpu], next), 'UNKNOWN_PC')
+})
+
+test('LGA1200 추천 후보에서 11세대가 빨라도 원본 B460M-A에 맞지 않으면 제외한다', () => {
+  const parts = [part('CPU', 'Intel Core i5-10400F'), part('MOTHERBOARD', 'ASUS PRIME B460M-A')]
+  const productsByKind = { CPU: [product('Intel Core i5-11400F', 120_000), product('Intel Core i7-10700', 140_000)] }
+  const result = plan({ kinds: ['CPU'], parts, productsByKind, targets: { CPU: need(43) } })
+  assert.equal(result.items[0].choice?.name, 'Intel Core i7-10700')
+})
+
+test('보드 교체용 RAM 총량은 모듈별 수량을 반영하고 입력 행과 개별 용량을 보존한다', () => {
+  const parts = [part('RAM', 'DDR4-3200 8GB', { capacityBytes: 8 * GIB }, 2),
+    part('RAM', '부품 번호', { smbiosMemoryType: 26, capacityBytes: 16 * GIB }),
+    part('STORAGE', 'SSD', { capacityBytes: 512 * GIB })]
+  const before = structuredClone(parts)
+  assert.deepEqual(installedMemory(parts), { generation: 4, quantity: 3, capacityBytes: 32 * GIB, status: 'KNOWN' })
+  assert.deepEqual(parts, before)
+})
+
+test('보드 교체용 RAM 규격은 기존 보드나 다른 모듈만 보고 미확인 모듈까지 추측하지 않는다', () => {
+  const board = part('MOTHERBOARD', 'ASUS PRIME B760M-A D4', { memoryType: 'DDR4' })
+  const unknown = part('RAM', '모델명', { capacityBytes: 8 * GIB })
+  const ddr4 = part('RAM', 'DDR4', { capacityBytes: 8 * GIB })
+  assert.deepEqual(installedMemory([board]), { generation: null, quantity: null, capacityBytes: null, status: 'UNKNOWN' })
+  assert.deepEqual(installedMemory([board, unknown]),
+    { generation: null, quantity: 1, capacityBytes: 8 * GIB, status: 'UNKNOWN' })
+  assert.equal(installedMemory([board, ddr4, unknown]).status, 'UNKNOWN')
+  assert.equal(installedMemory([board, part('RAM', 'DDR5', { capacityBytes: 8 * GIB })]).status, 'CONFLICT')
+  assert.equal(installedMemory([ddr4, part('RAM', 'DDR5')]).status, 'CONFLICT')
+  assert.equal(installedMemory([part('RAM', 'DDR4', { smbiosMemoryType: 34 })]).status, 'CONFLICT')
+  for (const fields of [{ memoryType: 'LPDDR5X' }, { smbiosMemoryType: 35 }, { moduleFormFactor: 'SODIMM' },
+    { bufferType: 'REGISTERED' }]) {
+    assert.equal(installedMemory([part('RAM', '모듈', { ...fields, capacityBytes: 8 * GIB })]).status, 'UNSUPPORTED')
+  }
+})
+
+test('보드 교체용 RAM은 일부 용량 누락, 수량 오류, 정수 범위 초과 시 부분합을 총량으로 쓰지 않는다', () => {
+  const first = part('RAM', 'DDR4', { capacityBytes: 8 * GIB })
+  for (const capacityBytes of [0, null, 0.5, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(installedMemory([first, part('RAM', 'DDR4', { capacityBytes })]),
+      { generation: 4, quantity: 2, capacityBytes: null, status: 'UNKNOWN' })
+  }
+  for (const quantity of [0, 1.5, 65]) {
+    assert.deepEqual(installedMemory([{ ...first, quantity }]),
+      { generation: 4, quantity: null, capacityBytes: null, status: 'UNKNOWN' })
+  }
+})
+
+test('교체 보드는 DDR 세대와 DIMM 규격, 슬롯 수, 총량 한도를 모두 확인할 수 있어야 한다', () => {
+  const board = { memoryType: 'DDR4', memoryFormFactor: 'DIMM', memorySlotCount: 2, maxMemoryBytes: 64 * GIB }
+  assert.equal(boardFitsMemory(board, 4, 2, 64 * GIB), true)
+  assert.equal(boardFitsMemory(board, 5, 2, 64 * GIB), false)
+  assert.equal(boardFitsMemory(board, 4, 3, 64 * GIB), false)
+  assert.equal(boardFitsMemory(board, 4, 2, 64 * GIB + 1), false)
+  assert.equal(boardFitsMemory(board, 4, 0, 32 * GIB), false)
+  assert.equal(boardFitsMemory(board, 4, 1, 0), false)
+  for (const key of Object.keys(board)) assert.equal(boardFitsMemory({ ...board, [key]: null }, 4, 2, 32 * GIB), false)
+  for (const memoryType of ['LPDDR4', 'DDR4 / DDR5', 'GDDR4']) {
+    assert.equal(boardFitsMemory({ ...board, memoryType }, 4, 2, 32 * GIB), false)
+  }
+  assert.equal(boardFitsMemory({ ...board, memoryFormFactor: 'SO-DIMM' }, 4, 2, 32 * GIB), false)
 })

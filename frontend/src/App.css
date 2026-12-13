@@ -114,7 +114,10 @@
   font: inherit;
   font-size: 14px;
   font-weight: 600;
+  box-sizing: border-box;
+  min-height: 40px;
   padding: 8px 14px;
+  line-height: 1.45;
   border-radius: 8px;
   border: 1px solid var(--accent-border);
   background: var(--accent-bg);
@@ -125,8 +128,15 @@
   display: inline-flex;
   align-items: center;
 
+  &:not(:disabled, .button--primary):hover {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-bg);
+  }
+
+  &:not(:disabled):active { box-shadow: inset 0 1px 4px rgb(0 0 0 / 14%); }
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.55;
     cursor: default;
   }
   &:focus-visible {
@@ -137,19 +147,20 @@
 
 /* 어두운 화면에서도 주 버튼은 진한 강조색 바탕에 흰 글자로 둔다. */
 .button--primary {
-  background: #1e3a8a;
-  border-color: #3b5bd0;
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 2px 6px rgb(11 19 46 / 22%);
-  transition: box-shadow 160ms ease-out;
 
   &:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--primary-hover);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), 0 3px 12px rgb(59 91 208 / 28%);
   }
 }
 
 .button--lg {
-  padding: 11px 20px;
+  min-height: 44px;
+  padding: 10px 18px;
   font-weight: 700;
 }
 
@@ -161,6 +172,11 @@
 
 .button--danger {
   color: var(--danger);
+  &:hover:not(:disabled, .button--primary) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
+  }
 }
 
 .link-button {
@@ -252,19 +268,21 @@
   gap: 6px;
   padding: 18px 22px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   color: inherit;
   text-decoration: none;
   height: 100%;
   box-sizing: border-box;
 
-  &:hover {
+  &:is(:hover, :focus-visible) {
+    border-color: var(--accent-border);
     box-shadow: var(--shadow);
   }
 }
 
 .pc-card__name {
+  overflow-wrap: anywhere;
   color: var(--text-h);
   font-size: 17px;
 }
@@ -281,6 +299,7 @@
 .part-table {
   width: 100%;
   border-collapse: collapse;
+  overflow-wrap: anywhere;
 
   th,
   td {
@@ -328,7 +347,7 @@
 
 .panel {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   padding: 22px 24px;
   background: var(--surface);
   display: flex;
@@ -343,9 +362,8 @@
 }
 
 .panel__count {
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.15em;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
@@ -358,6 +376,7 @@
 }
 
 .part-group {
+  min-width: 0;
   border: 0;
   margin: 0;
   padding: 14px 0;
@@ -381,11 +400,12 @@
   gap: 8px;
 }
 
-/* 머리 줄: 짧은 코드 · 종류 이름 · (오른쪽) 상태 */
+/* 종류와 입력 상태를 동일한 기준선에 둔다. */
 .part-row__head {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 
   .badge {
     margin-left: auto;
@@ -398,12 +418,19 @@
   }
 }
 
-.part-row__code {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.15em;
+.part-row__icon { color: var(--accent); flex: none; }
+
+.part-row__action {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font: 500 12px/20px var(--sans);
+  padding: 2px 4px;
   color: var(--text);
+  cursor: pointer;
+  &:hover { background: var(--accent-bg); color: var(--accent); }
 }
+.part-row__action--remove:hover { background: var(--code-bg); color: var(--danger); }
 
 /* 호환성 불가 판정을 받은 부품 */
 .part-row--invalid {
@@ -420,16 +447,18 @@
 
 .part-row__fields {
   display: flex;
-  flex-wrap: wrap;
   align-items: stretch;
   gap: 8px;
 
   > input {
-    flex: 1 1 120px;
-    padding: 10px 14px;
+    flex: 1;
+    padding: 8px 12px;
+    font-size: 14px;
+    line-height: 22px;
   }
 
   > .button {
+    padding-inline: 12px;
     justify-content: center;
     gap: 6px;
   }
@@ -442,7 +471,11 @@
 
 /* 수량·용량을 한 칸으로 묶는다: [수량 | 1 | 개당 — GiB] */
 .part-row__units {
+  align-self: flex-start;
   display: inline-flex;
+  min-height: 36px;
+  max-width: 100%;
+  box-sizing: border-box;
   align-items: stretch;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -473,8 +506,16 @@
   }
 }
 
+.part-row__unit--capacity {
+  min-width: 0;
+  input { width: 17ch; }
+}
+
 .part-row__search {
   min-width: 74px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
 }
 
 /* 정사각형 '+' 추가 버튼 (점선) */
@@ -673,6 +714,9 @@
 
 .part-row__hint {
   margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 ul.error {
@@ -706,7 +750,7 @@ ul.error {
 
 /* 탭 바를 쓰는 화면의 제목은 PC 구성 화면 머리말(.builder-head h1)과 같은 크기로 둔다. */
 #root:has(> .app-side-nav) .page-head h1 {
-  font-size: clamp(32px, 4vw, 48px);
+  font-size: var(--page-title);
   font-weight: 800;
   letter-spacing: -0.02em;
 }
@@ -716,28 +760,23 @@ ul.error {
 .app-side-nav {
   --card: var(--surface);
   --landing-border: var(--border);
-  --landing-border-strong: #cfcfcb;
+  --landing-border-strong: color-mix(in srgb, var(--text) 20%, var(--border));
   --landing-title: var(--text-h);
   --landing-body: var(--text);
-  --landing-muted: #6b6b6b;
-  --ice: #22708f;
-  --nav-active: #ebebe8;
-  --nav-hover: #ebebe8;
-  --landing-mono: Consolas, 'JetBrains Mono', 'Malgun Gothic', 'Noto Sans KR', monospace;
+  --landing-muted: var(--text);
+  --nav-active: var(--accent-bg);
+  --nav-hover: var(--code-bg);
+  --landing-mono: var(--mono);
 
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--side-nav-width);
   z-index: 3;
-  font-family: 'Malgun Gothic', '맑은 고딕', 'Noto Sans KR', sans-serif;
+  font-family: var(--sans);
 
-  @media (prefers-color-scheme: dark) {
-    --landing-border-strong: #3a3a3a;
-    --landing-muted: #8a8a8a;
-    --ice: #9ad8f2;
-    --nav-active: #1f1f1f;
-    --nav-hover: #1c1c1c;
-  }
+  .landing__tabs { overflow-y: auto; }
+  .landing__nav a[aria-current='page'] { color: var(--accent); font-weight: 650; }
+  .landing__account { display: grid; gap: 14px; }
 
   @media (max-width: 640px) {
     position: static;
@@ -768,6 +807,7 @@ ul.error {
 
 /* 그래픽카드 행의 VRAM 칸: 자동 값 또는 선택, '?'로 확인 방법 안내 */
 .vram-field {
+  align-self: flex-start;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px 8px;
@@ -820,7 +860,7 @@ ul.error {
   width: min(460px, calc(100vw - 32px));
   padding: 24px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   color: var(--text);
   text-align: left;
@@ -883,3 +923,23 @@ ul.error {
     color: var(--text-h);
   }
 }
+
+.app-theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  font: 500 14px/1.5 var(--sans);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:hover { color: var(--text-h); background: var(--nav-hover); }
+}
+
+.page-head { align-items: center; }
+.page-head > div { min-width: 0; overflow-wrap: anywhere; }
+.pc-form .error { overflow-wrap: anywhere; }

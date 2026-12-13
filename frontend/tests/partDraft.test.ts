@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  createManualDraft,
   getCapacityBytes,
+  hasRestoredEdits,
+  isUnnamedPart,
   linkCatalog,
   planScanApply,
   renameDraft,
@@ -172,5 +175,25 @@ test('PC 이름·부품 수·수량의 기존 입력 제한도 유지한다', ()
   assert.equal(validatePcRequest('검증 PC', Array.from({ length: 65 }, () => part('CPU'))).length, 1)
   for (const quantity of [0, 65, 1.5, NaN]) {
     assert.equal(validatePcRequest('검증 PC', [part('CPU', { quantity })]).length, 1)
+  }
+})
+
+test('비어 있는 기본 슬롯과 변경 없는 저장 PC는 복원 안내를 띄우지 않는다', () => {
+  assert.equal(hasRestoredEdits([], withEmptyRows([])), false)
+  const original = [part('RAM', { quantity: 2 }), part('CPU', { specs: { cores: 6, logicalProcessors: 12 } })]
+  const rows = withEmptyRows(original.map(toPersistedDraft))
+  assert.equal(hasRestoredEdits(original, rows), false)
+  assert.equal(hasRestoredEdits(original, rows.filter(row => row.type !== 'CPU')), true)
+  assert.equal(hasRestoredEdits(original, rows.map(row => row.type === 'RAM' ? { ...row, quantity: 3 } : row)), true)
+})
+
+test('이름이 없는 수량·용량은 입력 중으로 표시하고 저장 대상과 구분한다', () => {
+  const ram = createManualDraft('RAM')
+  assert.equal(isUnnamedPart(ram), false)
+  for (const draft of [{ ...ram, quantity: 2 }, { ...ram, quantity: NaN }, setCapacityBytes(ram, 16 * 1024 ** 3)]) {
+    assert.equal(isUnnamedPart(draft), true)
+    assert.equal(hasRestoredEdits([], [draft]), true)
+    assert.deepEqual(toPartInputs([draft]), [])
+    assert.equal(isUnnamedPart(renameDraft(draft, 'DDR4 16GB')), false)
   }
 })

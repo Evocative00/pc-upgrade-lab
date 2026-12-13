@@ -1,16 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isString } from '../../lib/pageState.ts'
 import { usePageState } from '../../lib/usePageState.ts'
 import { isSearchRequest } from './catalogSearchState.ts'
 import type { PartType } from '../pc-scan/types.ts'
 import { catalogModelClient } from './catalogModelClient.ts'
+import { CatalogPagination, CatalogSearchBar, CatalogSearchError } from './CatalogSearchControls.tsx'
 import { CatalogSearchHelp } from './CatalogSearchHelp.tsx'
 import type { CatalogModel, CatalogModelPage } from './catalogTypes.ts'
 
 export function CatalogModelPicker({ stateKey, type, initialQuery, onSelect, onClose }: {
   stateKey: string; type: PartType; initialQuery: string; onSelect: (model: CatalogModel) => void; onClose: () => void
 }) {
-  const inputId = useId()
   const [query, setQuery] = usePageState(`${stateKey}modelQuery`, initialQuery.slice(0, 100), isString)
   const [request, setRequest] = usePageState(`${stateKey}modelRequest`, null, isSearchRequest)
   const [result, setResult] = useState<CatalogModelPage | null>(null)
@@ -38,46 +38,35 @@ export function CatalogModelPicker({ stateKey, type, initialQuery, onSelect, onC
     })
     return () => controller.abort()
   }, [request, type])
-  return <section aria-label="부품 모델 확인">
-    <p className="notice">모델명이나 RAM 규격군만 확인할 때 사용합니다. 정확한 판매 상품과 현재 상품가는 연결되지 않습니다.</p>
-    <div className="catalog-picker__bar">
-      <label className="visually-hidden" htmlFor={inputId}>모델 검색어</label>
-      <input id={inputId} type="search" maxLength={100} value={query} autoFocus
-        onChange={(event) => {
-          controllerRef.current?.abort(); setQuery(event.target.value); setRequest(null); setResult(null); setError(null); setLoading(false)
-        }} onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Enter') { event.preventDefault(); void search() }
-          if (event.key === 'Escape') { event.preventDefault(); onClose() }
-        }} />
-      <button type="button" className="button" onClick={() => void search()}>검색</button>
-      <button type="button" className="button button--ghost" onClick={() => { setQuery(''); void search(0, '') }}>전체 보기</button>
-      <button type="button" className="button button--ghost" onClick={onClose}>닫기</button>
-    </div>
-    {loading && <p className="muted" role="status">모델 조회 중…</p>}
-    {error && <>
-      <p className="error" role="alert">{error}</p>
-      {request && <button type="button" className="button button--ghost"
-        onClick={() => search(request.page, request.keyword)}>다시 검색</button>}
-    </>}
+  function changeQuery(value: string) {
+    controllerRef.current?.abort()
+    setQuery(value)
+    setRequest(null)
+    setResult(null)
+    setError(null)
+    setLoading(false)
+  }
+
+  return <section className="catalog-model-picker" aria-label="부품 모델 확인">
+    <p className="muted">선택하면 {type === 'RAM' ? '모델명이나 RAM 규격' : '모델명'}만 기록하고 기존 제품과 가격 연결을 해제합니다.</p>
+    <CatalogSearchBar mode="model" query={query} onChange={changeQuery} onSearch={search} onClose={onClose} />
+    {!loading && !result && !error && <p className="catalog-search-hint muted">검색어를 입력하거나 ‘전체 보기’로 등록된 모델을 살펴보세요.</p>}
+    {loading && <p className="catalog-loading muted" role="status">모델을 찾는 중…</p>}
+    {error && <CatalogSearchError message={error} onRetry={request ? () => search(request.page, request.keyword) : undefined} />}
     {result && <>
-      <p className="muted" role="status">확인 모델 {result.totalElements}개</p>
-      {result.items.length === 0 && <>
-        <p className="muted">일치하는 모델이 없습니다. 입력한 내용을 직접 저장할 수 있습니다.</p>
-        <CatalogSearchHelp type={type} mode="model" />
-      </>}
+      <p className="catalog-count muted" role="status">
+        {keyword ? `‘${keyword}’ 검색 결과` : '등록 모델'} <strong>{result.totalElements}개</strong>
+      </p>
+      {result.items.length === 0 ? <CatalogSearchHelp type={type} mode="model" /> :
       <ul className="catalog-picker__results">{result.items.map((model) => <li key={model.id}>
         <button type="button" onClick={() => onSelect(model)}>
-          <span>{model.manufacturer} {model.modelName}</span>
-          <span className="catalog-picker__meta muted">
-            {model.kind === 'RAM_SPEC_GROUP' ? '규격군으로 기록' : '모델로 기록'}</span>
+          <span className="catalog-result__title"><span className="muted">{model.manufacturer}</span> {model.modelName}</span>
+          <span className="catalog-result__action">
+            {model.kind === 'RAM_SPEC_GROUP' ? '규격군으로 기록' : '모델로 기록'} <span aria-hidden="true">→</span>
+          </span>
         </button>
-      </li>)}</ul>
-      {result.totalPages > 1 && <div className="catalog-pagination">
-        <button type="button" disabled={result.page === 0} onClick={() => void search(result.page - 1, keyword)}>이전</button>
-        <span>{result.page + 1} / {result.totalPages}</span>
-        <button type="button" disabled={result.page + 1 >= result.totalPages} onClick={() => void search(result.page + 1, keyword)}>다음</button>
-      </div>}
+      </li>)}</ul>}
+      <CatalogPagination page={result.page} totalPages={result.totalPages} onChange={(page) => search(page, keyword)} />
     </>}
   </section>
 }

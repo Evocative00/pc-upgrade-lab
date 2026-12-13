@@ -130,6 +130,7 @@ public class CatalogEntryService {
         switch (type) {
             case CPU -> cpus.findAllById(ids).forEach(spec -> specifications.put(spec.getProductId(), spec.toSpecification()));
             case GPU -> gpus.findAllWithPowerConnectors(ids).forEach(spec -> specifications.put(spec.getProductId(), spec.toSpecification()));
+            case MOTHERBOARD -> motherboards.findAllById(ids).forEach(spec -> specifications.put(spec.getProductId(), spec.toSpecification()));
             case RAM -> ram.findAllById(ids).forEach(spec -> specifications.put(spec.getProductId(), spec.toSpecification()));
             default -> throw new IllegalArgumentException("Unsupported page specification type");
         }

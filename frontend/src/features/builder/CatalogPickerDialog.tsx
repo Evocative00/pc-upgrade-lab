@@ -26,6 +26,7 @@ export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClo
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true })
 
     return () => {
       dialog.close()
@@ -51,7 +52,15 @@ export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClo
         if (event.clientX < bounds.left || event.clientX > bounds.right ||
           event.clientY < bounds.top || event.clientY > bounds.bottom) onClose()
       }}>
-      <h2 id={titleId}>{label} 고르기</h2>
+      <header className="catalog-panel__header">
+        <h2 id={titleId}>{label} 고르기</h2>
+        <button type="button" className="button button--ghost" onClick={onClose}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="m3 3 10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          닫기
+        </button>
+      </header>
       {/* 같은 모델도 VRAM이 다른 그래픽카드가 있어, 검색 전에 내 VRAM부터 확인하게 한다. */}
       {type === 'GPU' && <VramCheckNotice />}
       <CatalogPicker stateKey={stateKey} type={type} initialQuery={initialQuery} onClose={onClose} onSelect={onSelect} onSelectModel={onSelectModel} />

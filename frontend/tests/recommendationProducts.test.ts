@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CatalogDetail, CatalogPriceStatus, ReferenceEstimate } from '../src/features/catalog/catalogTypes.ts'
-import { loadUpgradeProducts, toPricedProduct } from '../src/features/planner/recommendationProducts.ts'
+import { loadPlatformProducts, loadRecommendationCatalog, loadUpgradeProducts, toPricedProduct } from '../src/features/planner/recommendationProducts.ts'
 
 const time = '2026-11-02T00:00:00Z'
 function detail(id = 'gpu', amount = 200_000): CatalogDetail {
@@ -14,6 +14,50 @@ function detail(id = 'gpu', amount = 200_000): CatalogDetail {
     specification: { vramBytes: 12 * 1024 ** 3 }, sources: [], attributions: [] }
 }
 
+test('서버의 48시간 경고 판매가는 금액과 관측 근거를 그대로 유지하며 참고가보다 우선한다', () => {
+  const value = detail()
+  value.product.priceStatus!.freshness = 'STALE'
+  value.product.referenceEstimate = { amountKrw: 100_000, basis: 'LAUNCH_PRICE', sourceDate: '2025-01-12' } as ReferenceEstimate
+  const priced = toPricedProduct(value)
+  assert.equal(priced?.priceKind, 'STALE')
+  assert.equal(priced.priceKrw, 200_000)
+  assert.equal(priced.observedAt, time)
+  assert.equal(priced.priceSource, 'TEST')
+  assert.equal(priced.priceUrl, 'https://example.com')
+  assert.ok(!('estimateBasis' in priced) && !('estimateDate' in priced))
+})
+
+test('참고가는 원자료 근거와 날짜만 전달하고 판매처 관측일과 검토일로 대체하지 않는다', () => {
+  for (const basis of ['HISTORICAL_RETAIL', 'MODEL_RETAIL_REFERENCE', 'LAUNCH_PRICE', 'SIMILAR_PART_ESTIMATE'] as const) {
+    const value = detail()
+    const sourceDate = basis === 'SIMILAR_PART_ESTIMATE' ? null : '2026-01-12'
+    Object.assign(value.product.priceStatus!, { lookupStatus: 'UNAVAILABLE', includedInTotal: false })
+    value.product.referenceEstimate = { amountKrw: 100_000, basis, sourceDate, reviewedAt: time } as ReferenceEstimate
+    const priced = toPricedProduct(value)
+    assert.equal(priced?.priceKind, 'ESTIMATE')
+    assert.equal(priced.priceKrw, 100_000)
+    assert.equal(priced.estimateBasis, basis)
+    assert.equal(priced.estimateDate, sourceDate ?? undefined)
+    assert.equal(priced.observedAt, null)
+    assert.equal(priced.priceSource, null)
+    assert.equal(priced.priceUrl, null)
+  }
+})
+
+test('게임 상대 점수에 없는 Blender 렌더링 GPU도 목록에서 미리 제거하지 않는다', async () => {
+  const entry = detail('render-only')
+  entry.product.modelName = 'GeForce GTX 1660'
+  const { products, counts } = await loadRecommendationCatalog({
+    async search() {
+      return { items: [entry.product], specifications: { 'render-only': { vramBytes: 6 * 1024 ** 3 } },
+        page: 0, size: 100, totalElements: 1, totalPages: 1, attributions: [] }
+    },
+    async get() { assert.fail('묶음 응답에는 상세 조회가 필요하지 않음') },
+  }, new AbortController().signal, ['GPU'])
+  assert.deepEqual(products.GPU?.map(product => product.id), ['render-only'])
+  assert.equal(counts.GPU?.noScore, 0)
+})
+
 test('만료 가격은 현재가가 아닌 지난 판매가로 쓴다', () => {
   const value = detail()
   Object.assign(value.product.priceStatus!, { freshness: 'EXPIRED', includedInTotal: false })
@@ -25,6 +69,10 @@ test('만료 가격은 현재가가 아닌 지난 판매가로 쓴다', () => {
 for (const [name, status] of [
   ['연결 실패', { lookupStatus: 'UNAVAILABLE', includedInTotal: false }],
   ['로컬', { origin: 'LOCAL' }],
+  ['합계에서 제외한 경고', { freshness: 'STALE', includedInTotal: false }],
+  ['합계에 포함한 만료', { freshness: 'EXPIRED', includedInTotal: true }],
+  ['조회 이력이 없는 만료', { freshness: 'EXPIRED', includedInTotal: false, lastSuccessAt: null }],
+  ['실패 응답에 남은 만료', { freshness: 'EXPIRED', includedInTotal: false, lookupStatus: 'UNAVAILABLE' }],
 ] as [string, Partial<CatalogPriceStatus>][]) {
   test(`${name} 가격은 추천의 현재가로 쓰지 않는다`, () => {
     const value = detail()
@@ -90,6 +138,63 @@ test('선택한 종류의 묶음 제원은 상세 조회 없이 목록 가격·�
   assert.deepEqual(result.RAM, [])
 })
 
+test('요청한 종류의 고유 ID별로만 가격과 점수 누락을 집계하고 나중에 확인된 후보를 보존한다', async () => {
+  const unknown = detail('unknown')
+  unknown.product.modelName = 'Unscored GPU'
+  const noPrice = detail('no-price')
+  noPrice.product.currentPrice = null
+  const local = detail('local')
+  local.product.priceStatus!.origin = 'LOCAL'
+  const other = detail('other')
+  other.product.type = 'CPU'
+  const recovered = detail('recovered')
+  const missing = detail('recovered')
+  missing.product.currentPrice = null
+  const pages = [[missing, unknown, noPrice, other], [unknown, noPrice, local, recovered, detail('zero', 0)]]
+  const { products, counts } = await loadRecommendationCatalog({
+    async search(type, _query, options) {
+      const page = options?.page ?? 0
+      const records = type === 'GPU' ? pages[page] : []
+      return { items: records.map(({ product }) => product),
+        specifications: Object.fromEntries(records.map(({ product, specification }) => [product.id, specification])),
+        page, size: 100, totalElements: type === 'GPU' ? 9 : 0, totalPages: type === 'GPU' ? 2 : 0, attributions: [] }
+    },
+    async get() { assert.fail('묶음 응답에는 상세 조회가 필요하지 않음') },
+  }, new AbortController().signal, ['GPU', 'CPU'])
+  assert.deepEqual(products.GPU?.map(({ id }) => id), ['recovered'])
+  assert.deepEqual(counts, {
+    GPU: { total: 5, noPrice: 3, noScore: 1, invalidKit: 0 },
+    CPU: { total: 0, noPrice: 0, noScore: 0, invalidKit: 0 },
+  })
+})
+
+test('상세 조회의 가격과 RAM 판매 단위를 검증하고 상품마다 하나의 제외 사유만 집계한다', async () => {
+  const records = ['valid', 'mismatch', 'incomplete', 'missing-price'].map((id) => {
+    const entry = detail(id)
+    entry.product.type = 'RAM'
+    entry.specification = { moduleCount: 2, moduleCapacityBytes: 16 * 1024 ** 3 }
+    return entry
+  })
+  const { products, counts } = await loadRecommendationCatalog({
+    async search() {
+      return { items: records.map(({ product }) => product),
+        page: 0, size: 100, totalElements: records.length, totalPages: 1, attributions: [] }
+    },
+    async get(id) {
+      const entry = structuredClone(records.find(({ product }) => product.id === id)!)
+      if (id === 'mismatch') {
+        entry.product.currentPrice = null
+        entry.product.referenceEstimate = { amountKrw: 100_000, moduleCount: 1 } as ReferenceEstimate
+      }
+      if (id === 'incomplete' || id === 'missing-price') entry.specification.moduleCount = null
+      if (id === 'missing-price') entry.product.currentPrice = null
+      return entry
+    },
+  }, new AbortController().signal, ['RAM'])
+  assert.deepEqual(products.RAM?.map(({ id }) => id), ['valid'])
+  assert.deepEqual(counts.RAM, { total: 4, noPrice: 1, noScore: 0, invalidKit: 2 })
+})
+
 test('묶음 제원 일부가 누락되면 상세 조회로 숨기지 않는다', async () => {
   await assert.rejects(loadUpgradeProducts({
     async search() { return { items: [detail().product], specifications: {},
@@ -117,4 +222,103 @@ test('카탈로그 기본값인 비활성(미검증) 상품도 가격이 있으�
   value.product.active = false
   value.product.verificationStatus = 'UNVERIFIED'
   assert.equal(toPricedProduct(value)?.priceKind, 'CURRENT')
+})
+
+function boardDetail(id: string): CatalogDetail {
+  const value = detail(id)
+  Object.assign(value.product, { type: 'MOTHERBOARD', manufacturer: 'ASUS', modelName: 'PRIME H610M-K D4' })
+  value.specification = { socketCode: 'LGA1700', memoryType: 'DDR4', memorySlotCount: 2 }
+  return value
+}
+
+test('플랫폼은 조회한 CPU·GPU를 재사용하고 RAM·보드만 추가하며 설치 참조 전용은 단품 목록에만 남긴다', async () => {
+  const cpu = detail('cpu')
+  Object.assign(cpu.product, { type: 'CPU', manufacturer: 'Intel', modelName: 'Core i5-14600KF' })
+  cpu.specification = { socketCode: 'LGA1700', coreCount: 14 }
+  const model = structuredClone(cpu)
+  model.product.id = 'cpu-model'
+  model.product.identityKind = 'MODEL_REFERENCE'
+  const ram = detail('ram')
+  ram.product.type = 'RAM'
+  ram.specification = { moduleCount: 2, moduleCapacityBytes: 16 * 1024 ** 3, memoryType: 'DDR4' }
+  const board = boardDetail('board')
+  board.product.active = false
+  board.product.role = 'UNASSIGNED'
+  board.product.priceStatus!.freshness = 'STALE'
+  const installed = boardDetail('installed')
+  installed.product.role = 'INSTALLED_PC_REFERENCE'
+  const local = boardDetail('local')
+  local.product.priceStatus!.origin = 'LOCAL'
+  const records = [cpu, model, detail(), ram, board, installed, local]
+  const requests: string[] = []
+  const controller = new AbortController()
+  const client = {
+    async search(type: string, _query: string, options?: { includeSpecifications?: boolean; signal?: AbortSignal }) {
+      assert.equal(options?.signal, controller.signal)
+      assert.equal(options?.includeSpecifications, true)
+      requests.push(type)
+      const items = records.filter(({ product }) => product.type === type)
+      return { items: items.map(({ product }) => product),
+        specifications: Object.fromEntries(items.map(({ product, specification }) => [product.id, specification])),
+        page: 0, size: 100, totalElements: items.length, totalPages: 1, attributions: [] }
+    },
+    async get() { assert.fail('묶음 제원으로 충분함') },
+  }
+  const kinds = ['CPU', 'GPU'] as const
+  const first = await loadRecommendationCatalog(client, controller.signal, kinds)
+  const next = await loadPlatformProducts(client, controller.signal, first.products, kinds)
+  assert.deepEqual(requests, ['CPU', 'GPU', 'RAM', 'MOTHERBOARD'])
+  assert.deepEqual(Object.keys(first.products), ['CPU', 'GPU', 'RAM'])
+  assert.deepEqual(first.products.CPU?.map(item => item.id), ['cpu', 'cpu-model'])
+  assert.equal(first.products.CPU?.[1].referenceOnly, true)
+  assert.deepEqual(first.products.RAM, [])
+  assert.deepEqual(next.products.CPU, [toPricedProduct(cpu)])
+  assert.deepEqual(next.products.GPU, first.products.GPU)
+  assert.deepEqual(next.products.RAM, [toPricedProduct(ram)])
+  assert.deepEqual(next.boards, [toPricedProduct(board)])
+  assert.equal(next.boards[0].priceKind, 'STALE')
+})
+
+test('플랫폼은 빈 RAM 목록을 재요청하지 않고 누락된 CPU와 보드만 상세 조회한다', async () => {
+  const cpu = detail('cpu')
+  Object.assign(cpu.product, { type: 'CPU', manufacturer: 'AMD', modelName: 'Ryzen 5 5600' })
+  cpu.specification = { socketCode: 'AM4' }
+  const board = boardDetail('board')
+  Object.assign(board.product.priceStatus!, { freshness: 'EXPIRED', includedInTotal: false })
+  const installed = boardDetail('model')
+  const calls: string[] = []
+  const result = await loadPlatformProducts({
+    async search(type) {
+      assert.ok(type === 'CPU' || type === 'MOTHERBOARD')
+      const items = type === 'CPU' ? [cpu.product] : [board.product, { ...installed.product, identityKind: 'MODEL_REFERENCE' as const }]
+      return { items, page: 0, size: 100, totalElements: items.length, totalPages: 1, attributions: [] }
+    },
+    async get(id) {
+      calls.push(id)
+      return [cpu, board, installed].find(({ product }) => product.id === id)!
+    },
+  }, new AbortController().signal, { RAM: [] }, ['RAM'])
+  assert.deepEqual(calls, ['cpu', 'board', 'model'])
+  assert.deepEqual(result.products, { CPU: [toPricedProduct(cpu)], GPU: [], RAM: [] })
+  assert.deepEqual(result.boards, [toPricedProduct(board)])
+  assert.equal(result.boards[0].priceKind, 'PAST')
+})
+
+test('보드 상세 응답의 상품 ID·종류 불일치 및 취소를 그대로 전달한다', async () => {
+  const board = boardDetail('board')
+  for (const mode of ['id', 'kind', 'cancel']) {
+    const controller = new AbortController()
+    const request = loadPlatformProducts({
+      async search(type) {
+        assert.equal(type, 'MOTHERBOARD')
+        return { items: [board.product], page: 0, size: 100, totalElements: 1, totalPages: 1, attributions: [] }
+      },
+      async get() {
+        if (mode === 'cancel') controller.abort()
+        return mode === 'kind' ? detail('board') : boardDetail('other')
+      },
+    }, controller.signal, {}, ['CPU', 'RAM'])
+    if (mode === 'cancel') await assert.rejects(request, { name: 'AbortError' })
+    else await assert.rejects(request, /ID·종류가 일치하지 않습니다/)
+  }
 })

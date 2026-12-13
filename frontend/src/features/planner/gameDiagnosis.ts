@@ -3,6 +3,7 @@ import { resolveVram } from '../pc/gpuVram.ts'
 import { isSpecificHardwareModel, normalizeHardwareModel } from './benchmarkComparison.ts'
 import type { GameRequirements, RequirementTier } from './gameRequirements.ts'
 import { comparePartScore, formatRatio } from './partScores.ts'
+import { primaryGpu } from './primaryGpu.ts'
 
 export type Verdict = 'PASS' | 'FAIL' | 'UNKNOWN'
 export type Check = { label: string; required: string; actual: string; verdict: Verdict; reason: string }
@@ -134,9 +135,21 @@ function gpuMemoryCheck(available: PartInput[], requirement: RequirementTier): C
 
 export function diagnoseTier(parts: PartInput[], requirement: RequirementTier): TierDiagnosis {
   const cpu = partsOf(parts, 'CPU'), gpu = partsOf(parts, 'GPU'), ram = partsOf(parts, 'RAM')
-  const checks = [modelCheck('CPU', cpu, requirement), modelCheck('GPU', gpu, requirement),
+  const primary = primaryGpu(gpu)
+  // 모델마다 예외가 있는 경우에는 우선 전체 장치를 검사해 기존의 판정 보류를 보존한다.
+  // 다른 GPU의 VRAM 또는 예시 모델로 주 GPU의 부족분을 채우지는 않는다.
+  const devices = primary && gpu.length > 1 ? [primary] : gpu
+  const gpuCheck = (check: (devices: PartInput[]) => Check) => {
+    if (devices === gpu) return check(gpu)
+    const result = check(devices)
+    const combined = requirement.gpuVramGiBByModel ? check(gpu) : null
+    return combined?.verdict === 'UNKNOWN' && result.verdict !== 'PASS' ? combined : result
+  }
+  const checks = [modelCheck('CPU', cpu, requirement), gpuCheck((devices) => modelCheck('GPU', devices, requirement)),
     capacityCheck('RAM', ram, requirement.ramGiB)]
-  if (requirement.vramGiB !== undefined || requirement.gpuVramGiBByModel !== undefined) checks.push(gpuMemoryCheck(gpu, requirement))
+  if (requirement.vramGiB !== undefined || requirement.gpuVramGiBByModel !== undefined) {
+    checks.push(gpuCheck((devices) => gpuMemoryCheck(devices, requirement)))
+  }
   const verdict: Verdict = checks.some((check) => check.verdict === 'FAIL') ? 'FAIL'
     : checks.every((check) => check.verdict === 'PASS') ? 'PASS' : 'UNKNOWN'
   return { verdict, checks }

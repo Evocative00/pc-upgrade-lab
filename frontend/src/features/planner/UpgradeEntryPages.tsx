@@ -53,7 +53,7 @@ export function UpgradeEntryPage() {
   const [page, setPage] = usePageState('upgrade:page', 0, isPageNumber)
 
   return <div className="planner-entry">
-    <header className="planner-heading"><div><p className="eyebrow">UPGRADE PLAN</p><h1>업그레이드 플랜</h1>
+    <header className="planner-heading"><div><h1>업그레이드 플랜</h1>
       <p className="muted">업그레이드할 PC를 골라 주세요.</p></div></header>
     <div className="planner-entry-options">
       <section className="panel planner-card"><h2>새 PC로 시작</h2>
@@ -72,8 +72,10 @@ export function UpgradeEntryPage() {
 
 function SavedPcPlanner({ id, onRetry }: { id: number; onRetry: () => void }) {
   const query = usePcQuery(() => pcRepository.get(id))
-  if (query.status === 'loading') return <p className="muted">PC 구성을 불러오는 중…</p>
+  const choosePc = <a className="planner-back" href={paths.upgrade()}>← 다른 PC 선택</a>
+  if (query.status === 'loading') return <>{choosePc}<p className="muted" role="status">PC 구성을 불러오는 중…</p></>
   if (query.status === 'error') return <div className="planner-main">
+    {choosePc}
     <p className="error" role="alert">PC 구성을 불러오지 못했습니다: {query.message}</p>
     <button type="button" className="button button--ghost" onClick={onRetry}>다시 시도</button>
   </div>
@@ -81,13 +83,12 @@ function SavedPcPlanner({ id, onRetry }: { id: number; onRetry: () => void }) {
     <a href={paths.upgrade()}>다른 PC 선택하기</a></div>
 
   return <UpgradePlanner stateKey={pcStateKey(id)} pcName={query.data.name} parts={query.data.parts}
-    onBackToPc={() => navigate(paths.edit(id))} />
+    choosePcHref={paths.upgrade()} onBackToPc={() => navigate(paths.edit(id))} />
 }
 
 export function UpgradeSavedPcPage({ id }: { id: number }) {
   const [attempt, setAttempt] = useState(0)
   return <div className="planner-page">
-    <a className="button button--ghost planner-back" href={paths.upgrade()}>← 다른 PC 선택</a>
     <SavedPcPlanner key={attempt} id={id} onRetry={() => setAttempt((current) => current + 1)} />
   </div>
 }

@@ -14,6 +14,8 @@ import { PART_TYPES } from '../partCategories.ts'
 import {
   createManualDraft,
   getPartStatus,
+  hasRestoredEdits,
+  isUnnamedPart,
   partsOfType,
   planScanApply,
   toPersistedDraft,
@@ -35,12 +37,13 @@ type Props = {
   onCancel: () => void
   // 2D 구성 화면(부품 선택·케이스 그림·요약)을 함께 보여 준다. 카탈로그 검색은 구성 화면의 검색 창으로 통일한다.
   visual?: boolean
-  // 구성 화면 머리말(제목·설명). 오른쪽에 초기화·저장 버튼이 붙는다.
+  // 구성 화면의 제목과 설명. PC 이름과 저장·초기화 버튼은 오른쪽에 둔다.
   head?: ReactNode
+  fromLogin?: boolean
   onReset?: () => void
 }
 
-export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, visual = false, head, onReset }: Props) {
+export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, visual = false, head, fromLogin, onReset }: Props) {
   const nameId = useId()
   const nameErrorId = useId()
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -54,6 +57,9 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
     if (nameError !== null) nameInputRef.current?.focus()
   }, [nameError])
   const [drafts, setDrafts] = usePageState(`${stateKey}parts`, () => withEmptyRows(initial.parts.map(toPersistedDraft)), isPartDrafts)
+  const [restored] = useState(() => name !== initial.name || hasRestoredEdits(initial.parts, drafts) ||
+    (fromLogin && (name.trim() !== '' || initial.parts.length > 0)))
+  const errorRef = useRef<HTMLUListElement>(null)
   // 다음 클릭 전에 최신 값을 등록한다. 편집 초안은 기존 PC ID를 유지한다.
   useLayoutEffect(() => registerActiveDraft(() => ({
     request: { name, parts: toPartInputs(drafts) },
@@ -61,6 +67,9 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
   })), [name, drafts, pcId])
   const [notice, setNotice] = useState<string | null>(null)
   const [errors, setErrors] = useState<string[]>([])
+  useEffect(() => {
+    if (errors.length) errorRef.current?.focus()
+  }, [errors])
   const [saving, setSaving] = useState(false)
   // state가 다시 렌더링되기 전의 연속 클릭도 같은 요청을 두 번 보내지 않게 막는다.
   const savingRef = useRef(false)
@@ -134,14 +143,16 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
     if (plannerOpen || savingRef.current) return
 
     const request: PcRequest = { name: name.trim(), parts: toPartInputs(drafts) }
-    const validationErrors = validatePcRequest(request.name, request.parts)
-
-    setErrors(validationErrors)
-    setNameError(null)
-
-    if (validationErrors.length > 0) {
+    if (!request.name) {
+      setErrors([])
+      setNameError('저장하려면 PC 이름을 입력해 주세요.')
+      nameInputRef.current?.focus()
       return
     }
+    const validationErrors = validatePcRequest(request.name, request.parts)
+    setNameError(null)
+    setErrors(validationErrors)
+    if (validationErrors.length > 0) return
 
     savingRef.current = true
     setSaving(true)
@@ -168,7 +179,8 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
   function openPlanner() {
     if (savingRef.current) return
     // 진단에는 PC 이름이 없어도 되지만 부품의 수량·용량 규칙은 저장할 때와 같다.
-    const validationErrors = validatePcRequest('진단용 PC', toPartInputs(drafts))
+    const validationErrors = validatePcRequest('진단용 PC', parts)
+    setNameError(null)
     setErrors(validationErrors)
     if (validationErrors.length === 0) setPlannerStep(2)
   }
@@ -179,24 +191,44 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
     return status === 'auto' || status === 'manual' || status === 'model'
   }).length
 
-  // 저장 버튼은 구성 화면에서 머리말과 요약 칸 두 곳에 같은 모양으로 둔다.
-  const submitButton = (
-    <button type="submit" className="button button--primary button--lg" disabled={saving}>
-      {saving ? '저장 중…' : submitLabel}
+  const unnamedCount = drafts.filter(isUnnamedPart).length
+  const plannerButton = (
+    <button type="button" className={visual ? 'button button--primary button--lg' : 'button button--ghost'}
+      disabled={parts.length === 0} onClick={openPlanner}>
+      {visual ? '예산·목적 선택 →' : '업그레이드 계획 살펴보기'}
     </button>
   )
 
-  // 구성 화면은 머리말에, 수정 화면은 아래 버튼 줄에 둔다.
-  const plannerButton = (
-    <button type="button" className={`button button--ghost${visual ? ' button--lg' : ''}`}
-      disabled={toPartInputs(drafts).length === 0} onClick={openPlanner}>
-      업그레이드 계획 살펴보기
-    </button>
+  const nameField = (
+    <div className="field">
+      <label htmlFor={nameId}>PC 이름{visual && <small aria-hidden="true">저장 시 필요</small>}</label>
+      <input
+        id={nameId}
+        ref={nameInputRef}
+        value={name}
+        maxLength={100}
+        placeholder="예: 집 데스크톱"
+        aria-invalid={nameError !== null}
+        aria-describedby={nameError !== null ? nameErrorId : undefined}
+        onChange={(event) => {
+          if (savingRef.current) return
+          setName(event.target.value)
+          setNameError(null)
+        }}
+        title="계정에 저장할 때만 필요합니다."
+        required
+      />
+      {nameError !== null && (
+        <p id={nameErrorId} role="alert" className="error">
+          {nameError}
+        </p>
+      )}
+    </div>
   )
 
   const visibleErrors = [...new Set([...errors, ...restoredPlannerErrors])]
   const errorList = visibleErrors.length > 0 && (
-    <ul role="alert" className="error">
+    <ul ref={errorRef} role="alert" tabIndex={-1} className="error">
       {visibleErrors.map((message, index) => (
         <li key={`${index}-${message}`}>{message}</li>
       ))}
@@ -210,9 +242,9 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
   const partsPanel = (
     <section className="panel">
       <div className="panel__head">
-        <h2>부품 구성</h2>
+        <h2>부품 입력</h2>
         <span className="panel__count">
-          {filledTypes} / {PART_TYPES.length} SET
+          입력한 부품 {filledTypes}종
           {unlinkedCount > 0 && ` · 미연결 ${unlinkedCount}`}
         </span>
       </div>
@@ -239,7 +271,7 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
                 // 한 종류에 항목이 여러 개이면 제거할 수 있다. 하나뿐이면 입력한 항목만 지울 수 있다
                 // (여러 항목 종류, 또는 구성 화면). 빈 줄 하나를 지우면 다시 생기므로 버튼을 두지 않는다.
                 onRemove={
-                  rows.length > 1 || (getPartStatus(draft) !== 'empty' && (info.multiple || visual))
+                  rows.length > 1 || isUnnamedPart(draft) || (getPartStatus(draft) !== 'empty' && (info.multiple || visual))
                     ? () => removeDraft(draft.key)
                     : undefined
                 }
@@ -265,8 +297,8 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
   )
 
   return (
-    <form className="pc-form" onSubmit={handleSubmit} noValidate aria-busy={saving}>
-      {plannerOpen && <UpgradePlanner stateKey={stateKey} pcName={name} parts={toPartInputs(drafts)}
+    <form className={visual && !plannerOpen ? 'pc-form pc-form--builder' : 'pc-form'} onSubmit={handleSubmit} noValidate aria-busy={saving}>
+      {plannerOpen && <UpgradePlanner stateKey={stateKey} pcName={name} parts={parts}
         onBackToPc={() => setPlannerStep(1)} />}
       {/* 검사 패널을 유지해 계획 화면을 다녀와도 진행 중 검사와 미반영 결과를 잃지 않는다. */}
       {/* disabled는 입력·버튼을, inert는 수집기 실행 링크 등 나머지 조작도 잠근다. */}
@@ -277,47 +309,30 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
         inert={saving || plannerOpen}
         style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: plannerOpen ? 'none' : undefined }}
       >
-        {visual && (
-          <div className="builder-head">
+        {visual ? (
+          <header className="builder-head">
             <div className="builder-head__text">{head}</div>
-            <div className="actions">
-              {plannerButton}
+            <div className="builder-head__tools">
+              {nameField}
+              <button type="submit" className="button button--ghost" disabled={saving}>
+                {saving ? '저장 중…' : submitLabel}
+              </button>
               {onReset && (
-                <button type="button" className="button button--ghost button--lg"
+                <button type="button" className="button button--ghost builder-head__reset"
                   onClick={() => { if (!savingRef.current) onReset() }}>
-                  초기화
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M3 10a9 9 0 1 1 1.5 7M3 4v6h6" />
+                  </svg>
+                  {pcId === null ? '초기화' : '되돌리기'}
                 </button>
               )}
-              {submitButton}
             </div>
-          </div>
-        )}
-        {/* 구성 화면은 저장 버튼이 위에 있으므로 오류도 바로 아래에 보인다. */}
+          </header>
+        ) : nameField}
+        {visual && restored && <p role="status" className="notice">
+          임시 보관한 구성을 불러왔습니다. 저장 버튼을 눌러야 계정에 반영됩니다.
+        </p>}
         {visual && errorList}
-
-        <div className="field">
-          <label htmlFor={nameId}>PC 이름</label>
-          <input
-            id={nameId}
-            ref={nameInputRef}
-            value={name}
-            maxLength={100}
-            placeholder="예: 집 데스크톱"
-            aria-invalid={nameError !== null}
-            aria-describedby={nameError !== null ? nameErrorId : undefined}
-            onChange={(event) => {
-              if (savingRef.current) return
-              setName(event.target.value)
-              setNameError(null)
-            }}
-            required
-          />
-          {nameError !== null && (
-            <p id={nameErrorId} role="alert" className="error">
-              {nameError}
-            </p>
-          )}
-        </div>
 
         <PcScanPanel onApply={applyScan} />
         {notice && (
@@ -329,7 +344,11 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
         {visual ? (
           <PcBuilder stateKey={stateKey} drafts={drafts} updateDrafts={updateDrafts} target={pickTarget} onTarget={setPickTarget}
             compatibility={compatibility} warnings={warnings}
-            submit={<>{submitButton}{errorList}</>}>
+            nextStep={<>
+              {plannerButton}
+              {parts.length === 0 && <p className="muted">부품을 하나 이상 입력하면 진단을 시작할 수 있습니다.</p>}
+              {unnamedCount > 0 && <p className="builder__pending" role="status">모델명 없는 {unnamedCount}개 항목은 저장과 진단에서 제외됩니다.</p>}
+            </>}>
             {partsPanel}
           </PcBuilder>
         ) : partsPanel}

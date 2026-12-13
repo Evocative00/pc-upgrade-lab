@@ -53,8 +53,10 @@ export function BackendStatus() {
     }
   }
 
+  if (!import.meta.env.DEV) return null
+
   return (
-    <details className="backend-status">
+    <details className="backend-status app-footer">
       <summary>개발용 · 백엔드 연결 확인</summary>
 
       <button

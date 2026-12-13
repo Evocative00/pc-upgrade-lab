@@ -6,6 +6,7 @@ import {
 } from './gameFrameData.ts'
 import { GPU_RELATIVE_DATASET, GPU_RESOLUTION_SCALE } from './gpuRelativeScores.ts'
 import { comparePartScore } from './partScores.ts'
+import { primaryGpu } from './primaryGpu.ts'
 
 /**
  * 기준점(공식 단계 또는 측정값)과 GPU 상대 성능으로 예상 프레임을 계산한다.
@@ -21,6 +22,9 @@ export type FrameEstimate = {
   low: number | null
   high: number | null
   target: 'MEETS' | 'BORDERLINE' | 'BELOW' | null
+  // 같은 추정에서 CPU 상한과 GPU 자체의 범위를 분리해 교체할 부품을 판단한다.
+  cpuTarget?: FrameEstimate['target']
+  gpuTarget?: FrameEstimate['target']
   // 목표 프레임에 필요한 GPU 성능 배율(현재 GPU 대비). CPU 상한에 걸리면 GPU만 바꿔서는 부족할 수 있다.
   requiredGpuMultiplier: number | null
   cpuLimited: boolean
@@ -78,18 +82,16 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
   targetFps: number): FrameEstimate {
   const base = { preset, resolution, low: null, high: null, target: null, requiredGpuMultiplier: null,
     cpuLimited: false, cpuNote: null }
-  const gpus = parts.filter((part) => part.type === 'GPU' && part.displayName.trim())
-  if (gpus.length === 0) return { ...base, status: 'UNKNOWN', sourceIds: [], reason: '내 GPU 모델을 먼저 입력해 주세요.' }
-  const mine = gpus.map((part) => findPartModel(part.displayName, GPU_RELATIVE_DATASET))
-    .filter((name): name is string => name !== null)
-  if (mine.length === 0) return { ...base, status: 'UNKNOWN', sourceIds: [], reason: '내 GPU의 성능 자료가 없습니다.' }
-  const best = mine.map((name) => ({ name, performance: performanceAt(name, resolution) }))
-    .filter((item): item is { name: string; performance: number } => item.performance !== null)
-    .sort((a, b) => b.performance - a.performance)[0]
-  if (!best) {
+  const gpu = primaryGpu(parts)
+  if (!gpu) return { ...base, status: 'UNKNOWN', sourceIds: [], reason: '내 GPU 모델을 먼저 입력해 주세요.' }
+  const name = findPartModel(gpu.displayName, GPU_RELATIVE_DATASET)
+  if (!name) return { ...base, status: 'UNKNOWN', sourceIds: [], reason: '내 GPU의 성능 자료가 없습니다.' }
+  const gpuPerformance = performanceAt(name, resolution)
+  if (!gpuPerformance) {
     return { ...base, status: 'UNKNOWN', sourceIds: [],
-      reason: `내 GPU(${mine[0]})는 ${RESOLUTION_LABEL[resolution]} 측정 자료가 없어 이 해상도의 프레임을 추정할 수 없습니다.` }
+      reason: `내 GPU(${name})는 ${RESOLUTION_LABEL[resolution]} 측정 자료가 없어 이 해상도의 프레임을 추정할 수 없습니다.` }
   }
+  const best = { name, performance: gpuPerformance }
 
   // 같은 해상도의 기준점을 우선 쓰고, 없으면 다른 해상도 기준점을 해상도 비율로 환산한다.
   const usable = (points: FramePoint[]): Anchor[] => points.map((point) => {
@@ -127,6 +129,8 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
       : '이 단계의 공식 CPU와 비교할 수 없어 CPU 병목 여부는 확인하지 못했습니다.'
   }
   const ceiling = cpuCeiling(parts, preset)
+  const classify = (low: number, high: number) => low >= targetFps ? 'MEETS' : high < targetFps ? 'BELOW' : 'BORDERLINE'
+  const cpuTarget = ceiling === null ? null : classify(Math.round(ceiling * (1 - spread)), ceiling)
   if (preset.cpuLimited && ceiling === null) cpuNote = '내 CPU 성능 자료가 없어 CPU 한계는 반영하지 못했습니다.'
 
   if (nearest.gpuFactor > MAX_FACTOR || nearest.gpuFactor < MIN_FACTOR) {
@@ -134,25 +138,30 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
     // 경계값도 해상도 환산을 반영한다: 기준 fps × (경계 GPU 배율) × (해상도 비율)
     const resolutionRatio = nearest.factor / nearest.gpuFactor
     const bound = Math.round(nearest.point.fps * resolutionRatio * (above ? MAX_FACTOR * (1 - spread) : MIN_FACTOR * (1 + spread)))
-    const low = above ? (ceiling !== null ? Math.min(bound, ceiling) : bound) : null
-    const high = above ? null : bound
-    return { ...base, status: 'OUT_OF_RANGE', low, high, sourceIds, cpuNote,
+    const gpuTarget = above ? (bound >= targetFps ? 'MEETS' : null) : bound < targetFps ? 'BELOW' : null
+    const low = above ? (ceiling !== null ? Math.min(bound, Math.round(ceiling * (1 - spread))) : bound) : null
+    const limited = ceiling !== null && (above ? ceiling * (1 - spread) < bound : ceiling < bound)
+    const high = above ? (limited ? ceiling : null) : Math.min(bound, ceiling ?? bound)
+    return { ...base, status: 'OUT_OF_RANGE', low, high, sourceIds, cpuNote, gpuTarget, cpuTarget,
+      cpuLimited: limited,
       target: low !== null && low >= targetFps ? 'MEETS' : high !== null && high < targetFps ? 'BELOW' : null,
-      reason: `기준점(${anchorText})과 GPU 성능 차이가 ${nearest.gpuFactor.toFixed(1)}배라 정확한 값 대신 ${above ? '하한' : '상한'}만 표시합니다.` }
+      reason: `기준점(${anchorText})과 GPU 성능 차이가 ${nearest.gpuFactor.toFixed(1)}배라 GPU의 ${above ? '하한' : '상한'}만 추정합니다.`
+        + (limited ? ` CPU 상한 약 ${ceiling}fps를 함께 반영했습니다.` : '') }
   }
 
   const mid = chosen.reduce((sum, anchor) => sum + anchor.point.fps * anchor.factor, 0) / chosen.length
   let low = Math.round(mid * (1 - spread))
   let high = Math.round(mid * (1 + spread))
+  const gpuTarget = classify(low, high)
   const limited = ceiling !== null && high > ceiling
   if (limited) {
     high = ceiling
     low = Math.min(low, Math.round(ceiling * (1 - spread)))
     cpuNote = `CPU 성능 기준 약 ${ceiling}fps 근처에서 프레임이 제한될 수 있습니다(CPU 점수로 환산한 추정).`
   }
-  const target = low >= targetFps ? 'MEETS' : high < targetFps ? 'BELOW' : 'BORDERLINE'
-  return { ...base, status: 'ESTIMATED', low, high, target, cpuLimited: limited, sourceIds, cpuNote,
-    requiredGpuMultiplier: target === 'MEETS' ? null : targetFps / mid,
+  const target = classify(low, high)
+  return { ...base, status: 'ESTIMATED', low, high, target, cpuTarget, gpuTarget, cpuLimited: limited, sourceIds, cpuNote,
+    requiredGpuMultiplier: gpuTarget === 'BELOW' ? targetFps / mid : null,
     reason: `기준점(${anchorText})과 GPU 성능 비율로 계산한 추정치입니다${crossResolution ? '(해상도 환산 포함)' : ''}.` }
 }
 

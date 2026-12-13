@@ -5,7 +5,8 @@ import { CPU_BLENDER_DATASET } from './cpuBlenderScores.ts'
 import { GPU_BLENDER_DATASET } from './gpuBlenderScores.ts'
 import { GPU_RELATIVE_DATASET } from './gpuRelativeScores.ts'
 import type { VideoResolution, Workload } from './plannerGoal.ts'
-import { estimatePremiere, EXPORT_CLIP_SECONDS, exportText, hasQuickSync, PLAYBACK_TEXT } from './premiereEstimate.ts'
+import { estimatePremiere, EXPORT_CLIP_SECONDS, exportText, hasQuickSync, PLAYBACK_TEXT, type PlaybackLevel } from './premiereEstimate.ts'
+import { primaryGpu } from './primaryGpu.ts'
 import {
   BLENDER_RENDER_ANCHOR, COMPILE_ANCHORS, CONTAINER_ASSUMPTION, EMULATOR_ASSUMPTION, PROGRAM_PROFILES,
   type ProgramProfile, type Requirement,
@@ -17,14 +18,32 @@ import {
  */
 export type Verdict = 'PASS' | 'FAIL' | 'UNKNOWN'
 export type RequirementCheck = { level: string; item: string; required: string; actual: string; verdict: Verdict }
-export type WorkloadEstimate = { title: string; value: string; detail: string; known: boolean }
+type RequirementLevel = { level: string; verdict: Verdict; checks: RequirementCheck[] }
+export type WorkloadEstimate = { title: string; value: string; detail: string; known: boolean; playback?: PlaybackLevel | null }
 export type ProgramDiagnosis = {
   profile: ProgramProfile
-  levels: { level: string; verdict: Verdict; checks: RequirementCheck[] }[]
+  levels: RequirementLevel[]
+  target: RequirementLevel
   estimates: WorkloadEstimate[]
 }
 
 const GIB = 1024 ** 3
+
+function selectedLevel(profile: ProgramProfile, workload: Workload, videoResolution: VideoResolution) {
+  return profile.byResolution?.[videoResolution] ?? profile.comfortable?.[workload]
+}
+
+/** 진단과 추천이 공유하는 작업 기준. 항목별로 선택한 조건을 우선하고 최소 사양은 항상 지킨다. */
+export function selectedRequirement(profile: ProgramProfile, workload: Workload, videoResolution: VideoResolution): Requirement {
+  const selected = selectedLevel(profile, workload, videoResolution)
+  const result: Requirement = {}
+  for (const key of ['ramGiB', 'vramGiB', 'cores'] as const) {
+    const minimum = profile.minimum[key]
+    const value = selected?.[key] ?? profile.recommended[key] ?? minimum
+    if (value !== undefined) result[key] = Math.max(minimum ?? value, value)
+  }
+  return result
+}
 
 type PcFacts = {
   ramGiB: number | null
@@ -40,26 +59,30 @@ type PcFacts = {
   cpuName: string | null
 }
 
-function validCount(part: PartInput): boolean {
-  return Number.isSafeInteger(part.quantity) && part.quantity >= 1 && part.quantity <= 64
+function totalRamGiB(parts: PartInput[]): number | null {
+  let bytes = 0
+  for (const part of parts) {
+    if (part.type !== 'RAM' || !part.displayName.trim()) continue
+    const capacity = part.specs.capacityBytes
+    if (!Number.isSafeInteger(part.quantity) || part.quantity < 1 || part.quantity > 64 ||
+      typeof capacity !== 'number' || !Number.isSafeInteger(capacity) || capacity <= 0) return null
+    // 일부 모듈만 확인했거나 안전한 정수 범위를 벗어나면 총량과 동시 실행 수를 단정하지 않는다.
+    bytes += capacity * part.quantity
+    if (!Number.isSafeInteger(bytes)) return null
+  }
+  return bytes > 0 ? bytes / GIB : null
 }
 
 export function pcFacts(parts: PartInput[]): PcFacts {
-  const rams = parts.filter((part) => part.type === 'RAM' && part.displayName.trim())
-  const ramBytes = rams.map((part) => {
-    const value = part.specs.capacityBytes
-    return validCount(part) && typeof value === 'number' && value > 0 ? value * part.quantity : null
-  })
-  const ramGiB = rams.length && ramBytes.every((value) => value !== null)
-    ? ramBytes.reduce((sum: number, value) => sum + Number(value), 0) / GIB : null
+  const ramGiB = totalRamGiB(parts)
 
-  const gpu = parts.find((part) => part.type === 'GPU' && part.displayName.trim())
+  const gpu = primaryGpu(parts)
   // 사용자가 고른 VRAM → 이름에 적힌 VRAM → 선택지가 하나뿐인 모델의 VRAM(gpuVram.ts)
   const vram = gpu ? resolveVram(gpu) : null
 
   const cpu = parts.find((part) => part.type === 'CPU' && part.displayName.trim())
-  const cores = typeof cpu?.specs.cores === 'number' && cpu.specs.cores > 0 ? cpu.specs.cores : null
-  const threads = typeof cpu?.specs.logicalProcessors === 'number' && cpu.specs.logicalProcessors > 0
+  const cores = typeof cpu?.specs.cores === 'number' && Number.isSafeInteger(cpu.specs.cores) && cpu.specs.cores > 0 ? cpu.specs.cores : null
+  const threads = typeof cpu?.specs.logicalProcessors === 'number' && Number.isSafeInteger(cpu.specs.logicalProcessors) && cpu.specs.logicalProcessors > 0
     ? cpu.specs.logicalProcessors : null
   const cpuModel = cpu ? findPartModel(cpu.displayName, CPU_BLENDER_DATASET) : null
   const gpuModel = gpu ? findPartModel(gpu.displayName, GPU_BLENDER_DATASET) : null
@@ -73,12 +96,12 @@ export function pcFacts(parts: PartInput[]): PcFacts {
   }
 }
 
-function checkLevel(level: string, requirement: Requirement, facts: PcFacts): { level: string; verdict: Verdict; checks: RequirementCheck[] } {
+function checkLevel(level: string, requirement: Requirement, facts: PcFacts): RequirementLevel {
   const checks: RequirementCheck[] = []
   const add = (item: string, required: number | undefined, actual: number | null, unit: string, suffix = '') => {
     if (required === undefined) return
     checks.push({ level, item, required: `${required}${unit} 이상`,
-      actual: actual === null ? '미입력' : `${Math.round(actual * 10) / 10}${unit}${suffix}`,
+      actual: actual === null ? '미확인' : `${Math.round(actual * 10) / 10}${unit}${suffix}`,
       verdict: actual === null ? 'UNKNOWN' : actual >= required ? 'PASS' : 'FAIL' })
   }
   add('RAM', requirement.ramGiB, facts.ramGiB, 'GB')
@@ -97,36 +120,50 @@ function cpuScoreOf(model: string): number | null {
 const range = (value: number, spread: number) => [Math.round(value * (1 - spread)), Math.round(value * (1 + spread))]
 const unknown = (title: string, detail: string): WorkloadEstimate => ({ title, value: '추정 불가', detail, known: false })
 
+const blenderAnchorScore = cpuScoreOf(BLENDER_RENDER_ANCHOR.cpu)
+const compileAnchors = COMPILE_ANCHORS.map((anchor) => ({ ...anchor, score: cpuScoreOf(anchor.cpu) }))
+  .filter((anchor): anchor is typeof anchor & { score: number } => anchor.score !== null && anchor.score > 0)
+
 function blenderRender(facts: PcFacts): WorkloadEstimate {
   const title = '렌더 시간 (BMW27 장면)'
-  const anchor = cpuScoreOf(BLENDER_RENDER_ANCHOR.cpu)
-  if (!facts.cpuScore || !anchor) return unknown(title, 'CPU 점수 자료 없음')
-  // 렌더 시간은 점수(분당 샘플 수)에 반비례한다. CPU와 GPU 점수는 같은 단위다.
-  const cpuSeconds = BLENDER_RENDER_ANCHOR.seconds * anchor / facts.cpuScore
-  const [cpuLow, cpuHigh] = range(cpuSeconds, 0.25)
-  if (!facts.gpuRenderScore) {
-    return { title, known: true, value: `CPU 약 ${cpuLow}~${cpuHigh}초`,
-      detail: 'GPU 렌더링 미지원 · CPU 기준 · 오차 ±25%' }
+  const { cpuScore, gpuRenderScore } = facts
+  if (!blenderAnchorScore) return unknown(title, '기준 자료 없음')
+  if (!cpuScore && !gpuRenderScore) return unknown(title, 'CPU·GPU 렌더 점수 자료 없음')
+  // CPU와 GPU 점수는 같은 단위(분당 샘플 수)이므로 각 장치의 시간을 독립적으로 환산한다.
+  const duration = (score: number) => {
+    const [low, high] = range(BLENDER_RENDER_ANCHOR.seconds * blenderAnchorScore / score, 0.25)
+    return `약 ${low}~${high}초`
   }
-  const speedup = facts.gpuRenderScore / facts.cpuScore
-  const [gpuLow, gpuHigh] = range(cpuSeconds / speedup, 0.25)
-  return { title, known: true, value: `GPU 약 ${gpuLow}~${gpuHigh}초 · CPU 약 ${cpuLow}~${cpuHigh}초`,
-    detail: `GPU가 CPU보다 약 ${speedup.toFixed(1)}배 빠름 · 오차 ±25%` }
+  const value = [gpuRenderScore && `GPU ${duration(gpuRenderScore)}`, cpuScore && `CPU ${duration(cpuScore)}`]
+    .filter(Boolean).join(' · ')
+  let comparison: string
+  if (cpuScore && gpuRenderScore) {
+    const ratio = (Math.max(cpuScore, gpuRenderScore) / Math.min(cpuScore, gpuRenderScore)).toFixed(1)
+    const faster = gpuRenderScore > cpuScore ? 'GPU가 CPU보다' : 'CPU가 GPU보다'
+    comparison = ratio === '1.0' ? 'CPU와 GPU의 렌더 성능이 비슷함' : `${faster} 약 ${ratio}배 빠름`
+  } else {
+    comparison = `${cpuScore ? 'GPU' : 'CPU'} 렌더 점수 자료 없음`
+  }
+  return { title, known: true, value, detail: `${comparison} · 오차 ±25%` }
+}
+
+/** 추천 순위와 화면 표시가 같은 기준점에서 환산한 반올림 전 시간을 사용한다. */
+export function compileEstimate(cpuScore: number | null): { seconds: number; anchor: { cpu: string; seconds: number } } | null {
+  if (cpuScore === null || !Number.isFinite(cpuScore) || cpuScore <= 0 || !compileAnchors.length) return null
+  const nearest = compileAnchors.reduce((best, anchor) =>
+    Math.abs(Math.log(anchor.score / cpuScore)) < Math.abs(Math.log(best.score / cpuScore)) ? anchor : best)
+  const seconds = nearest.seconds * nearest.score / cpuScore
+  return Number.isFinite(seconds) ? { seconds, anchor: { cpu: nearest.cpu, seconds: nearest.seconds } } : null
 }
 
 function compileTime(facts: PcFacts): WorkloadEstimate {
   const title = '컴파일 시간 (리눅스 커널 기준)'
-  if (!facts.cpuScore) return unknown(title, 'CPU 점수 자료 없음')
-  const myScore = facts.cpuScore
-  const anchors = COMPILE_ANCHORS.map((anchor) => ({ ...anchor, score: cpuScoreOf(anchor.cpu) }))
-    .filter((anchor): anchor is typeof anchor & { score: number } => anchor.score !== null)
-  if (!anchors.length) return unknown(title, '기준 자료 없음')
-  // 내 CPU와 점수가 가장 가까운 기준점에서 점수 비율로 환산한다(멀티코어 작업이라 대체로 반비례).
-  const nearest = anchors.reduce((best, anchor) =>
-    Math.abs(Math.log(anchor.score / myScore)) < Math.abs(Math.log(best.score / myScore)) ? anchor : best)
-  const [low, high] = range(nearest.seconds * nearest.score / myScore, 0.3)
+  const estimate = compileEstimate(facts.cpuScore)
+  if (!estimate) return unknown(title, facts.cpuScore ? '기준 자료 없음' : 'CPU 점수 자료 없음')
+  const { anchor, seconds } = estimate
+  const [low, high] = range(seconds, 0.3)
   return { title, known: true, value: `약 ${low}~${high}초`,
-    detail: `${nearest.cpu}(${nearest.seconds}초) 기준 환산 · 오차 ±30%` }
+    detail: `${anchor.cpu}(${anchor.seconds}초) 기준 환산 · 오차 ±30%` }
 }
 
 function emulators(facts: PcFacts): WorkloadEstimate {
@@ -179,7 +216,7 @@ function premiereEstimates(facts: PcFacts, resolution: VideoResolution): Workloa
     { title: `내보내기 시간 (${label} ${EXPORT_CLIP_SECONDS / 60}분 영상 → H.264)`, value: exportText(result),
       detail: result.exportDetail, known: result.exportLow !== null },
     { title: `타임라인 재생 (${label})`, value: result.playback ? PLAYBACK_TEXT[result.playback] : '추정 불가',
-      detail: result.playbackDetail, known: result.playback !== null },
+      detail: result.playbackDetail, known: result.playback !== null, playback: result.playback },
   ]
 }
 
@@ -188,15 +225,14 @@ export function diagnoseProgram(program: string, parts: PartInput[], workload: W
   const profile = Object.hasOwn(PROGRAM_PROFILES, program) ? PROGRAM_PROFILES[program] : undefined
   if (!profile) return null
   const facts = pcFacts(parts)
-  const levels = [checkLevel('공식 최소', profile.minimum, facts), checkLevel('공식 권장', profile.recommended, facts)]
-  if (profile.byResolution) {
-    levels.push(checkLevel(profile.byResolution[videoResolution].label, profile.byResolution[videoResolution], facts))
-  } else if (profile.comfortable) {
-    levels.push(checkLevel(profile.comfortable[workload].label, profile.comfortable[workload], facts))
-  }
+  const selected = selectedLevel(profile, workload, videoResolution)
+  const target = checkLevel(selected?.label ?? '일반 권장', selectedRequirement(profile, workload, videoResolution), facts)
+  const levels = [checkLevel('공식 최소', profile.minimum, facts)]
+  if (selected) levels.push(checkLevel('일반 권장', profile.recommended, facts))
+  levels.push(target)
   const estimates = profile.estimates.flatMap((kind) => kind === 'PREMIERE' ? premiereEstimates(facts, videoResolution)
     : kind === 'BLENDER_RENDER' ? blenderRender(facts)
     : kind === 'COMPILE' ? compileTime(facts) : kind === 'EMULATORS' ? emulators(facts)
       : kind === 'CONTAINERS' ? containers(facts) : videoLevel(program, facts))
-  return { profile, levels, estimates }
+  return { profile, levels, target, estimates }
 }

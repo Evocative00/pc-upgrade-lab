@@ -17,12 +17,13 @@ test('진행률 바는 0%부터 100%까지 칸 수가 같고 빈 칸도 같은 �
   assert.equal(progressLine(99).fill.length, progressCells)
 })
 
-test('출력 마지막 상태는 모션 감소 설정의 전체 로그와 같다', () => {
+test('시작 연출은 전체 로그를 출력하고 1.5초 이내에 끝난다', () => {
   const { frames, finishDelay } = bootTimeline()
   const last = frames[frames.length - 1].lines
   assert.deepEqual(last.map(lineText), finalBootLines().map(lineText))
   assert.ok(frames.every((frame) => frame.delay > 0))
   assert.ok(finishDelay > 0)
+  assert.ok(frames.reduce((sum, frame) => sum + frame.delay, finishDelay) <= 1500)
 })
 
 test('명령과 소개 문구는 한 글자씩 타이핑되고 [ OK ] 줄만 태그를 가진다', () => {
