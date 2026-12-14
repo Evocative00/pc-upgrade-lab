@@ -1,0 +1,196 @@
+/* 선택한 플랜의 비용, 기대 효과, 구매 전 확인 사항 */
+.planner-plan-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 12px 20px;
+  padding: 17px 22px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.planner-plan-summary > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  gap: 4px;
+  justify-items: start;
+  align-content: start;
+  line-height: 1.45;
+}
+.planner-plan-summary > div + div { border-left: 1px solid var(--border); padding-left: 22px; }
+.planner-plan-summary > div > span { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.planner-plan-summary strong { color: var(--text-h); font-size: 19px; letter-spacing: -0.025em; }
+.planner-plan-summary > div:first-of-type strong { font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; }
+.planner-plan-summary strong.plan-verdict.is-good, .planner-option .plan-verdict.is-good { color: var(--linked); }
+.planner-plan-summary strong.plan-verdict.is-caution, .planner-option .plan-verdict.is-caution { color: var(--manual); }
+.planner-plan-summary strong.plan-verdict.is-danger, .planner-option .plan-verdict.is-danger { color: var(--danger); }
+.planner-plan-summary:has(.plan-verdict.is-danger) { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.plan-price-toggle {
+  display: inline-flex; align-items: baseline; gap: 5px; text-align: left; font: 650 13px/1.5 var(--sans);
+  border: 0; padding: 0; background: transparent; color: var(--manual); cursor: pointer;
+}
+.plan-price-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan-price-basis { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--accent-border); font-size: 14px; }
+.plan-price-basis ul { display: flex; flex-wrap: wrap; gap: 8px 32px; list-style: none; padding: 0; margin: 0 0 7px; }
+.plan-price-basis b { margin-left: 6px; color: var(--text-h); font-variant-numeric: tabular-nums; }
+.plan-scope-action { list-style: none; }
+.planner-plan-summary small { font-size: 13px; color: var(--text); }
+.planner-plan-summary .link-button { font-size: 14px; padding: 4px 0; }
+.plan-goal { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; }
+.plan-goal > span, .plan-impact > span { font-size: 13px; color: var(--text); font-weight: 600; }
+.plan-impact { display: grid; gap: 3px; }
+.plan-impact > div {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 10px;
+  flex-wrap: wrap;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+.plan-impact > div b { color: var(--text-h); font-size: 23px; line-height: 1.25; letter-spacing: -0.035em; }
+.plan-impact small { color: var(--manual); }
+.plan-impact ~ * .plan-goal strong, .plan-impact + .plan-goal strong { font-size: 14px; }
+.plan-goal-detail summary { cursor: pointer; padding-block: 3px; }
+.plan-goal-detail summary::after { content: ''; width: 6px; height: 6px; border: solid var(--text); border-width: 0 1.5px 1.5px 0; transform: translateY(-3px) rotate(45deg); }
+.plan-goal-detail[open] summary::after { transform: rotate(225deg); }
+.plan-goal-detail summary:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.plan-changes {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px 26px;
+  border-top: 1px solid var(--border);
+  padding-top: 11px;
+  align-items: center;
+}
+.plan-changes-head { flex-shrink: 0; display: grid; justify-items: start; }
+.plan-changes-head h2 { font-size: 14px; margin: 0; font-weight: 650; }
+.plan-changes-head .link-button { font-size: 13px; }
+.plan-changes ul { flex: 1; margin: 0; padding: 0; list-style: none; }
+.plan-changes li {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 0.9fr) 20px minmax(0, 1.4fr) 100px;
+  gap: 12px;
+  align-items: baseline;
+  color: var(--text);
+  font-size: 14px;
+  padding-block: 4px;
+}
+.plan-changes li > span:first-child { font-size: 13px; font-weight: 550; }
+.plan-changes li b { font-weight: 600; color: var(--text-h); }
+.plan-changes li b:last-child { text-align: right; font-weight: 650; }
+
+/* 하나의 비교 기준으로 정렬한 플랜별 견적 */
+.planner-compare {
+  --plan-columns: 152px minmax(135px, 0.84fr) minmax(150px, 1fr) minmax(105px, 0.72fr) minmax(0, 1.75fr);
+  --plan-gutter: clamp(14px, 2.1cqi, 26px);
+  min-width: 0;
+}
+.planner-compare-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.planner-compare-title h2 { font-size: 18px; margin: 0; }
+.planner-compare-title > span, .plan-criterion { font-size: 13px; color: var(--text); }
+.plan-criterion { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.plan-criterion b { color: var(--text-h); font-weight: 600; }
+.plan-criterion select {
+  max-width: 40cqi;
+  text-overflow: ellipsis;
+  padding: 5px 8px;
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: 550 14px/1.5 var(--sans);
+  cursor: pointer;
+}
+.plan-criterion select:hover { border-color: var(--accent); }
+.planner-option-labels, .planner-option {
+  display: grid;
+  grid-template-columns: var(--plan-columns);
+  align-items: center;
+  column-gap: var(--plan-gutter);
+  padding-inline: 18px;
+}
+.planner-option-labels { padding-block: 8px; font-size: 13px; color: var(--text); }
+.planner-option-labels span:first-child { padding-left: 26px; }
+.planner-option-labels span:nth-child(2) { text-align: right; }
+.planner-options { border-block: 1px solid var(--border); background: var(--surface); }
+.planner-option {
+  min-width: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding-block: 10px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text-h);
+  font: 400 14px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.planner-option + .planner-option { border-top: 1px solid var(--border); }
+.planner-option:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.planner-option[aria-checked="true"] {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--accent-bg);
+}
+.planner-option-head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+}
+.planner-option-head::before {
+  content: '';
+  grid-row: 1 / span 2;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--text);
+  border-radius: 50%;
+}
+.planner-option[aria-checked="true"] .planner-option-head::before {
+  border: 2px solid var(--accent);
+  background: var(--accent) content-box;
+  padding: 2px;
+}
+.planner-option-head strong { font-size: 16px; }
+.planner-option small { color: var(--text); font-size: 13px; }
+.planner-option-price { display: grid; text-align: right; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+.planner-option .planner-option-over { color: var(--danger); font-weight: 600; }
+.planner-option-price small { font-weight: 500; }
+.planner-option[aria-checked="true"] .planner-option-parts { font-weight: 550; }
+.planner-option-result { display: grid; justify-items: start; gap: 6px; }
+.planner-option-result strong { font-size: 15px; }
+.planner-option .plan-verdict { font-size: 14px; font-weight: 600; }
+.planner-option-parts { display: grid; gap: 1px; }
+.plan-axis-key { margin-left: 8px; padding-left: 5px; border-left: 2px solid var(--text); font-size: 12px; white-space: nowrap; }
+.plan-fps-axis { position: relative; height: 5px; width: 100%; background: var(--border); }
+.plan-fps-axis span { position: absolute; height: 100%; background: var(--accent); min-width: 2px; }
+.plan-fps-axis i { position: absolute; background: var(--text-h); width: 2px; top: -3px; bottom: -3px; }
+.planner-plan-summary, .planner-final :is(h2, summary) { scroll-margin-top: 94px; }
+.planner-plan-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.planner-over { color: var(--danger) !important; font-weight: 700; }
+@media (max-height: 800px) {
+  .planner-shell:has(.planner-plan-summary) > .planner-toolbar { margin-bottom: 14px; }
+  .planner-shell:has(.planner-plan-summary) > .planner-heading { margin-bottom: 12px; }
+  .planner-plan-card:has(.planner-plan-summary) { gap: 12px; }
+  .planner-plan-summary { padding-block: 14px; gap: 10px 20px; }
+  .planner-option { padding-block: 9px; }
+}
+@container (max-width: 920px) {
+  .planner-compare { --plan-columns: 134px 132px 147px 100px minmax(0, 1fr); --plan-gutter: 12px; }
+  .planner-option-labels, .planner-option { padding-inline: 12px; }
+  .planner-option-head small { font-size: 12px; }
+  .planner-plan-summary { padding-inline: 14px; column-gap: 12px; }
+  .planner-plan-summary > div + div { padding-left: 14px; }
+  .plan-changes { column-gap: 16px; }
+  .plan-changes li { grid-template-columns: 62px 1fr 16px 1.4fr 82px; gap: 8px; }
+}
+@container (max-width: 720px) {
+  .planner-plan-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .planner-plan-summary > div + div { padding: 10px 0 0; border: 0; border-top: 1px solid var(--accent-border); }
+}

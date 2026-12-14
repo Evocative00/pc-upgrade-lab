@@ -1,0 +1,104 @@
+.plan-build-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.planner-card .plan-build-heading h2 { margin: 0 auto 0 0; }
+.plan-build-heading > span { font-weight: 650; }
+.plan-build-heading .link-button { font-size: 14px; }
+.planner-final h2 small {
+  margin-left: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.plan-build-table,
+.planner-frame-change table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-h);
+}
+
+.plan-build-table :is(th, td),
+.planner-frame-change :is(th, td) {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.plan-build-table thead th,
+.planner-frame-change thead th {
+  padding-block: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.plan-build-table th:first-child { width: 96px; }
+.plan-build-table thead th:nth-child(3) { width: 104px; }
+.plan-build-table thead th:nth-child(4) { width: max(234px, 24%); }
+.plan-build-table thead th:last-child { width: 138px; text-align: center; }
+.plan-build-table thead th:nth-child(4), .plan-part-price { text-align: right; }
+.plan-build-table tbody th { font-weight: 600; }
+.plan-build-table td { color: var(--text); }
+.plan-build-table td strong { color: var(--text-h); font-weight: 600; }
+.plan-build-table td > small,
+.planner-frame-change td small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text);
+  font: 400 13px/1.5 var(--sans);
+}
+
+.plan-build-table .is-replaced { background: var(--accent-bg); }
+.plan-build-table .is-replaced th { box-shadow: inset 3px 0 0 var(--accent); }
+.plan-build-table .is-bad { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+.plan-build-table .plan-part-warning, .plan-part-warning { color: var(--danger); }
+.plan-part-quantity { display: inline-block; margin-left: 8px; font-size: 13px; }
+.plan-build-table .planner-price-line { max-width: 100%; }
+.plan-build-table .planner-price-line a { display: inline-block; max-width: 100%; }
+@container (max-width: 920px) {
+  .plan-build-table :is(th, td) { padding-inline: 8px; }
+  .plan-build-table th:first-child { width: 74px; }
+  .plan-build-table thead th:nth-child(3) { width: 90px; }
+  .plan-build-table thead th:nth-child(4) { width: 160px; }
+  .plan-build-table thead th:last-child { width: 115px; }
+}
+.plan-build-table .planner-price-line strong { font-size: 16px; }
+.plan-part-status { display: inline-flex; align-items: center; gap: 6px; }
+.plan-part-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.plan-part-status.is-unchecked::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.plan-part-status.is-info::before { opacity: 0.65; }
+.plan-part-status.is-pass, .planner-frame-change .is-meets { color: var(--linked); }
+.plan-part-status.is-fail, .planner-frame-change .is-below { color: var(--danger); }
+.plan-part-status.is-unknown, .planner-frame-change .is-borderline { color: var(--manual); }
+
+.plan-part-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.plan-part-editor select {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-h);
+  cursor: pointer;
+  font: 500 13px/1.4 var(--sans);
+}
+.plan-part-editor select:hover { border-color: var(--accent); }
+.plan-part-editor .link-button { justify-self: center; font-size: 13px; }
+
+.planner-frame-change thead th:first-child { width: 35%; }
+.planner-frame-change tbody th { font-weight: 500; }
+.planner-frame-change th small { display: block; font-size: 12px; color: var(--text); font-weight: 400; }
+.planner-frame-change td:nth-child(2),
+.planner-frame-change td:nth-child(3) { font-family: var(--mono); }
+.planner-frame-change td:last-child { font-weight: 600; }

@@ -10,6 +10,7 @@ import {
 import { loadRecommendationCatalog, type CatalogCounts } from './recommendationProducts.ts'
 
 type Products = Partial<Record<UpgradePartKind, PricedProduct[]>>
+export type OtherPlanOverrides = Partial<Record<PlanOption, PlanOverrides>>
 export type ProductLoad = { status: 'loading' } | { status: 'error'; message: string }
   | { status: 'satisfied' }
   | { status: 'ready'; products: Products; counts: Partial<Record<UpgradePartKind, CatalogCounts>> }
@@ -20,7 +21,8 @@ export type UpgradePlanState = {
   // 진단에서 부족한 부품. 추가 비교에서는 선택한 작업의 속도에 영향을 주는 부품만 검토한다.
   selected: UpgradePartKind[]
   options: UpgradeOptions | null
-  // 고른 안에 직접 바꾼 부품까지 반영한 최종 플랜(5단계 호환성 검사에도 쓴다).
+  // 순위와 조건 변경 제안에는 원본 options.plans를 쓰고, 비교와 전환에는 직접 선택을 반영한다.
+  displayedPlans?: Record<PlanOption, UpgradePlan>
   plan: UpgradePlan | null
   retry: () => void
 }
@@ -55,11 +57,12 @@ function useProducts(kindKey: string): { load: ProductLoad; retry: () => void } 
 }
 
 /** 상품과 조건이 같으면 안을 전환해도 세 가지 추천 조합을 다시 계산하지 않는다. */
-export function useUpgradePlan({ parts, goal, option, overrides, excludedIds, enabled, compareMore, includeEstimates }: {
+export function useUpgradePlan({ parts, goal, option, overrides, otherOverrides, excludedIds, enabled, compareMore, includeEstimates }: {
   parts: PartInput[]
   goal: UpgradeGoal
   option: PlanOption
   overrides: PlanOverrides
+  otherOverrides?: OtherPlanOverrides
   excludedIds: string[]
   enabled: boolean
   compareMore?: boolean
@@ -77,6 +80,12 @@ export function useUpgradePlan({ parts, goal, option, overrides, excludedIds, en
     parts, productsByKind: load.products, counts: load.counts, kinds: selected, targets, includeEstimates,
     budgetWon: goal.budgetWon, cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', excludedIds }) : null,
   [parts, load, selected, targets, goal.budgetWon, goal.purpose, excludedIds, includeEstimates])
-  const plan = options ? applyOverrides(options.plans[option], overrides, options) : null
-  return { load: keep ? { status: 'satisfied' } : load, targets, selected, options, plan, retry }
+  const displayedPlans = useMemo(() => {
+    if (!options) return
+    const display = (key: PlanOption) => applyOverrides(options.plans[key],
+      key === option ? overrides : otherOverrides?.[key] ?? {}, options)
+    return { VALUE: display('VALUE'), BALANCED: display('BALANCED'), BEST: display('BEST') }
+  }, [options, option, overrides, otherOverrides])
+  const plan = displayedPlans?.[option] ?? null
+  return { load: keep ? { status: 'satisfied' } : load, targets, selected, options, displayedPlans, plan, retry }
 }
