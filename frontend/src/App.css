@@ -252,49 +252,6 @@
 .legend__chip--auto::before { background: var(--detected); }
 .legend__chip--manual::before { background: var(--manual); }
 
-/* 목록 */
-.pc-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-  gap: 12px;
-}
-
-.pc-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 18px 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  color: inherit;
-  text-decoration: none;
-  height: 100%;
-  box-sizing: border-box;
-
-  &:is(:hover, :focus-visible) {
-    border-color: var(--accent-border);
-    box-shadow: var(--shadow);
-  }
-}
-
-.pc-card__name {
-  overflow-wrap: anywhere;
-  color: var(--text-h);
-  font-size: 17px;
-}
-
-.pc-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  font-size: 14px;
-}
-
 /* 상세 */
 .part-table {
   width: 100%;
@@ -528,85 +485,6 @@
   color: var(--text);
 }
 
-.catalog-picker {
-  padding: 12px;
-  border: 1px dashed var(--accent-border);
-  border-radius: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.catalog-picker__bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-
-  input {
-    flex: 1 1 200px;
-  }
-}
-
-.catalog-picker__results {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-
-  /* 결과 항목 버튼만. 항목 아래에 펼친 상세 정보 안의 버튼에는 적용하지 않는다. */
-  > li > button {
-    font: inherit;
-    width: 100%;
-    text-align: left;
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text-h);
-    cursor: pointer;
-
-    &:hover,
-    &:focus-visible {
-      border-color: var(--accent);
-    }
-  }
-}
-
-.catalog-picker__meta {
-  display: block;
-  margin-top: 4px;
-}
-
-.catalog-picker__results > li > button {
-  overflow-wrap: anywhere;
-}
-
-.catalog-picker__results > li > button[aria-expanded='true'] {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-
-.catalog-picker__inline-detail {
-  margin: 6px 0 8px;
-}
-
-.catalog-detail {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  overflow-wrap: anywhere;
-
-  p, h3 { margin: 0; }
-  h3 { color: var(--text-h); }
-}
-
 .catalog-specs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -741,7 +619,7 @@ ul.error {
 #root:has(> .app-side-nav) {
   width: auto;
   margin: 0 0 0 var(--side-nav-width);
-  border-right: 0;
+  border-inline: 0;
 
   @media (max-width: 640px) {
     margin-left: 0;
@@ -751,8 +629,8 @@ ul.error {
 /* 탭 바를 쓰는 화면의 제목은 PC 구성 화면 머리말(.builder-head h1)과 같은 크기로 둔다. */
 #root:has(> .app-side-nav) .page-head h1 {
   font-size: var(--page-title);
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 
 /* PC 구성·업그레이드 플랜·PC 수정 화면의 왼쪽 탭 바. 폭·글자·간격은 랜딩과 같다(landing.css의 화면 폭 규칙을 그대로 따른다). */
@@ -775,24 +653,18 @@ ul.error {
   font-family: var(--sans);
 
   .landing__tabs { overflow-y: auto; }
-  .landing__nav a[aria-current='page'] { color: var(--accent); font-weight: 650; }
-  .landing__account { display: grid; gap: 14px; }
 
   @media (max-width: 640px) {
     position: static;
     width: auto;
   }
 
-  /* 선택 표시 점이 붙어도 메뉴 이름이 두 줄로 꺾이지 않게 한다. */
+  /* 메뉴 이름이 두 줄로 꺾이지 않게 한다. */
   .landing__nav span {
     white-space: nowrap;
   }
 
   .landing__nav svg {
-    flex: none;
-  }
-
-  .landing__nav-dot {
     flex: none;
   }
 
@@ -924,6 +796,7 @@ ul.error {
   }
 }
 
+.landing-theme,
 .app-theme {
   display: flex;
   align-items: center;

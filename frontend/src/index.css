@@ -1,18 +1,18 @@
 :root {
-  --radius-panel: 14px;
-  --page-title: 30px;
-  --primary: #305bda;
-  --primary-hover: #244cc7;
-  --ice: #107098;
-  --text: #545f72;
-  --text-h: #131a28;
-  --bg: #f4f6fa;
+  --radius-panel: 8px;
+  --page-title: 28px;
+  --primary: #10698c;
+  --primary-hover: #0a5775;
+  --ice: #116889;
+  --text: #53616b;
+  --text-h: #141b20;
+  --bg: #f5f6f6;
   --surface: #fff;
-  --border: #dce1ea;
-  --code-bg: #e9edf5;
-  --accent: #284fc2;
-  --accent-bg: rgba(40, 79, 194, 0.07);
-  --accent-border: rgba(40, 79, 194, 0.35);
+  --border: #d7dde0;
+  --code-bg: #e9eef0;
+  --accent: #0b6486;
+  --accent-bg: rgba(16, 109, 145, 0.07);
+  --accent-border: rgba(16, 109, 145, 0.35);
   --on-accent: #fff;
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
@@ -28,9 +28,11 @@
 
   --sans: 'Pretendard', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   --heading: var(--sans);
-  --mono: ui-monospace, Consolas, monospace;
+  --mono: Consolas, 'SFMono-Regular', ui-monospace, monospace;
 
   font: 16px/150% var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
   color-scheme: light;
   color: var(--text);
   background: var(--bg);
@@ -42,26 +44,26 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ice: #9ad8f2;
-  --text: #a8b1c3;
-  --text-h: #f3f6fd;
-  --bg: #101116;
-  --surface: #191b22;
-  --border: #2c313d;
-  --code-bg: #252a36;
+  --ice: #91d9f1;
+  --text: #aab5be;
+  --text-h: #f1f5f6;
+  --bg: #101214;
+  --surface: #191c1f;
+  --border: #30363a;
+  --code-bg: #24292d;
   /* 어두운 바탕에서도 글자로 읽히도록 같은 계열의 밝은 색을 쓴다. */
-  --accent: #9abaff;
-  --accent-bg: rgba(147, 169, 232, 0.12);
-  --accent-border: rgba(147, 169, 232, 0.4);
+  --accent: #91d9f1;
+  --accent-bg: rgba(110, 192, 221, 0.12);
+  --accent-border: rgba(110, 192, 221, 0.4);
   --on-accent: #0b1638;
   --shadow:
     rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
 
-  --linked: #4ade80;
+  --linked: #78dbaa;
   --linked-bg: rgba(74, 222, 128, 0.12);
-  --detected: #7cb2ff;
+  --detected: #85c9ee;
   --detected-bg: rgba(124, 178, 255, 0.14);
-  --manual: #fbbf24;
+  --manual: #f1bf72;
   --manual-bg: rgba(251, 191, 36, 0.14);
   --danger: #f87171;
 }
@@ -149,7 +151,7 @@ pre {
 :where(button, input, select) { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(.button, .pc-card, input, .landing__nav a, .part-row__action) {
+  :where(.button, input, .landing__nav a, .part-row__action) {
     transition: border-color 150ms, color 150ms, background-color 150ms, box-shadow 150ms;
   }
 }

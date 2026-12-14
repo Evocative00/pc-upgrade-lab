@@ -53,18 +53,37 @@ export function frameAtProgress(progress: number, count: number): number {
   return Math.round(clampProgress(progress) * Math.max(0, count - 1))
 }
 
-// The time constant is independent of the display's refresh rate.
+// 조립 4초 + 전원과 완료 안내 0.8초. 중간에서 다시 시작하면 남은 거리만큼만 재생한다.
+export function playbackDuration(from: number, to: number): number {
+  return Math.max(1, Math.abs(to - from) * 4800)
+}
+
+export function playbackPosition(elapsedMs: number, durationMs: number): number {
+  const t = clampProgress(elapsedMs / durationMs)
+  // 시작과 끝에서만 짧게 가감속해 부품이 한꺼번에 이동하는 중간 구간의 속도를 유지한다.
+  const edge = .04
+  const ramp = (x: number) => x * x / (2 * edge * (1 - edge))
+  return t < edge ? ramp(t) : t > 1 - edge ? 1 - ramp(1 - t) : (t - edge / 2) / (1 - edge)
+}
+
+// 큰 입력은 속도를 제한하고, 목표 근처에서 지수적으로 감속한다. 두 구간의 경계에서도 속도가 이어진다.
 export function advanceProgress(current: number, target: number, elapsedMs: number): number {
   const from = clampProgress(current), to = clampProgress(target)
-  if (Math.abs(to - from) < 0.0001) return to
-  return from + (to - from) * (1 - Math.exp(-Math.max(0, Math.min(50, Number.isFinite(elapsedMs) ? elapsedMs : 0)) / 110))
+  const gap = Math.abs(to - from)
+  if (gap < 0.0001) return to
+  const dt = Math.max(0, Math.min(50, Number.isFinite(elapsedMs) ? elapsedMs : 0))
+  const speed = 0.0016, decayMs = 78
+  const cruise = Math.min(dt, Math.max(0, gap / speed - decayMs))
+  const remaining = (gap - cruise * speed) * Math.exp(-(dt - cruise) / decayMs)
+  return to - Math.sign(to - from) * remaining
 }
 
 export type DesktopFramePlan = {
-  canvasWidth: number; canvasHeight: number; pixelRatio: number; width: number; height: number; nearbyLimit: number; anchorLimit: number
+  canvasWidth: number; canvasHeight: number; pixelRatio: number; width: number; height: number
+  motionWidth: number; motionHeight: number; nearbyLimit: number; anchorLimit: number
 }
 
-// All buffers use the same display pixel density; letterboxing must not lower DPR.
+// 캔버스는 실제 표시 밀도를 유지하고 한 장의 정지용 HD와 이동용 이미지를 같은 예산에서 배정한다.
 export function desktopFramePlan(cssWidth: number, cssHeight: number, dpr: number, sourceWidth: number, sourceHeight: number): DesktopFramePlan {
   const positive = (value: number) => Math.max(1, Number.isFinite(value) ? value : 1)
   const scale = Math.min(2, positive(dpr))
@@ -73,9 +92,11 @@ export function desktopFramePlan(cssWidth: number, cssHeight: number, dpr: numbe
   const containedWidth = Math.min(canvasWidth, canvasHeight * sourceW / sourceH)
   // Round upwards to avoid upscaling and needless cache rebuilds on tiny resizes.
   const width = Math.min(sourceW, Math.ceil(containedWidth / 64) * 64), height = Math.min(sourceH, Math.round(width * sourceH / sourceW))
-  const capacity = Math.max(2, Math.floor(320 * 1024 * 1024 / (width * height * 4)))
-  const nearbyLimit = Math.min(8, Math.max(1, capacity - 2)), anchorLimit = Math.min(64, capacity - nearbyLimit)
-  return { canvasWidth, canvasHeight, pixelRatio: scale, width, height, nearbyLimit, anchorLimit }
+  const ratio = Math.min(1, 960 / width, 720 / height)
+  const motionWidth = Math.max(1, Math.round(width * ratio)), motionHeight = Math.max(1, Math.round(height * ratio))
+  const capacity = Math.floor((320 * 1024 * 1024 - width * height * 4) / (motionWidth * motionHeight * 4))
+  const anchorLimit = 64, nearbyLimit = Math.min(48, capacity - anchorLimit)
+  return { canvasWidth, canvasHeight, pixelRatio: scale, width, height, motionWidth, motionHeight, nearbyLimit, anchorLimit }
 }
 
 // Load both ends and then fill the widest gaps, so even a partial pool covers the scene.
@@ -99,10 +120,11 @@ export function anchorPoseIndexes(poseCount: number, limit = 64): number[] {
 export function readyFrame(frames: number[], target: number, hasPose: (pose: number) => boolean, previous = -1, direction = 1): number | null {
   if (!frames.length) return null
   const desired = Math.max(0, Math.min(frames.length - 1, Math.round(Number.isFinite(target) ? target : 0)))
-  const step = direction < 0 ? 1 : -1
-  const monotonic = previous >= 0 && previous < frames.length && (step < 0 ? previous <= desired : previous >= desired)
+  // 방향을 빠르게 바꾸면 표시된 장면이 아직 목표의 뒤에 있을 수 있다. 표시 위치를 넘어가면 역주행한다.
+  const hasPrevious = previous >= 0 && previous < frames.length
+  const step = (hasPrevious ? previous > desired : direction < 0) ? 1 : -1
   for (let index = desired; index >= 0 && index < frames.length; index += step) {
-    if (monotonic && (step < 0 ? index < previous : index > previous)) break
+    if (hasPrevious && (step < 0 ? index < previous : index > previous)) break
     if (hasPose(frames[index])) return index
   }
   return null
@@ -113,9 +135,10 @@ export function poseWindow(frames: number[], target: number, count: number, dire
   const add = (index: number) => {
     if (index >= 0 && index < frames.length && !seen.has(frames[index])) { seen.add(frames[index]); indexes.push(frames[index]) }
   }
-  for (let distance = 0; distance < frames.length && indexes.length < count; distance++) {
+  // 바로 뒤 한 장을 남기고 이후에는 진행 방향에 3배 더 넓은 범위를 확보한다.
+  for (let distance = 0; distance < frames.length * 3 && indexes.length < count; distance++) {
     add(target + distance * direction)
-    if (indexes.length < count) add(target - distance * direction)
+    if (distance % 3 === 1 && indexes.length < count) add(target - Math.ceil(distance / 3) * direction)
   }
   return indexes
 }

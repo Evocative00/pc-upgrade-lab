@@ -129,17 +129,23 @@ test('PC 첫 문구부터 조립 중과 완료 후까지 진단 링크가 유지
   assert.equal(toggles, 1)
   const { Copy } = elements(tree).find((node) => node.type?.name === 'PcAssemblyScroll').props
   const targets = []
-  for (const percent of [0, 1, 60, 106, 120]) {
+  const positions = [0, 1, 2, 60, 100, 103, 106, 110, 110.5, 111, 120]
+  for (const percent of positions) {
     const nodes = elements(h.render(Copy, { percent, scrollAssembly: (start) => targets.push(start) }))
     const visible = nodes.filter((node) => node.props?.style?.['--reveal'] > 0)
     assert.equal(visible.length, 1)
     const link = nodes.find((node) => node.type?.name === 'DiagnosisLink')
     assert.equal(link.type().props.href, '#/pcs/new')
     const scroll = nodes.find((node) => node.props?.className === 'hero-copy__scroll')
-    assert.equal(scroll.props.children[0], percent === 120 ? '처음으로' : '조립 보기')
+    assert.equal(scroll.props.children[0], percent >= 111 ? '처음으로' : '조립 보기')
     scroll.props.onClick()
   }
-  assert.deepEqual(targets, [false, false, false, false, true])
+  assert.deepEqual(targets, positions.map(percent => percent >= 111))
+  for (const [playbackState, label] of [['playing', '일시 정지'], ['paused', '계속 보기']]) {
+    const nodes = elements(h.render(Copy, { percent: 60, playbackState, scrollAssembly() {} }))
+    const control = nodes.find(node => node.props?.className === 'hero-copy__scroll')
+    assert.equal(control.props.children[0], label)
+  }
   h.dispose()
 })
 

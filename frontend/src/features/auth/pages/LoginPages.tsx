@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { PcMark } from '../../../components/PcMark.tsx'
 import { paths, type LoginFailureReason } from '../../../lib/router.ts'
 import { authClient, loginUrl, type AuthProvider } from '../authClient.ts'
 import { SocialLoginButton } from '../components/SocialLoginButton.tsx'
@@ -6,16 +7,6 @@ import { refreshAuth } from '../authStore.ts'
 import { loadDraft, saveActiveDraft, type PcDraft } from '../draftBridge.ts'
 import { openLogin } from '../loginDialog.ts'
 import './login.css'
-
-function PcMark() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" focusable="false">
-      <rect x="6" y="6" width="12" height="12" rx="2" />
-      <rect x="9" y="9" width="6" height="6" rx="1" />
-      <path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3" />
-    </svg>
-  )
-}
 
 // 로그인 후 돌아갈 작성 화면. 초안이 없으면 저장한 PC 목록으로 간다.
 function draftReturnPath(draft: PcDraft | null) {
@@ -89,10 +80,9 @@ export function LoginDialog({ onDismiss }: { onDismiss: () => void }) {
           <path d="m5 5 10 10M15 5 5 15" />
         </svg>
       </button>
-      <div className="login-card__mark"><PcMark /></div>
       <div className="login-card__heading">
-        <h2 id={titleId}>로그인</h2>
-        <p>사용하던 계정으로 간편하게 시작하세요.</p>
+        <h2 id={titleId}><PcMark />로그인</h2>
+        <p>PC 구성을 계정에 저장하고 다시 불러올 수 있습니다.</p>
       </div>
       <DraftSummary draft={draft} />
       <div className="login-card__providers" role="group" aria-label="소셜 계정으로 로그인">
@@ -103,7 +93,7 @@ export function LoginDialog({ onDismiss }: { onDismiss: () => void }) {
       {error !== null && <p className="login-card__error error" role="alert">{error}</p>}
       <p className="login-card__first-visit">처음 로그인하면 계정이 자동으로 만들어집니다.</p>
       <div className="login-card__guest">
-        <p>부품 검색과 PC 구성은 로그인 없이도 이용할 수 있어요.</p>
+        <p>부품 검색과 진단은 로그인 없이 이용할 수 있습니다.</p>
         <button type="button" className="login-card__continue link-button" onClick={onDismiss}>로그인 없이 계속하기</button>
       </div>
     </dialog>

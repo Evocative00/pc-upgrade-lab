@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { formatCatalogPrice, formatProjectPrice, ramKitLabel, specificationRows } from '../src/features/catalog/catalogPresentation.ts'
+import { catalogSpecSummary, formatCatalogPrice, formatProjectPrice, ramKitLabel, specificationRows } from '../src/features/catalog/catalogPresentation.ts'
 import type { CatalogPriceStatus, CatalogProduct, CurrentPrice, ReferenceEstimate } from '../src/features/catalog/catalogTypes.ts'
 
 const price: CurrentPrice = { amountKrw: 123456, sourceName: 'DANAWA', sourceUrl: 'https://shop.example/p/1', observedAt: '2026-10-06T01:00:00Z' }
@@ -58,6 +58,30 @@ test('상품가와 참고 가격이 모두 없으면 가격 미확인으로 표�
   for (const priceStatus of [noPrice, unknown, unavailable]) {
     assert.equal(formatProjectPrice({ ...product, priceStatus }), '가격 미확인')
   }
+})
+
+test('부품 목록에 CPU·그래픽카드·메인보드별 핵심 제원을 한 줄로 표시한다', () => {
+  assert.equal(catalogSpecSummary('CPU', { socketCode: 'LGA1700', coreCount: 14, threadCount: 20 }),
+    'LGA1700 · 14코어 · 20스레드')
+  assert.equal(catalogSpecSummary('GPU', { vramBytes: 12 * 1024 ** 3, lengthMm: 285.5, cardPowerW: 200, psuRequirementW: 650 }),
+    'VRAM 12 GiB · 285.5 mm · 200 W')
+  assert.equal(catalogSpecSummary('MOTHERBOARD', { socketCode: 'AM5', chipset: 'B650', memoryType: 'DDR5' }),
+    'AM5 · B650 · DDR5')
+})
+
+test('RAM 목록은 모듈당 용량과 묶음 개수를 구분하고 누락된 수량을 추정하지 않는다', () => {
+  const spec = { memoryType: 'DDR5', moduleCapacityBytes: 16 * 1024 ** 3, moduleCount: 2, dataRateMts: 6000 }
+  assert.equal(catalogSpecSummary('RAM', spec), 'DDR5 · 16 GiB × 2개 · 6,000 MT/s')
+  assert.equal(catalogSpecSummary('RAM', { ...spec, moduleCount: null }), 'DDR5 · 개당 16 GiB · 6,000 MT/s')
+  assert.equal(catalogSpecSummary('RAM', { ...spec, moduleCapacityBytes: null }), 'DDR5 · 6,000 MT/s')
+})
+
+test('목록 제원이 없거나 지원하지 않는 부품은 요약을 생략하고 불완전한 값은 채워 넣지 않는다', () => {
+  assert.equal(catalogSpecSummary('CPU'), '')
+  assert.equal(catalogSpecSummary('PSU', { ratedPowerW: 850, lengthMm: 140 }), '')
+  assert.equal(catalogSpecSummary('GPU', { vramBytes: 0, lengthMm: NaN, cardPowerW: null, psuRequirementW: 600 }), '')
+  assert.equal(catalogSpecSummary('CPU', { socketCode: '  ', coreCount: 6, threadCount: 1.5 }), '6코어')
+  assert.equal(catalogSpecSummary('MOTHERBOARD', { socketCode: ' AM4 ', chipset: null, memoryType: 'DDR4' }), 'AM4 · DDR4')
 })
 
 test('RAM은 모듈당 용량·묶음 개수·합계를 구분한다', () => {

@@ -125,7 +125,9 @@ test('잘못된 예산 초안은 남아 있고 버튼·단계 링크·이전 진
   button(h.paint(UpgradePlanner, props), '50만').props.onClick()
   tree = h.paint(UpgradePlanner, props)
   assert.equal(budgetInput(tree).props.value, '500000')
-  assert.equal(button(tree, '진단 결과 보기 →').props.disabled, false)
+  const summary = find(tree, (node) => node.props?.['aria-label'] === '진단 기준')
+  assert.match(text(summary), /₩500,000.*발로란트/)
+  assert.equal(button(summary, '진단 결과 보기 →').props.disabled, false)
 })
 
 test('직접 입력한 게임은 조합 완료 후 Enter로 추가하고 선택 목록에서 바로 해제한다', () => {
@@ -145,7 +147,7 @@ test('직접 입력한 게임은 조합 완료 후 Enter로 추가하고 선택 
   tree = h.paint(UpgradePlanner, props)
   assert.equal(input(tree).props.value, '')
   assert.equal(button(tree, '진단 결과 보기 →').props.disabled, false)
-  assert.match(text(tree), /목록에 없는 게임은 사양 자료가 없어 진단과 추천 계산에서 제외됩니다/)
+  assert.match(text(tree), /목록에 없는 게임은 사양 자료가 없어.*전체 목표 충족 여부는 확인할 수 없습니다/)
   remove(tree).props.onClick()
   tree = h.paint(UpgradePlanner, props)
   assert.equal(remove(tree), undefined)
@@ -243,6 +245,9 @@ test('빈 상품 목록에는 0원 비교안 대신 재조회가 보이고, 다�
   assert.match(text(tree), /세 가지 안의 교체 부품이 같습니다/)
   const radios = elements(tree).filter((item) => item.props?.role === 'radio')
   assert.deepEqual(radios.map((item) => item.props.tabIndex), [-1, 0, -1])
+  for (const radio of radios) {
+    assert.match(text(radio), /^(가성비|추천|최고 성능).*₩400,000/)
+  }
   assert.match(text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약')), /₩400,000/)
   let focused, prevented = false
   radios[1].props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented = true },
@@ -807,6 +812,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   realPlanner = false, realCatalog = false, storageValues = new Map(), initialHash = '#/pcs/new',
   searchCatalog = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0, attributions: [] }),
   searchModels = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
+  getCatalog,
 } = {}) {
   let active = null
   let nextOwnerId = 0
@@ -874,7 +880,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   const stubs = {
     'authStore.ts': { useAuth: () => ({ status: 'signedIn', user: { id: 1 } }), authKey: () => 'user-1' },
     'pcApi.ts': { pcRepository: { async list(page, size) { calls.push({ page, size }); return list(page, size) } } },
-    'catalogClient.ts': { catalogClient: { async search(type, keyword, options) {
+    'catalogClient.ts': { catalogClient: { get: getCatalog, async search(type, keyword, options) {
       calls.push({ type, keyword, page: options.page })
       return searchCatalog(type, keyword, options)
     } } },
@@ -1178,18 +1184,23 @@ test('초안이 없는 진단 주소는 입력 화면으로 정리하고 첫 부
     elements(node).some((child) => child.type === 'label' && text(child) === 'CPU'))
   find(cpu, (node) => node.type === 'input').props.onChange({ target: { value: 'Ryzen 5 5600' } })
   tree = h.paint(PcForm, props)
-  assert.equal(elements(tree).some((node) => node.type === 'h1' && text(node) === '예산과 목적을 정해주세요'), false)
+  assert.equal(elements(tree).some((node) => node.type === 'h1' && text(node) === '예산과 사용 목적'), false)
   assert.equal(button(tree, '업그레이드 계획 살펴보기').props.disabled, false)
 })
 
-test('부품 검색은 작성 검색어와 마지막 검색 페이지를 구분해 복원하고 결과를 다시 조회한다', async () => {
+const searchInput = tree => find(tree, node => node.type === 'input' && node.props.type === 'search').props
+const resultRow = (tree, name) => find(tree, node => node.type === 'button' &&
+  node.props['aria-pressed'] !== undefined && text(node).includes(name))
+
+test('부품 검색은 첫 목록과 복원한 페이지를 다시 조회하고 작성 중인 검색어도 유지한다', async () => {
   const h = harness({ realCatalog: true, searchCatalog: async (_type, _keyword, options) => ({
     items: [], page: options.page, size: 20, totalElements: 42, totalPages: 3, attributions: [],
   }) })
   const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
   const props = { stateKey: 'pc:new:catalog:CPU:', type: 'CPU', initialQuery: '', onSelect() {}, onClose() {} }
   let tree = h.paint(CatalogPicker, props)
-  find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.onChange({ target: { value: 'Ryzen' } })
+  assert.deepEqual(h.calls.map(call => call.keyword), [''])
+  searchInput(tree).onChange({ target: { value: 'Ryzen' } })
   tree = h.paint(CatalogPicker, props)
   button(tree, '검색').props.onClick()
   h.paint(CatalogPicker, props)
@@ -1202,15 +1213,15 @@ test('부품 검색은 작성 검색어와 마지막 검색 페이지를 구분�
   h.paint(CatalogPicker, props)
   await settle()
   tree = h.paint(CatalogPicker, props)
-  assert.equal(find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.value, 'Ryzen')
+  assert.equal(searchInput(tree).value, 'Ryzen')
   assert.match(text(tree), /2 \/ 3 페이지/)
-  assert.deepEqual(h.calls.map(({ keyword, page }) => [keyword, page]), [['Ryzen', 0], ['Ryzen', 1], ['Ryzen', 1]])
-  find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.onChange({ target: { value: '검색 전 입력' } })
+  assert.deepEqual(h.calls.map(({ keyword, page }) => [keyword, page]), [['', 0], ['Ryzen', 0], ['Ryzen', 1], ['Ryzen', 1]])
+  searchInput(tree).onChange({ target: { value: '검색 전 입력' } })
   h.paint(() => null)
   tree = h.paint(CatalogPicker, props)
-  assert.equal(find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.value, '검색 전 입력')
-  assert.match(text(tree), /검색어를 입력하거나/)
-  assert.equal(h.calls.length, 3)
+  assert.equal(searchInput(tree).value, '검색 전 입력')
+  assert.doesNotMatch(text(tree), /2 \/ 3 페이지/)
+  h.paint(() => null)
 })
 
 test('모델만 확인 모드의 검색어·페이지도 새로고침 후 다시 조회한다', async () => {
@@ -1224,7 +1235,8 @@ test('모델만 확인 모드의 검색어·페이지도 새로고침 후 다시
   let tree = h.paint(CatalogPicker, props)
   button(tree, '모델만 확인').props.onClick()
   tree = h.paint(CatalogPicker, props)
-  find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.onChange({ target: { value: 'DDR5' } })
+  assert.deepEqual(h.calls.map(call => call.keyword), ['', ''])
+  searchInput(tree).onChange({ target: { value: 'DDR5' } })
   tree = h.paint(CatalogPicker, props)
   button(tree, '검색').props.onClick()
   h.paint(CatalogPicker, props)
@@ -1239,9 +1251,196 @@ test('모델만 확인 모드의 검색어·페이지도 새로고침 후 다시
   await settle()
   tree = fresh.paint(FreshPicker, props)
   assert.equal(button(tree, '모델만 확인').props['aria-pressed'], true)
-  assert.equal(find(tree, (node) => node.type === 'input' && node.props.type === 'search').props.value, 'DDR5')
+  assert.equal(searchInput(tree).value, 'DDR5')
   assert.match(text(tree), /2 \/ 3/)
   assert.deepEqual(fresh.calls.map(({ keyword, page }) => [keyword, page]), [['DDR5', 1]])
+})
+
+test('한글 조합 중에는 대기하고 입력이 멈추거나 Enter를 누르면 마지막 검색어만 조회한다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = harness({ realCatalog: true })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  let closed = false
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:RAM:', type: 'RAM',
+    initialQuery: '', onSelect: assert.fail, onClose() { closed = true } })
+  const input = () => searchInput(paint())
+  const advance = async ms => {
+    paint()
+    t.mock.timers.tick(ms)
+    paint()
+    await settle()
+  }
+  input().onCompositionStart()
+  input().onChange({ target: { value: '삼ㅅ' } })
+  input().onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true }, preventDefault: assert.fail })
+  await advance(500)
+  assert.deepEqual(h.calls.map(call => call.keyword), [''])
+  input().onCompositionEnd()
+  input().onChange({ target: { value: '삼성' } })
+  await advance(100)
+  input().onChange({ target: { value: '삼성 DDR5' } })
+  await advance(500)
+  assert.deepEqual(h.calls.map(call => call.keyword), ['', '삼성 DDR5'])
+  // 자동 조회 후 후행 공백을 더해도 검색 중 상태에서 멈추지 않는다.
+  input().onChange({ target: { value: '삼성 DDR5 ' } })
+  await advance(500)
+  assert.match(text(paint()), /일치하는 제품이 없습니다/)
+  const beforeEnter = h.calls.length
+  input().onChange({ target: { value: 'DDR4' } })
+  let prevented = false
+  input().onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() { prevented = true } })
+  paint()
+  assert.equal(prevented, true)
+  assert.equal(h.calls.at(-1).keyword, 'DDR4')
+  await advance(500)
+  assert.deepEqual(h.calls.slice(beforeEnter).map(call => call.keyword), ['DDR4'])
+  input().onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {} })
+  assert.equal(closed, true)
+})
+
+test('재검색 중에는 이전 후보를 선택할 수 없고 늦은 목록 응답이 새 결과를 덮지 않는다', async () => {
+  const delayed = Promise.withResolvers()
+  const page = modelName => ({ items: [{ id: modelName, manufacturer: 'AMD', modelName, kind: 'CPU_MODEL', type: 'CPU' }],
+    page: 0, size: 20, totalElements: 1, totalPages: 1 })
+  const h = harness({ realCatalog: true, searchModels: async (_type, term) =>
+    term === '5800' ? delayed.promise : page(term || '3900X') })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:CPU:', type: 'CPU',
+    initialQuery: '', onSelect: assert.fail, onSelectModel: assert.fail, onClose() {} })
+  function search(value) {
+    searchInput(paint()).onChange({ target: { value } })
+    button(paint(), '검색').props.onClick()
+    return paint()
+  }
+  button(paint(), '모델만 확인').props.onClick()
+  paint()
+  await settle()
+  const pending = search('5800')
+  assert.equal(resultRow(pending, '3900X').props.disabled, true)
+  assert.doesNotMatch(text(pending), /이 모델만 기록/)
+  search('7600')
+  await settle()
+  assert.equal(resultRow(paint(), '7600').props['aria-pressed'], true)
+  delayed.resolve(page('5800'))
+  await settle()
+  assert.equal(resultRow(paint(), '7600').props['aria-pressed'], true)
+})
+
+test('다른 제품을 미리 보는 동안 늦게 도착한 상세는 무시하고 확정한 제품만 연결한다', async () => {
+  const first = catalogWithCpu('CPU').items[0]
+  const second = { ...first, id: 'cpu5600', modelName: 'Ryzen 5 5600' }
+  const detail = product => ({ product, sources: [], attributions: [], specification: { socketCode: 'AM4' } })
+  const delayed = Promise.withResolvers()
+  const requests = [], selections = []
+  const h = harness({ realCatalog: true,
+    searchCatalog: async () => ({ ...catalogWithCpu('CPU'), items: [first, second], totalElements: 2 }),
+    getCatalog: async (id, signal) => {
+      requests.push({ id, signal })
+      return id === first.id ? delayed.promise : detail(second)
+    },
+  })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:CPU:', type: 'CPU',
+    initialQuery: '', onSelect: product => selections.push(product.id), onClose() {} })
+  paint()
+  await settle()
+  let tree = paint()
+  assert.equal(resultRow(tree, first.modelName).props['aria-pressed'], true)
+  resultRow(tree, second.modelName).props.onClick()
+  paint()
+  await settle()
+  tree = paint()
+  assert.deepEqual(requests.map(request => request.id), [first.id, second.id])
+  assert.equal(requests[0].signal.aborted, true)
+  assert.equal(resultRow(tree, first.modelName).props['aria-pressed'], false)
+  delayed.resolve(detail(first))
+  await settle()
+  tree = paint()
+  assert.equal(resultRow(tree, second.modelName).props['aria-pressed'], true)
+  assert.deepEqual(selections, [])
+  button(tree, '이 부품 연결').props.onClick()
+  assert.deepEqual(selections, [second.id])
+})
+
+test('키보드로 RAM 후보를 비교할 때 현재 입력과 개당 용량이 다른 제품을 구분하고 끝에서 재조회하지 않는다', async () => {
+  const first = { ...catalogWithCpu('CPU').items[0], type: 'RAM', id: 'ram-a', modelName: 'DDR4 A' }
+  const second = { ...first, id: 'ram-b', modelName: 'DDR4 B' }
+  const calls = []
+  const h = harness({ realCatalog: true,
+    searchCatalog: async () => ({ ...catalogWithCpu('CPU'), items: [first, second], totalElements: 2 }),
+    getCatalog: async id => {
+      calls.push(id)
+      return { product: id === first.id ? first : second, sources: [], attributions: [],
+        specification: { moduleCapacityBytes: (id === first.id ? 8 : 16) * 2 ** 30, moduleCount: 2 } }
+    },
+  })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:RAM:', type: 'RAM', initialQuery: '',
+    current: part('RAM', '보유 RAM', { capacityBytes: 8 * 2 ** 30 }, 2), onSelect: assert.fail, onClose() {} })
+  const key = (item, key) => resultRow(paint(), item.modelName).props.onKeyDown({ key, preventDefault() {} })
+  paint()
+  await settle()
+  paint()
+  await settle()
+  assert.doesNotMatch(text(paint()), /개당 용량이 다릅니다/)
+  key(first, 'ArrowDown')
+  paint()
+  await settle()
+  key(second, 'End')
+  const tree = paint()
+  assert.equal(resultRow(tree, first.modelName).props.tabIndex, -1)
+  assert.equal(resultRow(tree, second.modelName).props.tabIndex, 0)
+  assert.match(text(tree), /개당 용량이 다릅니다.*8 GiB.*16 GiB/)
+  assert.match(text(tree), /2개 모두 같은 제품/)
+  assert.deepEqual(calls, [first.id, second.id])
+})
+
+test('제품이 없을 때 현재 검색어로 모델을 찾고 명시적으로 기록할 때만 기존 제품을 바꾼다', async () => {
+  const model = { id: 'model5600', manufacturer: 'AMD', modelName: 'Ryzen 5 5600', kind: 'CPU_MODEL', type: 'CPU' }
+  const selections = []
+  const h = harness({ realCatalog: true, searchModels: async (_type, query) => ({
+    items: query === '5600' ? [model] : [], page: 0, size: 20, totalElements: query === '5600' ? 1 : 0, totalPages: 1,
+  }) })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:CPU:', type: 'CPU',
+    current: { ...part('CPU', 'Ryzen 9 3900X'), catalogProductId: 'cpu3900', matchStatus: 'MATCHED' },
+    initialQuery: '3900X', onSelect: assert.fail, onSelectModel: item => selections.push(item.id), onClose() {} })
+  button(paint(), '모델만 확인').props.onClick()
+  searchInput(paint()).onChange({ target: { value: '기존 모델 검색' } })
+  button(paint(), '제품 연결').props.onClick()
+  searchInput(paint()).onChange({ target: { value: '5600' } })
+  button(paint(), '검색').props.onClick()
+  paint()
+  await settle()
+  button(paint(), '모델만 확인으로 찾기').props.onClick()
+  paint()
+  await settle()
+  const tree = paint()
+  assert.equal(searchInput(tree).value, '5600')
+  assert.match(text(tree), /제품 연결이 해제/)
+  assert.equal(h.calls.at(-1).keyword, '5600')
+  resultRow(tree, model.modelName).props.onClick()
+  assert.deepEqual(selections, [])
+  button(paint(), '이 모델만 기록').props.onClick()
+  assert.deepEqual(selections, [model.id])
+})
+
+test('카탈로그가 비어도 직접 적은 이름을 확정하기 전에는 입력을 변경하지 않는다', async () => {
+  const h = harness({ realCatalog: true })
+  const names = []
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:COOLER:', type: 'COOLER',
+    initialQuery: '', onSelect: assert.fail, onClose() {}, onManual: value => names.push(value) })
+  paint()
+  await settle()
+  button(paint(), '직접 입력').props.onClick()
+  const field = tree => find(tree, node => node.type === 'input' && node.props.type === 'text')
+  field(paint()).props.onChange({ target: { value: '   ' } })
+  assert.equal(button(paint(), '이 이름으로 입력').props.disabled, true)
+  field(paint()).props.onChange({ target: { value: '  공랭 쿨러 ' } })
+  assert.deepEqual(names, [])
+  button(paint(), '이 이름으로 입력').props.onClick()
+  assert.deepEqual(names, ['공랭 쿨러'])
 })
 
 for (const pageFile of ['features/planner/UpgradeEntryPages.tsx', 'features/pc/pages/PcListPage.tsx']) {

@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type RefObject } from 'react'
-import { advanceProgress, anchorPoseIndexes, assembleSequence, clampProgress, desktopFramePlan, frameAtProgress, FrameCache, parseAnimationManifest, poseWindow, readyFrame, type AnimationManifest, type DesktopFramePlan } from './landingAnimation.ts'
+import {
+  advanceProgress, assembleSequence, clampProgress, desktopFramePlan, frameAtProgress,
+  parseAnimationManifest, playbackDuration, playbackPosition, type AnimationManifest, type DesktopFramePlan,
+} from './landingAnimation.ts'
+import { createAssemblyFrames } from './assemblyFrames.ts'
 import { assemblyStepAt, assemblyStills, heroCopyAt, heroEnd } from './landingContent.ts'
 import './pc-assembly-scroll.css'
 
@@ -7,6 +11,7 @@ const assetBase = '/pc-assembly/'
 export type AssemblyCopyProps = {
   // 0–120(조립 완료 100). 모션 감소 정지 화면에서는 마지막 문구만 보인다.
   percent: number
+  playbackState?: 'idle' | 'playing' | 'paused'
   scrollAssembly?: (toStart: boolean) => void
 }
 
@@ -28,19 +33,17 @@ export function PcAssemblyScroll({ scrollRoot, Copy }: Props) {
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [motionOptIn, setMotionOptIn] = useState(false)
   const [percent, setPercent] = useState(0)
+  const [playbackState, setPlaybackState] = useState<AssemblyCopyProps['playbackState']>('idle')
   const [unavailableStills, setUnavailableStills] = useState<string[]>([])
   const motionPaused = reduced && !motionOptIn
 
-  // 마우스 휠과 동일한 장면 범위를 따라간다. 소개 이후의 예시 표까지 건너뛰지 않는다.
+  const playback = useRef<{ from: number; to: 0 | 1; started: number } | null>(null)
+  const pausedTarget = useRef<0 | 1 | null>(null)
+  const animate = useRef<((toStart: boolean) => void) | null>(null)
+  const seek = useRef<((position: number) => void) | null>(null)
+  const slider = useRef<HTMLInputElement>(null)
   function scrollAssembly(toStart: boolean) {
-    const root = scrollRoot.current, section = sectionRef.current, stage = stageRef.current
-    if (!root || !section || !stage) return
-    const bounds = section.getBoundingClientRect()
-    const start = bounds.top - root.getBoundingClientRect().top
-    root.scrollBy({
-      top: toStart ? start : start + bounds.height - stage.clientHeight,
-      behavior: reduced ? 'instant' : 'smooth',
-    })
+    animate.current?.(toStart)
   }
 
   useEffect(() => {
@@ -52,25 +55,16 @@ export function PcAssemblyScroll({ scrollRoot, Copy }: Props) {
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const change = () => { setReduced(preference.matches); setMotionOptIn(false) }
+    const change = () => {
+      playback.current = null
+      pausedTarget.current = null
+      setPlaybackState('idle')
+      setReduced(preference.matches)
+      setMotionOptIn(false)
+    }
     preference.addEventListener('change', change)
     return () => preference.removeEventListener('change', change)
   }, [])
-
-  // 문구 진행도는 스크롤 위치로 바로 정한다. 프레임 로딩과 무관하게 바뀐다.
-  useEffect(() => {
-    const root = scrollRoot.current, section = sectionRef.current, stage = stageRef.current
-    if (!root || !section || !stage || motionPaused) return
-    let raf = 0
-    const update = () => {
-      raf = 0
-      setPercent(Math.round(stageFraction(root, section, stage) * heroEnd * 10) / 10)
-    }
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(update) }
-    root.addEventListener('scroll', schedule, { passive: true }); window.addEventListener('resize', schedule)
-    schedule()
-    return () => { cancelAnimationFrame(raf); root.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule) }
-  }, [motionPaused, scrollRoot])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -96,162 +90,187 @@ export function PcAssemblyScroll({ scrollRoot, Copy }: Props) {
 
   useEffect(() => {
     const root = scrollRoot.current, section = sectionRef.current, stage = stageRef.current, canvas = canvasRef.current
-    if (!manifest || !renderPlan || !root || !section || !stage || !canvas || motionPaused) return
+    if (!root || !section || !stage || !canvas || motionPaused) return
     const context = canvas.getContext('2d', { alpha: false })
-    if (!context) return
-    // 진행도 0 = 완전히 분해, 1 = 조립 완료.
-    const frames = assembleSequence(manifest.frames), frameCount = frames.length
-    const specification = manifest.variants.desktop, limit = renderPlan.nearbyLimit
-    const anchorIndexes = anchorPoseIndexes(manifest.poses.length, renderPlan.anchorLimit), anchorSet = new Set(anchorIndexes)
-    const cache = new FrameCache<ImageBitmap>(limit, image => image.close())
-    const anchors = new FrameCache<ImageBitmap>(anchorIndexes.length, image => image.close())
-    const jobs = new Map<string, AbortController>(), anchorJobs = new Map<string, AbortController>(), failures = new Map<string, number>()
-    let disposed = false, visible = false, raf = 0, previousTime = 0, progress = 0, target = 0, desired = 0, drawn = -1, direction = 1
-    let retryTimer = 0, retryAt = 0
-    let drawnBitmap: ImageBitmap | null = null
-    let windowIndexes: number[] = []
-    stage.dataset.decodedFrameWidth = String(renderPlan.width); stage.dataset.decodedFrameHeight = String(renderPlan.height)
-    const reportCache = () => {
-      stage.dataset.decodedCacheCount = String(cache.size + anchors.size)
-      stage.dataset.anchorCacheCount = String(anchors.size); stage.dataset.nearbyCacheCount = String(cache.size)
-      delete stage.dataset.previewCacheCount; delete stage.dataset.highResolutionCacheCount
-      stage.dataset.decodedCacheBytes = String((cache.size + anchors.size) * renderPlan.width * renderPlan.height * 4)
-    }
-    const hasPose = (index: number) => cache.has(manifest.poses[index].id) || anchors.has(manifest.poses[index].id)
-    const measure = () => {
-      target = clampProgress(stageFraction(root, section, stage) * heroEnd / 100)
-      stage.dataset.progress = target.toFixed(5)
-    }
+    const sequence = manifest ? assembleSequence(manifest.frames) : []
+    const count = sequence.length
+    let visible = false, disposed = false, raf = 0, lastTime = 0
+    let progress = 0, previous = -1, desired = 0, direction = 1
+    let quality = '', renderedPercent = -1
     const active = () => visible && !document.hidden && !disposed
-    const wake = (continuing = false) => {
-      if (active() && !raf) {
-        if (!continuing) previousTime = 0
-        raf = requestAnimationFrame(tick)
-      }
+    const wake = () => {
+      if (!raf && active()) raf = requestAnimationFrame(tick)
     }
-    const load = (index: number) => {
-      const pose = manifest.poses[index], anchor = anchorSet.has(index), pool = anchor ? anchors : cache, pending = anchor ? anchorJobs : jobs
-      const key = pose.id
-      if (pending.size >= 2 || pool.has(pose.id) || pending.has(pose.id) || (failures.get(key) ?? 0) > performance.now()) return
-      const controller = new AbortController(); pending.set(pose.id, controller)
-      // 같은 경로의 이전 해상도 WebP가 브라우저 캐시에서 재사용되지 않게 한다.
-      const url = `${assetBase}${pose.desktop}?v=${manifest.version}-${specification.width}`
-      void fetch(url, { signal: controller.signal }).then(async response => {
-          if (!response.ok) throw new Error('Image unavailable')
-          const blob = await response.blob()
-          if (controller.signal.aborted || !active()) return
-          const bitmap = await createImageBitmap(blob, { resizeWidth: renderPlan.width, resizeHeight: renderPlan.height, resizeQuality: 'high' })
-          if (controller.signal.aborted || !active() || pending.get(pose.id) !== controller) { bitmap.close(); return }
-          if (bitmap.width !== renderPlan.width || bitmap.height !== renderPlan.height) { bitmap.close(); throw new Error('Image size mismatch') }
-          pool.set(pose.id, bitmap); failures.delete(key); reportCache(); wake()
-        }).catch(() => { if (!controller.signal.aborted && !disposed) failures.set(key, performance.now() + 5000) })
-          .finally(() => {
-            if (pending.get(pose.id) === controller) { pending.delete(pose.id); wake() }
-          })
+    const store = manifest && renderPlan && context ? createAssemblyFrames(manifest, sequence, renderPlan, wake) : null
+    const measure = () => stageFraction(root, section, stage)
+    const stop = () => {
+      if (!playback.current && pausedTarget.current === null) return
+      playback.current = null
+      pausedTarget.current = null
+      setPlaybackState('idle')
     }
-    const pump = () => {
-      if (!active()) return
-      // Complete in-flight requests; the next rAF always dequeues from the latest position.
-      for (const index of windowIndexes) load(index)
-      const pose = frames[desired]
-      const closest = anchorIndexes.filter(index => !anchors.has(manifest.poses[index].id) && !anchorJobs.has(manifest.poses[index].id)
-        && (failures.get(manifest.poses[index].id) ?? 0) <= performance.now())
-        .sort((a, b) => Math.abs(a - pose) - Math.abs(b - pose))[0]
-      if (closest !== undefined) load(closest)
-      for (const index of anchorIndexes) {
-        if (anchorJobs.size >= 2) break
-        load(index)
-      }
-      // Retry a temporarily failed exact image even if the user has stopped scrolling.
-      const exact = manifest.poses[frames[frameAtProgress(target, frameCount)]]
-      const deadline = cache.has(exact.id) || anchors.has(exact.id) ? 0 : failures.get(exact.id) ?? 0
-      if (deadline !== retryAt) {
-        window.clearTimeout(retryTimer); retryAt = deadline
-        retryTimer = deadline > performance.now() ? window.setTimeout(() => { retryAt = 0; retryTimer = 0; wake() }, deadline - performance.now()) : 0
-      }
+    const moveTo = (position: number) => {
+      const bounds = section.getBoundingClientRect()
+      const distance = bounds.height - stage.clientHeight
+      root.scrollBy({ top: bounds.top - root.getBoundingClientRect().top + position * distance, behavior: 'instant' })
     }
+    seek.current = position => {
+      stop()
+      progress = position / 100
+      moveTo(position === 100 ? 1 : position / heroEnd)
+      wake()
+    }
+    animate.current = (toStart: boolean) => {
+      if (playback.current) {
+        pausedTarget.current = playback.current.to
+        playback.current = null
+        setPlaybackState('paused')
+        wake()
+        return
+      }
+      const to = pausedTarget.current ?? (toStart ? 0 : 1)
+      pausedTarget.current = null
+      // 되감기는 완료 안내 구간을 건너뛰어 첫 입력부터 바로 움직인다.
+      const from = to === 0 ? Math.min(measure(), 100 / heroEnd) : measure()
+      playback.current = { from, to, started: performance.now() }
+      setPlaybackState('playing')
+      wake()
+    }
+    const interrupt = (event: PointerEvent | KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('.hero-copy__scroll') &&
+        (!('key' in event) || event.key === 'Enter' || event.key === ' ')) return
+      stop()
+    }
+
+    const draw = (timestamp: number) => {
+      // 버튼 재생과 수동 스크롤이 같은 시계를 쓴다. 휠·키보드·포인터 입력 시 즉시 재생을 멈춘다.
+      const play = playback.current
+      let fraction: number
+      if (play) {
+        const ratio = playbackPosition(timestamp - play.started, playbackDuration(play.from, play.to))
+        fraction = play.from + (play.to - play.from) * ratio
+        moveTo(fraction)
+        if (ratio === 1) stop()
+      } else fraction = measure()
+      const target = clampProgress(fraction * heroEnd / 100)
+      // 조작부는 목표 위치를 따라간다. 프레임 로딩이 늦어도 연속 방향키 입력이 되돌아가지 않는다.
+      const position = Math.round(target * 100)
+      if (slider.current && slider.current.valueAsNumber !== position) slider.current.valueAsNumber = position
+      const elapsed = lastTime ? timestamp - lastTime : 1000 / 60
+      lastTime = timestamp
+      progress = play ? target : advanceProgress(progress, target, elapsed)
+      const next = frameAtProgress(progress, count)
+      if (next !== desired) direction = next > desired ? 1 : -1
+      desired = next
+      const targetFrame = frameAtProgress(target, count)
+      const stopped = !play && desired === targetFrame
+      const selected = store?.select(desired, targetFrame, previous, direction, stopped)
+      if (selected && context && (previous !== selected.frame || quality !== selected.quality)) {
+        const { bitmap, frame } = selected
+        const scale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height)
+        const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale)
+        context.imageSmoothingQuality = selected.quality === 'motion' ? 'medium' : 'high'
+        context.drawImage(bitmap, Math.round((canvas.width - width) / 2), Math.round((canvas.height - height) / 2), width, height)
+        previous = frame
+        quality = selected.quality
+        stage.dataset.frame = String(frame)
+        stage.dataset.quality = quality
+        stage.dataset.ready = 'true'
+      }
+      if (store) {
+        stage.dataset.targetFrame = String(targetFrame)
+        stage.dataset.decodedCacheCount = String(store.count)
+        stage.dataset.decodedCacheBytes = String(store.bytes)
+      }
+      const endpoint = previous === 0 ? 'intro' : previous === count - 1 ? 'finished' : 'motion'
+      if (stage.dataset.endpoint !== endpoint) stage.dataset.endpoint = endpoint
+      // 로딩 중에는 정지 컷을 유지하고, 준비되면 실제 표시된 장면에 맞춰 진행률을 갱신한다.
+      const displayed = previous >= 0 && count > 1 ? previous / (count - 1) : progress
+      const percent = displayed === 1 ? Math.max(100, Math.round(fraction * heroEnd * 10) / 10) : Math.round(displayed * 100)
+      if (percent !== renderedPercent) {
+        renderedPercent = percent
+        setPercent(percent)
+      }
+      if (playback.current || progress !== target) wake()
+    }
+
     function tick(timestamp: number) {
       raf = 0
       if (!active()) return
-      measure()
-      progress = advanceProgress(progress, target, previousTime ? timestamp - previousTime : 16.67)
-      previousTime = timestamp
-      const next = frameAtProgress(progress, frameCount)
-      if (next !== desired) direction = next > desired ? 1 : -1
-      desired = next
-      const targetFrame = frameAtProgress(target, frameCount)
-      windowIndexes = [...new Set([frames[desired], frames[targetFrame], ...poseWindow(frames, desired, limit - 1, direction)])]
-      stage!.dataset.targetFrame = String(targetFrame)
-      stage!.dataset.scrubProgress = progress.toFixed(5)
-      const ready = readyFrame(frames, desired, hasPose, drawn, direction)
-      const pose = ready === null ? null : manifest!.poses[frames[ready]]
-      const bitmap = pose === null ? undefined : anchors.get(pose.id) ?? cache.get(pose.id)
-      if (bitmap && (drawn !== ready || drawnBitmap !== bitmap)) {
-        const begin = performance.now(), scale = Math.min(canvas!.width / bitmap.width, canvas!.height / bitmap.height)
-        const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale)
-        context!.fillStyle = '#0e0e0e'; context!.fillRect(0, 0, canvas!.width, canvas!.height)
-        context!.imageSmoothingEnabled = true; context!.imageSmoothingQuality = 'high'
-        context!.drawImage(bitmap, Math.round((canvas!.width - width) / 2), Math.round((canvas!.height - height) / 2), width, height)
-        drawn = ready!; drawnBitmap = bitmap
-        stage!.dataset.frame = String(drawn); stage!.dataset.quality = 'high'
-        stage!.dataset.buffer = anchorSet.has(frames[drawn]) ? 'anchor' : 'nearby'
-        stage!.dataset.ready = 'true'; stage!.dataset.renderMs = (performance.now() - begin).toFixed(2)
-      }
-      // 스크롤 위치가 아닌 실제로 그려진 포즈와 맞춰서 컷을 바꾼다.
-      const endpoint = target === 0 && drawn === 0 ? 'intro' : target === 1 && drawn === frameCount - 1 ? 'finished' : 'motion'
-      if (stage!.dataset.endpoint !== endpoint) stage!.dataset.endpoint = endpoint
-      pump()
-      if (Math.abs(progress - target) > 0.00001) wake(true)
+      draw(timestamp)
+      if (!raf) lastTime = 0
     }
     const resume = () => {
-      if (!active()) return
-      measure(); progress = target; previousTime = 0; drawn = -1; drawnBitmap = null; wake()
+      progress = clampProgress(measure() * heroEnd / 100)
+      lastTime = 0
+      previous = -1
+      quality = ''
+      wake()
     }
     const pause = () => {
-      cancelAnimationFrame(raf); raf = 0; previousTime = 0
-      window.clearTimeout(retryTimer); retryTimer = 0; retryAt = 0
-      for (const pending of [jobs, anchorJobs]) { pending.forEach(controller => controller.abort()); pending.clear() }
-      cache.clear(); anchors.clear(); drawnBitmap = null; reportCache()
+      // 해상도나 manifest가 갱신될 때 기존 재생 시계는 새 렌더러에 넘긴다.
+      if (!disposed) stop()
+      cancelAnimationFrame(raf)
+      raf = 0
+      store?.clear()
+      stage.dataset.decodedCacheCount = '0'
+      stage.dataset.decodedCacheBytes = '0'
     }
-    const onVisibility = () => { if (document.hidden) pause(); else resume() }
-    const onScroll = () => wake()
+    const onVisibility = () => { if (document.hidden) pause(); else if (visible) resume() }
     const onResize = () => {
-      const rectangle = canvas.getBoundingClientRect()
-      const plan = desktopFramePlan(rectangle.width, rectangle.height, window.devicePixelRatio || 1, specification.width, specification.height)
-      const width = plan.canvasWidth, height = plan.canvasHeight
-      if (canvas.width !== width || canvas.height !== height) {
-        const previous = drawnBitmap
-        stage.dataset.ready = 'false'
-        canvas.width = width; canvas.height = height; drawn = -1; drawnBitmap = null
-        if (previous && previous.width && previous.height) {
-          const scale = Math.min(width / previous.width, height / previous.height)
-          const imageWidth = Math.round(previous.width * scale), imageHeight = Math.round(previous.height * scale)
-          context.fillStyle = '#0e0e0e'; context.fillRect(0, 0, width, height)
-          context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high'
-          context.drawImage(previous, Math.round((width - imageWidth) / 2), Math.round((height - imageHeight) / 2), imageWidth, imageHeight)
-          stage.dataset.ready = 'true'
-        }
+      if (!manifest || !renderPlan) return
+      const { width, height } = manifest.variants.desktop
+      const rect = canvas.getBoundingClientRect()
+      const plan = desktopFramePlan(rect.width, rect.height, window.devicePixelRatio, width, height)
+      if (canvas.width === plan.canvasWidth && canvas.height === plan.canvasHeight) return
+      canvas.width = plan.canvasWidth
+      canvas.height = plan.canvasHeight
+      if (context) {
+        context.fillStyle = '#0e0e0e'
+        context.fillRect(0, 0, canvas.width, canvas.height)
       }
+      stage.dataset.ready = 'false'
+      stage.dataset.decodedFrameWidth = String(plan.motionWidth)
+      stage.dataset.decodedFrameHeight = String(plan.motionHeight)
+      previous = -1
       wake()
     }
     const observer = new IntersectionObserver(entries => {
       visible = entries.some(entry => entry.isIntersecting)
-      if (visible) resume(); else pause()
-    }, { root, rootMargin: '0px 0px 100% 0px', threshold: 0 })
-    const resize = new ResizeObserver(onResize); resize.observe(canvas)
+      if (visible) resume()
+      else pause()
+    }, { root })
+    const resize = new ResizeObserver(onResize)
+    resize.observe(canvas)
     observer.observe(section)
-    root.addEventListener('scroll', onScroll, { passive: true }); document.addEventListener('visibilitychange', onVisibility); window.addEventListener('resize', onResize)
+    root.addEventListener('scroll', wake, { passive: true })
+    root.addEventListener('wheel', stop, { passive: true })
+    root.addEventListener('pointerdown', interrupt, { passive: true })
+    window.addEventListener('keydown', interrupt)
+    document.addEventListener('visibilitychange', onVisibility)
     onResize()
     return () => {
-      disposed = true; pause(); observer.disconnect(); resize.disconnect(); cache.clear(); jobs.clear()
-      root.removeEventListener('scroll', onScroll); document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('resize', onResize)
-      stage.dataset.ready = 'false'; stage.dataset.decodedCacheCount = '0'; stage.dataset.decodedCacheBytes = '0'
+      disposed = true
+      animate.current = null
+      seek.current = null
+      pause()
+      observer.disconnect()
+      resize.disconnect()
+      root.removeEventListener('scroll', wake)
+      root.removeEventListener('wheel', stop)
+      root.removeEventListener('pointerdown', interrupt)
+      window.removeEventListener('keydown', interrupt)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [manifest, motionPaused, renderPlan, scrollRoot])
 
   const motionToggle = reduced && (
-    <button className="assembly-motion-toggle" type="button" onClick={() => setMotionOptIn(value => !value)}>
+    <button className="assembly-motion-toggle" type="button" onClick={() => {
+      playback.current = null
+      pausedTarget.current = null
+      setPlaybackState('idle')
+      setMotionOptIn(value => !value)
+    }}>
       {motionOptIn ? '정지 장면으로 보기' : '조립 애니메이션 보기'}
     </button>
   )
@@ -280,15 +299,21 @@ export function PcAssemblyScroll({ scrollRoot, Copy }: Props) {
       ) : (
         <section className="assembly-scroll" ref={sectionRef}>
           <div className="assembly-stage" ref={stageRef} data-ready="false"
-            style={{ '--assembly-power': heroCopyAt(percent).power } as CSSProperties}>
+            style={{ '--assembly-power': Number(heroCopyAt(percent).phase === 'power') } as CSSProperties}>
             <div className="assembly-copy">
-              <Copy percent={percent} scrollAssembly={scrollAssembly} />
+              <Copy percent={percent} playbackState={playbackState} scrollAssembly={scrollAssembly} />
               {motionToggle}
             </div>
             <div className="assembly-frame">
               {assemblyStills.map((_, index) => renderStill(index, index === step, index === 0 ? 'high' : 'low'))}
               <canvas ref={canvasRef} aria-hidden="true" />
             </div>
+            <label className="assembly-seek">
+              <span>분해</span>
+              <input type="range" ref={slider} min="0" max="100" defaultValue="0" aria-label="조립 진행률(%)"
+                onChange={event => seek.current?.(event.currentTarget.valueAsNumber)} />
+              <span>조립</span>
+            </label>
           </div>
         </section>
       )}

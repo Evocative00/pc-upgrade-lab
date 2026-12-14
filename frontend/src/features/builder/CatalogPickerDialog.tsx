@@ -2,20 +2,25 @@ import { useEffect, useId, useRef } from 'react'
 import { CatalogPicker } from '../catalog/CatalogPicker.tsx'
 import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
 import type { PartType } from '../pc-scan/types.ts'
-import { VramCheckNotice } from '../pc/components/VramHelp.tsx'
+import type { PartDraft } from '../pc/types.ts'
+import { VramHelpButton } from '../pc/components/VramHelp.tsx'
 
 type Props = {
   stateKey: string
   label: string
   type: PartType
   initialQuery: string
+  current?: PartDraft
+  onManual?: (name: string) => void
   onClose: () => void
   onSelect: (product: CatalogProduct) => void
   onSelectModel: (model: CatalogModel) => void
 }
 
 // 네이티브 모달은 배경 조작과 Tab 이탈을 막고, 닫을 때 열었던 자리로 돌아간다.
-export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClose, onSelect, onSelectModel }: Props) {
+export function CatalogPickerDialog({ label, current, ...picker }: Props) {
+  const { type, onClose } = picker
+  const draftKey = current?.key
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
 
@@ -31,14 +36,16 @@ export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClo
     return () => {
       dialog.close()
       document.body.style.overflow = previousOverflow
-      if ((opener instanceof HTMLElement || opener instanceof SVGElement) && opener.isConnected) {
+      if (opener !== document.body && (opener instanceof HTMLElement || opener instanceof SVGElement) && opener.isConnected) {
         opener.focus({ preventScroll: true })
       } else {
-        // 빈 자리의 추가 버튼은 제품 선택 후 사라질 수 있다.
-        document.querySelector<HTMLInputElement>('.pc-form input')?.focus({ preventScroll: true })
+        // 새로고침으로 복원한 창에는 원래 열었던 버튼의 참조가 없다.
+        const row = draftKey && document.querySelector<HTMLButtonElement>(`[data-pick-key="${CSS.escape(draftKey)}"]`)
+        const fallback = row || document.querySelector<HTMLInputElement>('.pc-form input')
+        fallback?.focus({ preventScroll: true })
       }
     }
-  }, [])
+  }, [draftKey])
 
   return (
     <dialog ref={dialogRef} className="builder__picker" aria-labelledby={titleId}
@@ -54,6 +61,12 @@ export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClo
       }}>
       <header className="catalog-panel__header">
         <h2 id={titleId}>{label} 고르기</h2>
+        <div className="catalog-current">
+          <span>현재 구성</span>
+          <strong title={current?.displayName}>{current?.displayName.trim() || '미입력'}</strong>
+          {current && current.quantity > 1 && <span>× {current.quantity}개</span>}
+          {current?.catalogProductId && <span>제품 연결됨</span>}
+        </div>
         <button type="button" className="button button--ghost" onClick={onClose}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path d="m3 3 10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -61,9 +74,10 @@ export function CatalogPickerDialog({ stateKey, label, type, initialQuery, onClo
           닫기
         </button>
       </header>
-      {/* 같은 모델도 VRAM이 다른 그래픽카드가 있어, 검색 전에 내 VRAM부터 확인하게 한다. */}
-      {type === 'GPU' && <VramCheckNotice />}
-      <CatalogPicker stateKey={stateKey} type={type} initialQuery={initialQuery} onClose={onClose} onSelect={onSelect} onSelectModel={onSelectModel} />
+      {type === 'GPU' && <div className="catalog-vram">
+        같은 모델도 VRAM 용량이 다를 수 있습니다. 내 그래픽카드와 용량이 같은 제품을 고르세요. <VramHelpButton variant="link" />
+      </div>}
+      <CatalogPicker {...picker} current={current} />
     </dialog>
   )
 }

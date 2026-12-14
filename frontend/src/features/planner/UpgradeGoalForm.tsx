@@ -54,7 +54,7 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
   const budgetErrorId = useId()
   const validBudget = isBudgetInRange(Number(budgetText))
   const canContinue = validBudget && goalIsReady(goal)
-  const pcSummary = parts.slice(0, 5).map((part) => `${getPartTypeInfo(part.type).label} ${part.displayName}`)
+  const pcSummary = parts.slice(0, 5)
   const frameGames = frameEstimateGames(goal.games)
   const customGames = goal.games.filter((game) => !GAME_SUGGESTIONS.includes(game))
 
@@ -94,10 +94,10 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
   return <div className="planner-shell">
     <PlannerStepper current={2} choosePcHref={choosePcHref} canGo={(step) => step === 1 || canContinue}
       onGo={(step) => step === 1 ? onBack() : step === 3 || step === 4 ? onStep(step) : undefined} />
-    <header className="planner-heading"><h1>예산과 목적을 정해 주세요</h1></header>
+    <header className="planner-heading"><h1>예산과 사용 목적</h1></header>
     <div className="planner-layout">
-      <div className="planner-main">
-        <section className="planner-card" aria-labelledby="planner-budget-title">
+      <div className="planner-card planner-goals">
+        <section aria-labelledby="planner-budget-title">
           <div className="planner-card-head">
             <h2 id="planner-budget-title">업그레이드 예산</h2>
             <label className="planner-money">₩ <input aria-label="업그레이드 예산" type="number" min={MIN_BUDGET_WON} max={MAX_BUDGET_WON}
@@ -113,7 +113,7 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
             onChange={(event) => setBudget(budgetFromSlider(Number(event.target.value)))} />
           <div className="planner-range-labels">
             <span>10만 원</span>
-            <span className="planner-range-mid" style={{ left: `${sliderFromBudget(1_000_000) / BUDGET_SLIDER_STEPS * 100}%` }}>100만</span>
+            <span className="planner-range-mid" style={{ left: `${sliderFromBudget(1_000_000) / BUDGET_SLIDER_STEPS * 100}%` }}>100만 원</span>
             <span>500만 원</span>
           </div>
           <div className="planner-presets" aria-label="예산 빠른 선택">
@@ -122,8 +122,8 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
           </div>
         </section>
 
-        <section className="planner-card" aria-labelledby="planner-purpose-title">
-          <h2 id="planner-purpose-title">주로 어디에 쓰나요?</h2>
+        <section aria-labelledby="planner-purpose-title">
+          <h2 id="planner-purpose-title">주 사용 목적</h2>
           <div className="planner-purpose-options" role="group" aria-label="사용 목적">
             {PURPOSES.map((purpose) => <button type="button" key={purpose.value}
               className={goal.purpose === purpose.value ? 'is-selected' : ''}
@@ -153,7 +153,7 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
             </div>
             {gameLimitNotice && <p role="status" className="planner-warning">게임은 최대 3개까지 선택할 수 있어요.</p>}
             {customGames.length > 0 && <p className="planner-warning" role="status">
-              목록에 없는 게임은 사양 자료가 없어 진단과 추천 계산에서 제외됩니다.
+              목록에 없는 게임은 사양 자료가 없어 성능을 판단할 수 없습니다. 다른 게임과 함께 선택해도 전체 목표 충족 여부는 확인할 수 없습니다.
             </p>}
             {frameGames.length > 0 && <>
               <div className="planner-goal-pair">
@@ -171,7 +171,7 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
                     {estimate.target === 'MEETS' ? ' · 목표 충족' : estimate.target === 'BELOW' ? ' · 목표 미달'
                       : estimate.target === 'BORDERLINE' ? ' · 목표 경계' : ''}</span>)}
               </div>)}
-              <p className="planner-caveat">예상 프레임은 추정치입니다.</p>
+              <p className="planner-caveat">실제 프레임은 화질 설정과 플레이 환경에 따라 달라집니다.</p>
             </>}
           </div>}
           {goal.purpose !== null && goal.purpose !== 'GAME' && <div className="planner-reveal" aria-label="작업 목표">
@@ -209,18 +209,21 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
               <p className="planner-caveat">작업 규모: 가벼움 1080p · 보통 4K · 무거움 6K~8K</p>}
           </div>}
         </section>
-        <div className="planner-actions"><button type="button" className="button button--primary button--lg" disabled={!canContinue}
-          onClick={onNext}>진단 결과 보기 →</button></div>
       </div>
       <aside className="planner-card planner-aside" aria-label="진단 기준">
         <h2>진단 기준</h2>
-        <dl><div><dt>예산</dt><dd>{validBudget ? `₩${goal.budgetWon.toLocaleString('ko-KR')}` : '입력 확인 필요'}</dd></div>
-          <div><dt>용도·목표</dt><dd>{goalSummary(goal)}</dd></div></dl>
-        <hr /><h3>기존 구성 · {pcName.trim() || '이름 없는 PC'}</h3>
-        {pcSummary.length > 0 ? <ul>{pcSummary.map((part, index) => <li key={`${index}-${part}`}>{part}</li>)}</ul>
+        <dl><div><dt>예산</dt><dd className="planner-budget-total">{validBudget ? `₩${goal.budgetWon.toLocaleString('ko-KR')}` : '입력 확인 필요'}</dd></div>
+          <div><dt>목표</dt><dd>{goal.purpose ? goalSummary(goal) : '사용 목적 미선택'}</dd></div></dl>
+        <button type="button" className="button button--primary button--lg" disabled={!canContinue}
+          onClick={onNext}>진단 결과 보기 →</button>
+        <hr /><h3>{pcName.trim() || '이름 없는 PC'}</h3>
+        {pcSummary.length > 0 ? <dl>{pcSummary.map((part, index) => <div key={`${index}-${part.type}`}>
+          <dt>{getPartTypeInfo(part.type).label}</dt>
+          <dd>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</dd>
+        </div>)}</dl>
           : <p className="planner-warning">부품을 먼저 불러오거나 입력해 주세요.</p>}
-        {parts.length > 5 && <p>외 {parts.length - 5}개 부품</p>}
-        <button type="button" className="button button--ghost" onClick={onBack}>기존 구성 수정하기</button>
+        {parts.length > 5 && <p className="muted">외 {parts.length - 5}개 부품</p>}
+        <button type="button" className="link-button" onClick={onBack}>기존 구성 수정하기</button>
       </aside>
     </div>
   </div>

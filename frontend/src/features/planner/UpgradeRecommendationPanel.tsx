@@ -141,11 +141,14 @@ function OptionCards({ previews, state, option, onOptionChange, blocked }: {
       <h2>플랜 비교</h2>
       <span>{state.plan?.custom ? '다른 안을 선택하면 직접 변경한 부품이 초기화됩니다.'
         : same ? '현재 조건에서는 세 가지 안의 교체 부품이 같습니다.'
-          : state.targets.CPU?.metric ? '부족한 사양을 먼저 채운 뒤 선택한 작업의 예상 성능을 비교합니다.'
-            : state.options?.gameContext ? '게임 목표를 모두 충족할 것으로 예상되는 구성부터 비교합니다. 호환성은 선택한 구성만 검사합니다.'
+          : state.targets.CPU?.metric ? '작업에 필요한 사양을 먼저 채운 뒤 예상 성능을 비교합니다.'
+            : state.options?.gameContext ? '모든 게임 목표를 충족하는 구성을 우선합니다. 호환성은 선택한 플랜만 검사합니다.'
             : '부품 성능 점수로 비교합니다. 호환성은 선택한 구성만 검사합니다.'}</span>
     </div>
-    <div className="planner-option-cards" role="radiogroup" aria-label="추천 안">
+    <div className="planner-option-labels" aria-hidden="true">
+      <span>플랜</span><span>교체 비용</span><span>예상 성능</span><span>교체 부품</span>
+    </div>
+    <div className="planner-options" role="radiogroup" aria-label="추천 안">
       {PLAN_OPTIONS.map((value, index) => {
         const plan = displayed(value)
         const { performance, metric } = previews.get(value)!
@@ -169,7 +172,6 @@ function OptionCards({ previews, state, option, onOptionChange, blocked }: {
           <span className="planner-option-head">
             <strong>{PLAN_OPTION_LABEL[value]}</strong>
             <small>{plan.custom ? '직접 수정' : OPTION_HINT[value]}</small>
-            <span className="planner-option-check" aria-hidden="true">{selected && '✓'}</span>
           </span>
           <span className="planner-option-price">{changed.length ? won(plan.totalKrw) : '현재 구성 유지'}
             {plan.totalKrw > plan.budgetWon && <small className="planner-option-over">{won(plan.totalKrw - plan.budgetWon)} 초과</small>}
@@ -182,12 +184,12 @@ function OptionCards({ previews, state, option, onOptionChange, blocked }: {
             {incompatible ? <span className="plan-verdict is-danger">비호환 · 부품 변경 필요</span>
               : <span className={`plan-verdict is-${performance.tone}`}>{performance.title}</span>}
           </span>
-          <span className="planner-option-parts">{changed.length
-            ? changed.map((item) => shortName(item.choice!.name)).join(' + ')
-            : plan.custom ? '직접 선택한 구성' : plan.items.some((item) => item.target.needed === true)
-              ? state.options?.cheapestFixKrw == null ? '목표를 충족하는 상품 미확인' : `부족한 부품 한 종류 교체 · ${won(state.options.cheapestFixKrw)}부터`
-              : performance.tone === 'good' ? '바꿀 필요 없음' : '목표 충족 확인 필요'}</span>
-          <span className="planner-option-notes">
+          <span className="planner-option-parts">
+            <span>{changed.length
+              ? changed.map((item) => shortName(item.choice!.name)).join(' + ')
+              : plan.custom ? '직접 선택한 구성' : plan.items.some((item) => item.target.needed === true)
+                ? state.options?.cheapestFixKrw == null ? '목표를 충족하는 상품 미확인' : `부족한 부품 한 종류 교체 · ${won(state.options.cheapestFixKrw)}부터`
+                : performance.tone === 'good' ? '바꿀 필요 없음' : '목표 충족 확인 필요'}</span>
             {sameAs && <small>{SAME_AS[sameAs]}</small>}
             {kinds.some((kind) => kind !== 'CURRENT') && <small>{priceBasis(kinds)}</small>}
           </span>
