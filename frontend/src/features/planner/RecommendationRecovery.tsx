@@ -101,7 +101,9 @@ export function RecommendationRecovery({ state, parts, goal, includeEstimates, o
         <div role="status">
           <h2>{advice.title}</h2>
           <p>{alternative ? `현재 예산에서 ${PLAN_OPTION_LABEL[alternative.option]} 플랜으로 목표 충족이 예상됩니다. 교체비는 ${won(alternative.totalKrw)}입니다.`
-            : previews.length ? '아래 조건에서 성능 목표 충족이 예상됩니다. 적용 후 가격과 호환성을 확인하세요.' : advice.detail}</p>
+            : !previews.length ? advice.detail
+            : previews.every(item => item.totalKrw === 0) ? '목표를 아래와 같이 조정하면 부품을 교체하지 않아도 됩니다.'
+            : '아래 조건에서 성능 목표 충족이 예상됩니다. 적용 후 가격과 호환성을 확인하세요.'}</p>
         </div>
         {alternative ? <button className="button button--primary" type="button" onClick={() => onOptionChange(alternative.option)}>
           {PLAN_OPTION_LABEL[alternative.option]} 플랜 선택</button> : !previews.length && <>

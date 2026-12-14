@@ -1,3 +1,6 @@
+import { isSpecificHardwareModel } from './benchmarkComparison.ts'
+import { hasGameComparisonData } from './gameGoal.ts'
+import { GAME_REQUIREMENTS } from './gameRequirements.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
 import { pcFacts } from './workloadEstimate.ts'
 import { UPGRADE_PART_KINDS, UPGRADE_PART_LABEL, type UpgradeOptions, type UpgradePartKind, type UpgradePlan } from './upgradeRecommendation.ts'
@@ -65,25 +68,39 @@ export function recoveryAdvice(targets: UpgradePlanState['targets'], options: Up
   const changes = plan.items.some(item => item.choice)
   const unresolved = plan.items.filter(item => item.target.needed === true && item.meets !== true).map(item => item.kind)
   const missing = UPGRADE_PART_KINDS.filter(kind => targets[kind]?.needed === null && targets[kind]?.applicable !== false)
-  const kinds = unresolved.length ? unresolved : missing.length ? missing : plan.items.map(item => item.kind)
   if (plan.custom || (changes && plan.gameVerdict === 'PASS')) return null
   if (!unresolved.length && changes && !plan.gameVerdict && !missing.length) return null
 
+  if (targets.CPU?.frameCpuStatus === 'MISSING_CPU_DATA' && options.gameContext) {
+    const cpus = options.gameContext.parts.filter(part => part.type === 'CPU')
+    if (cpus.length !== 1 || cpus[0].quantity !== 1 || !cpus[0].displayName.trim() || !isSpecificHardwareModel(cpus[0].displayName)) {
+      return { title: 'CPU 정보를 확인해 주세요', detail: '내 PC에서 CPU 모델명과 수량을 확인해 주세요. 데스크톱 CPU 한 개를 기준으로 계산합니다.', action: 'PC' }
+    }
+    return { title: 'CPU의 예상 한계를 확인할 수 없습니다',
+      detail: '입력한 CPU는 성능 자료가 없거나 추정 범위를 벗어납니다. 진단에서 게임별 판정 근거를 확인해 주세요.', action: 'DIAGNOSIS' }
+  }
+
+  // 사양 자료가 충분하면 FPS 미확인을 이유로 검토한 CPU 후보가 없어도 현재 소켓 수정을 요구하지 않는다.
+  const fpsOnly = missing.length > 0 && options.gameContext && hasGameComparisonData(options.gameContext.parts, goal.games)
+  const kinds = unresolved.length ? unresolved : missing.length ? missing.filter(kind => !fpsOnly || kind !== 'CPU')
+    : plan.items.map(item => item.kind)
   const blocked = blockedParts(kinds, options, board)
   if (blocked?.action === 'PC' || blocked?.action === 'EXCLUDED') return blocked
   if (missing.length) {
     // 공식 예시가 제품군이거나 추정 범위 밖이면 PC 정보를 입력해도 재판정이 불가능할 수 있다.
     const facts = options.gameContext ? pcFacts(options.gameContext.parts) : null
+    const modelSpecificVram = goal.games.some(name => Object.hasOwn(GAME_REQUIREMENTS, name) &&
+      GAME_REQUIREMENTS[name].recommended.gpuVramGiBByModel)
     const incomplete = missing.filter(kind => !facts || (kind === 'RAM' ? facts.ramGiB === null
       : kind === 'CPU' ? !facts.cpuModel : !facts.gpuModel && !facts.gpuRelative ||
-        (targets.GPU?.minVramGiB != null && facts.vramGiB === null)))
+        ((targets.GPU?.minVramGiB != null || modelSpecificVram) && facts.vramGiB === null)))
     if (incomplete.length) return {
       title: '목표 충족 확인 필요',
       detail: `내 PC에서 확인할 항목 · ${incomplete.map(kind => kind === 'RAM' ? '메모리 모듈별 용량과 개수'
         : kind === 'GPU' ? '그래픽카드 모델명과 VRAM 용량' : goal.purpose === 'GAME' ? 'CPU 모델명' : 'CPU 코어 수').join(', ')}`,
       action: 'PC',
     }
-    if (!targets.GPU?.uncertain?.length) return {
+    if (!targets.GPU?.uncertain?.length && !fpsOnly) return {
       title: '목표 충족 확인 필요',
       detail: `${labels(missing)}의 게임 권장 사양과 비교하기 어렵습니다. 진단에서 게임별 판정 근거를 확인해 주세요.`,
       action: 'DIAGNOSIS',

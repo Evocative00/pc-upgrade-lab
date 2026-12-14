@@ -119,6 +119,17 @@ const marketingWords = new Set(['ventus', 'xs', 'oc', 'pulse', 'gaming', 'x', 't
   'windforce', 'tuf', 'rog', 'strix', 'asus', 'msi', 'gigabyte', 'sapphire', 'powercolor', 'xfx',
   'palit', 'zotac', 'amp', 'lhr', 'aero', 'armor', 'itx', 'mini', 'white', 'black', 'edition'])
 
+// 모델별 용량 조건을 적용할 때는 판매명 전체를 확인한다. 점수 검색의 부분 일치는 근거로 쓰지 않는다.
+export function matchesGpuVariant(name: string, chipset: string, vramGiB: number): boolean {
+  if (!isSpecificHardwareModel(name) || /\b(?:with|w\/)\s+radeon\b/i.test(name)) return false
+  const words = modelWords(name).split(' ')
+  const capacity = words.filter(word => /^\d{1,2}gb$/.test(word))
+  if (capacity.length > 1 || (capacity.length && capacity[0] !== `${vramGiB}gb`)) return false
+  const model = words.filter(word => !marketingWords.has(word) &&
+    !/^(?:\d{1,2}gb|gddr\d+x?|sff|[23]x|asrock|challenger|phantom|plus)$/.test(word))
+  return model.join('') === normalizeHardwareModel(chipset)
+}
+
 function scoreForPart(model: string, dataset: BenchmarkDataset): ScoreEntry | null {
   const exact = scoreFor(model, dataset)
   if (exact !== null || dataset.kind === 'CPU' || /laptop|mobile|max[\s-]?q/i.test(model)) return exact

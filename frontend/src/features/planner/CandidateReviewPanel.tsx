@@ -15,7 +15,7 @@ type Props = {
 
 export function CandidateReviewPanel({ state, includeEstimates, onIncludeEstimates, hasEstimatePreview, direct }: Props) {
   const { options, plan, selected } = state
-  if (!options || !plan) return null
+  if (!options || !plan || !selected.length) return null
   const held = selected.reduce((sum, kind) => sum + (options.reviews[kind]?.estimatesHeld ?? 0), 0)
   const summary = (kind: UpgradePartKind) => {
     const review = options.reviews[kind]

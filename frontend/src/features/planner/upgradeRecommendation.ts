@@ -2,7 +2,7 @@ import type { PartInput } from '../pc-scan/types.ts'
 import { findDatasetModel, findPartModel, type BenchmarkDataset } from './benchmarkComparison.ts'
 import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
 import { estimateGameFrames } from './frameEstimate.ts'
-import { combineVerdicts, gameGoalChecks, losesFrames, type FrameGoal } from './gameGoal.ts'
+import { combineVerdicts, gameGoalChecks, losesFrames, type FrameCpuStatus, type FrameGoal } from './gameGoal.ts'
 import type { Verdict } from './gameDiagnosis.ts'
 import { resolveVram } from '../pc/gpuVram.ts'
 import { primaryGpu } from './primaryGpu.ts'
@@ -69,6 +69,8 @@ export type ScoredProduct = PricedProduct & {
   vramGiB: number | null
   // 목표 기준을 넘는지. 목표가 없으면 null.
   meetsTarget: boolean | null
+  // 기존 GPU의 측정 자료가 없었지만 이 GPU로 다시 계산하면 현재 CPU가 목표에 미달한다.
+  revealsCpuLimit?: true
 }
 
 /** 부품 종류별 목표. needed: 지금 부품이 목표에 못 미치는지(모르면 null). */
@@ -82,6 +84,7 @@ export type KindTarget = {
   // false는 이 작업의 기준이 없는 항목이다. 사용자에게 추가 입력을 요구하지 않는다.
   applicable?: boolean
   cpuLimited?: string[]
+  frameCpuStatus?: FrameCpuStatus
   uncertain?: string[]
 }
 
@@ -260,9 +263,11 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
       continue
     }
     let meets: boolean | null
+    let revealsCpuLimit = false
     if (frameGoal) {
       const after = gameGoalChecks(replaceWithProduct(parts, kind, product), frameGoal)
       if (losesFrames(before, after.estimates)) { review.regression++; continue }
+      revealsCpuLimit = kind === 'GPU' && input.targets.CPU?.frameCpuStatus === 'MISSING_GPU_DATA' && after.CPU === 'FAIL'
       meets = after[kind] === 'UNKNOWN' ? null : after[kind] === 'PASS'
     } else {
       meets = meetsTarget(target, score, vramGiB, product)
@@ -279,7 +284,7 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
     }
     scored.push({ ...product, score, vramGiB, ...(mixed && base !== null && { videoScore: base }),
       ratio: currentScore ? score / currentScore : null,
-      meetsTarget: meets })
+      meetsTarget: meets, ...(revealsCpuLimit && { revealsCpuLimit: true }) })
   }
   // 기본으로는 관측가(현재가·지난 판매가)를 우선하며 사용자가 선택하면 추정가까지 비교한다.
   // 추정가는 단종 제품도 싸게 계산되는 경우가 있어(예: RTX 3080) 실제 가격 제품과 섞으면 항상 추천되는 문제가 있었다.
@@ -407,6 +412,14 @@ export function buildUpgradeOptions(input: PlanInput): UpgradeOptions {
   const choicesByKind = kindData.map(data =>
     [{ choice: null, gain: 0, render: 0 }, ...gainsFor(data, fastestRenderer)])
 
+  // 해당 해상도의 자료가 없으면 CPU 단독 교체로는 확인할 수 없다.
+  // GPU를 넣어 본 뒤 현재 CPU가 실제로 미달하는 조합에서만 CPU 교체를 허용한다.
+  const conditionalCpu = input.targets.CPU?.frameCpuStatus === 'MISSING_GPU_DATA' && input.targets.CPU.needed === null
+  const cpuIndex = kinds.indexOf('CPU')
+  const gpuIndex = kinds.indexOf('GPU')
+  const validPair = (combo: Combo) => !conditionalCpu || !combo.choices[cpuIndex] ||
+    combo.choices.length <= gpuIndex || combo.choices[gpuIndex]?.revealsCpuLimit
+
   // 각 단계에서 한도를 넘은 조합은 버리고, 해결 개수별로 '더 비싼데 향상이 같거나 작은' 조합도 버린다.
   // 남는 조합은 해결 개수별 가격-향상 경계선이라 안을 모두 여기서 고를 수 있다.
   const frontier = (limit: number) => {
@@ -419,7 +432,7 @@ export function buildUpgradeOptions(input: PlanInput): UpgradeOptions {
         // CPU와 GPU 중 빠른 장치의 이득을 한 번만 더한다. 부품 순서는 CPU → GPU → RAM이다.
         gain: combo.gain + gain + Math.max(0, render - combo.render),
         render: Math.max(combo.render, render),
-      }))).filter(combo => combo.total <= limit)
+      }))).filter(combo => combo.total <= limit && validPair(combo))
       // GPU에 따라 CPU 렌더 이득이 사라질 수 있다. 두 장치를 모두 반영한 뒤 조합을 줄인다.
       if (renderers.length > 1 && kindData[index].kind === 'CPU') {
         combos = next
@@ -534,12 +547,17 @@ const maxOf = (values: (number | undefined)[]) => {
 // 개발 도구는 GPU로 컴파일을 가속한다고 가정하지 않는다. 확인된 VRAM 부족만 해결한다.
 export function isRelevant(kind: UpgradePartKind, targets: PlanInput['targets']): boolean {
   const target = targets[kind]
+  // 입력한 CPU를 교체로 정규화하지 않는다. 독립적으로 확인한 GPU·RAM 부족만 검토한다.
+  const status = targets.CPU?.frameCpuStatus
+  if (status === 'MISSING_CPU_DATA') return kind !== 'CPU' && target?.needed === true
+  // 미확인 항목이 남은 자동 추천과 모든 목표 충족 후 사용자가 요청한 추가 비교를 구분한다.
+  if (status && target?.needed === false && (targets.CPU?.needed === null || targets.GPU?.needed === null)) return false
   return target?.metric?.basis !== 'VRAM' || target.needed === true
 }
 
 /** 추천과 조건 변경 미리보기가 동일한 부품만 검토해야 적용 후에도 결과가 같다. */
 export function planSelection(targets: PlanInput['targets']) {
-  const needed = UPGRADE_PART_KINDS.filter(kind => targets[kind]?.needed === true)
+  const needed = UPGRADE_PART_KINDS.filter(kind => targets[kind]?.needed === true && isRelevant(kind, targets))
   const selected = needed.length ? needed
     : UPGRADE_PART_KINDS.filter(kind => kind !== 'RAM' && isRelevant(kind, targets))
   const applicable = Object.values(targets).filter(target => target.applicable !== false)
@@ -561,7 +579,7 @@ export function planTargets(parts: PartInput[], goal: UpgradeGoal): PlanInput['t
       frameGoal: kind === 'RAM' ? undefined : frameGoal,
     })
     return {
-      CPU: { ...target('CPU'), cpuLimited: checks.cpuLimited },
+      CPU: { ...target('CPU'), cpuLimited: checks.cpuLimited, frameCpuStatus: checks.frameCpuStatus },
       GPU: { ...target('GPU'), uncertain: checks.uncertain },
       RAM: target('RAM'),
     }

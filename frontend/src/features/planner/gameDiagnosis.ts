@@ -1,12 +1,12 @@
 import type { PartInput, PartType } from '../pc-scan/types.ts'
-import { resolveVram } from '../pc/gpuVram.ts'
-import { isSpecificHardwareModel, normalizeHardwareModel } from './benchmarkComparison.ts'
+import { gpuModelKey, resolveVram } from '../pc/gpuVram.ts'
+import { isSpecificHardwareModel, matchesGpuVariant, normalizeHardwareModel } from './benchmarkComparison.ts'
 import type { GameRequirements, RequirementTier } from './gameRequirements.ts'
 import { comparePartScore, formatRatio } from './partScores.ts'
 import { primaryGpu } from './primaryGpu.ts'
 
 export type Verdict = 'PASS' | 'FAIL' | 'UNKNOWN'
-export type Check = { label: string; required: string; actual: string; verdict: Verdict; reason: string }
+export type Check = { label: string; required: string; actual: string; verdict: Verdict; reason: string; estimated?: true }
 export type TierDiagnosis = { verdict: Verdict; checks: Check[] }
 const GIB = 1024 ** 3
 
@@ -30,13 +30,29 @@ function knownBytes(part: PartInput, key: string): number | null {
   return validQuantity(part) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
-function matchesModel(part: PartInput, model: string): boolean {
-  return isSpecificHardwareModel(model) && normalizeHardwareModel(part.displayName) === normalizeHardwareModel(model)
+// 하나의 데스크톱 칩셋과 용량 변형이 모두 명확한 경우에만 모델별 기준을 확장한다.
+function confirmedGpu(part: PartInput) {
+  if (part.quantity !== 1) return null
+  const bytes = part.specs.vramBytes
+  if (bytes != null && (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0)) return null
+  const { gib, options } = resolveVram(part)
+  const key = gpuModelKey(part.displayName)
+  if (!key || gib === null || !options?.includes(gib) || !matchesGpuVariant(part.displayName, key, gib)) return null
+  return { key, gib }
+}
+
+function matchesModel(part: PartInput, model: string, requirement: RequirementTier): boolean {
+  if (!isSpecificHardwareModel(model)) return false
+  if (normalizeHardwareModel(part.displayName) === normalizeHardwareModel(model)) return true
+  if (part.type !== 'GPU' || (requirement.gpuVramGiBByModel?.[model] ?? 0) <= 0) return false
+  const key = gpuModelKey(model)
+  return key !== null && key === gpuModelKey(part.displayName) && normalizeHardwareModel(model) === normalizeHardwareModel(key)
+    && confirmedGpu(part) !== null
 }
 
 function memoryThreshold(part: PartInput, requirement: RequirementTier): number | null {
   const modelThresholds = Object.entries(requirement.gpuVramGiBByModel ?? {})
-    .filter(([model]) => matchesModel(part, model)).map(([, value]) => value)
+    .filter(([model]) => matchesModel(part, model, requirement)).map(([, value]) => value)
   const threshold = modelThresholds.length > 0 ? Math.max(...modelThresholds) : requirement.vramGiB
   const valid = typeof threshold === 'number' && Number.isFinite(threshold) &&
     (threshold > 0 || threshold === 0 && modelThresholds.length > 0)
@@ -50,14 +66,17 @@ function deviceMemoryVerdict(part: PartInput, requirement: RequirementTier): Ver
   if (threshold === 0) return 'PASS'
   const bytes = vramBytes(part)
   if (bytes === null) return 'UNKNOWN'
-  return bytes >= threshold * GIB ? 'PASS' : 'FAIL'
+  if (bytes < threshold * GIB) return 'FAIL'
+  const options = resolveVram(part).options
+  if (requirement.gpuVramGiBByModel && options && !options.includes(bytes / GIB)) return 'UNKNOWN'
+  return 'PASS'
 }
 
 function modelCheck(label: 'CPU' | 'GPU', available: PartInput[], requirement: RequirementTier): Check {
   const examples = label === 'CPU' ? requirement.cpu : requirement.gpu
   const actual = available.map((part) => part.displayName).join(', ') || '미입력'
   const required = examples.join(' / ')
-  const matches = available.filter((part) => validQuantity(part) && examples.some((example) => matchesModel(part, example)))
+  const matches = available.filter((part) => validQuantity(part) && examples.some((example) => matchesModel(part, example, requirement)))
   const needsMemory = label === 'GPU' && (requirement.vramGiB !== undefined || requirement.gpuVramGiBByModel !== undefined)
   const matched = matches.find((part) => !needsMemory || deviceMemoryVerdict(part, requirement) === 'PASS')
   if (matched) {
@@ -86,7 +105,7 @@ function modelCheck(label: 'CPU' | 'GPU', available: PartInput[], requirement: R
   if (score.status === 'UNKNOWN') return { label, required, actual, verdict: 'UNKNOWN', reason: score.reason }
   const kind = label === 'CPU' ? 'CPU 처리 성능' : 'GPU 게임 성능'
   const basis = score.bridged ? '다른 시험 표를 환산한 벤치마크 비교' : '같은 시험 표의 벤치마크 비교'
-  return { label, required, actual, verdict: score.status === 'ABOVE_BASELINE' ? 'PASS' : 'FAIL',
+  return { label, required, actual, verdict: score.status === 'ABOVE_BASELINE' ? 'PASS' : 'FAIL', estimated: true,
     reason: `${kind}이 기준 ${score.baselineModel}의 ${formatRatio(Number(score.ratio))}입니다(${basis}). 공식 동일 모델 확인이 아닌 추정이며 예상 FPS가 아닙니다.` }
 }
 
@@ -112,7 +131,19 @@ function capacityCheck(label: string, available: PartInput[], requiredGiB: numbe
   return { label, required, actual, verdict, reason }
 }
 
-function gpuMemoryCheck(available: PartInput[], requirement: RequirementTier): Check {
+// 다른 모델은 모든 공식 예시의 VRAM을 충족하는 경우만 비교할 수 있다.
+// 가장 큰 예시 용량보다 적어도 해당 GPU가 부족하다고 단정하지 않는다.
+function comparableMemory(part: PartInput, requirement: RequirementTier): number | null {
+  const thresholds = requirement.gpuVramGiBByModel
+  if (!thresholds || requirement.vramGiB !== undefined || !requirement.gpu.length) return null
+  const limits = requirement.gpu.map(model => thresholds[model])
+  if (limits.some(limit => !Number.isFinite(limit) || limit <= 0)) return null
+  const gpu = confirmedGpu(part)
+  const highest = Math.max(...limits)
+  return gpu && gpu.gib >= highest ? highest : null
+}
+
+function gpuMemoryCheck(available: PartInput[], requirement: RequirementTier, compare: boolean): Check {
   const results = available.map((part) => deviceMemoryVerdict(part, requirement))
   const thresholds = Object.entries(requirement.gpuVramGiBByModel ?? {})
   const required = thresholds.length > 0 ? thresholds.map(([model, gib]) =>
@@ -125,6 +156,11 @@ function gpuMemoryCheck(available: PartInput[], requirement: RequirementTier): C
     return `${part.displayName}: ${bytes === null ? '용량·개수 미확인' : `${(bytes / GIB).toFixed(1)}GiB${auto === 'MODEL' ? ' (모델 기준)' : ''}`}`
   }).join(', ') || '미입력'
   const verdict: Verdict = results.includes('PASS') ? 'PASS' : results.length > 0 && results.every((value) => value === 'FAIL') ? 'FAIL' : 'UNKNOWN'
+  if (compare && verdict === 'UNKNOWN') {
+    const limit = comparableMemory(available[0], requirement)
+    if (limit !== null) return { label: 'VRAM', required, actual, verdict: 'PASS', estimated: true,
+      reason: `비교 추정 · 같은 GPU의 성능이 기준 이상이고 VRAM이 공식 예시 중 가장 큰 ${limit}GiB 이상입니다.` }
+  }
   const exempt = available.find((part, index) => results[index] === 'PASS' && memoryThreshold(part, requirement) === 0)
   return { label: 'VRAM', required, actual, verdict,
     reason: verdict === 'PASS' ? exempt
@@ -145,10 +181,11 @@ export function diagnoseTier(parts: PartInput[], requirement: RequirementTier): 
     const combined = requirement.gpuVramGiBByModel ? check(gpu) : null
     return combined?.verdict === 'UNKNOWN' && result.verdict !== 'PASS' ? combined : result
   }
-  const checks = [modelCheck('CPU', cpu, requirement), gpuCheck((devices) => modelCheck('GPU', devices, requirement)),
-    capacityCheck('RAM', ram, requirement.ramGiB)]
+  const graphics = gpuCheck((devices) => modelCheck('GPU', devices, requirement))
+  const checks = [modelCheck('CPU', cpu, requirement), graphics, capacityCheck('RAM', ram, requirement.ramGiB)]
   if (requirement.vramGiB !== undefined || requirement.gpuVramGiBByModel !== undefined) {
-    checks.push(gpuCheck((devices) => gpuMemoryCheck(devices, requirement)))
+    const compare = gpu.length === 1 && graphics.estimated === true && graphics.verdict === 'PASS'
+    checks.push(gpuCheck((devices) => gpuMemoryCheck(devices, requirement, compare)))
   }
   const verdict: Verdict = checks.some((check) => check.verdict === 'FAIL') ? 'FAIL'
     : checks.every((check) => check.verdict === 'PASS') ? 'PASS' : 'UNKNOWN'

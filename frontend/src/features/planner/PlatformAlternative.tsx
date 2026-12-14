@@ -38,7 +38,7 @@ export function PlatformAlternative({ emphasize, ...props }: Props & { emphasize
       <div>
         <h2>CPU와 메인보드를 함께 바꾸면?</h2>
         {open ? <p>현재 구성 · {current}</p> : <p>기존 보드에서 예산 안에 {props.goal.purpose === 'GAME'
-          ? '게임 권장 사양과 목표 프레임을 모두 만족하는' : '필요한 코어 수를 갖춘'} CPU를 찾지 못했습니다.</p>}
+          ? '선택한 게임의 목표를 충족할 것으로 예상되는' : '필요한 코어 수를 갖춘'} CPU를 찾지 못했습니다.</p>}
       </div>
       <button type="button" className={emphasize && !open ? 'button button--primary' : 'button button--ghost'}
         aria-expanded={open} onClick={() => setOpen(!open)}>

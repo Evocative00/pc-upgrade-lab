@@ -25,6 +25,8 @@ export type UpgradePlanState = {
   retry: () => void
 }
 
+const EMPTY_CATALOG: ProductLoad = { status: 'ready', products: {}, counts: {} }
+
 function useProducts(kindKey: string): { load: ProductLoad; retry: () => void } {
   const [request, setRequest] = useState({ kindKey, attempt: 0 })
   // 조건 화면을 다녀오거나 재조회하면 지난 가격으로 새 검사를 시작하지 않는다.
@@ -68,7 +70,9 @@ export function useUpgradePlan({ parts, goal, option, overrides, excludedIds, en
     return { targets, ...planSelection(targets) }
   }, [parts, goal])
   const keep = satisfied && !compareMore
-  const { load, retry } = useProducts(enabled && !keep ? selected.join(',') : '')
+  const { load: catalog, retry } = useProducts(enabled && !keep ? selected.join(',') : '')
+  // 입력 확인만 필요한 경우 조회할 품목 없이도 현재 구성과 안내를 표시한다.
+  const load = enabled && !keep && !selected.length ? EMPTY_CATALOG : catalog
   const options = useMemo(() => load.status === 'ready' ? buildUpgradeOptions({
     parts, productsByKind: load.products, counts: load.counts, kinds: selected, targets, includeEstimates,
     budgetWon: goal.budgetWon, cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', excludedIds }) : null,

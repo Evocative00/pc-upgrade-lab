@@ -32,6 +32,24 @@ function fixture(quantity = 2): PlatformInput {
   }
 }
 
+test('오버워치 2에서 CPU 한계보다 목표가 높고 기존 보드로 해결할 수 없을 때만 보드 대안을 연다', () => {
+  const input = fixture()
+  input.parts[3] = part('GPU', 'GeForce RTX 4090', { vramBytes: 24 * GIB })
+  for (const targetFps of [120, 144, 240] as const) {
+    const goal = { ...input.goal, games: ['오버워치 2'], targetFps }
+    const options = buildUpgradeOptions({ parts: input.parts, productsByKind: input.products,
+      targets: planTargets(input.parts, goal), cpuMetric: 'GAME', kinds: ['CPU'], budgetWon: goal.budgetWon })
+    assert.equal(needsPlatformAlternative(input.parts, goal, options), targetFps === 240)
+    const { candidates } = buildPlatformOptions({ ...input, goal })
+    if (targetFps !== 240) assert.equal(candidates.length, 0)
+    else {
+      assert.equal(candidates[0].cpu.id, cpu.id)
+      assert.equal(candidates[0].ram, null)
+      assert.equal(candidates[0].uncertain, false)
+    }
+  }
+})
+
 test('현 보드에서 CPU 목표를 해결할 수 있을 때는 별도 교체 경로를 열지 않는다', () => {
   const { goal, products, parts } = fixture()
   const compare = (pc: PartInput[]) => buildUpgradeOptions({ parts: pc, productsByKind: products, targets: planTargets(pc, goal),

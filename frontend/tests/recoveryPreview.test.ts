@@ -3,10 +3,11 @@ import test from 'node:test'
 import type { PartInput } from '../src/features/pc-scan/types.ts'
 import { assessPerformance } from '../src/features/planner/planPerformance.ts'
 import { defaultGoal, type UpgradeGoal } from '../src/features/planner/plannerGoal.ts'
+import { recoveryAdvice } from '../src/features/planner/recoveryAdvice.ts'
 import { previewRecovery } from '../src/features/planner/recoveryPreview.ts'
 import type { UpgradeProducts } from '../src/features/planner/recommendationProducts.ts'
 import {
-  buildUpgradeOptions, isRelevant, planTargets, UPGRADE_PART_KINDS, type PricedProduct,
+  buildUpgradeOptions, planSelection, planTargets, type PricedProduct,
 } from '../src/features/planner/upgradeRecommendation.ts'
 
 const GiB = 1024 ** 3
@@ -32,8 +33,7 @@ const blender = { ...work, programs: ['Blender'] }
 
 function setup(parts: PartInput[], goal: UpgradeGoal, products: UpgradeProducts, includeEstimates = false, excludedIds: string[] = []) {
   const targets = planTargets(parts, goal)
-  const needed = UPGRADE_PART_KINDS.filter(key => targets[key]?.needed)
-  const selected = needed.length ? needed : UPGRADE_PART_KINDS.filter(key => key !== 'RAM' && isRelevant(key, targets))
+  const { selected } = planSelection(targets)
   const options = buildUpgradeOptions({ parts, targets, kinds: selected, productsByKind: products, budgetWon: goal.budgetWon,
     cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', includeEstimates, excludedIds })
   return { parts, goal, products, selected, options, includeEstimates, excludedIds }
@@ -180,6 +180,114 @@ test('CPU를 바꿀 수 없어도 FPS를 낮춘 뒤 GPU만 교체해 통과하�
       { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 493_440, products: [card.name], priceKinds: ['PAST'] },
     ])
   }
+})
+
+test('배틀그라운드 GTX 1060의 VRAM이 빠지면 FPS를 낮추기 전에 PC의 용량 확인을 안내한다', () => {
+  const parts = [cpu, part('GPU', 'GeForce GTX 1060', {}), ram]
+  const goal: UpgradeGoal = { ...game, games: ['배틀그라운드'], budgetWon: 100_000 }
+  const { options } = setup(parts, goal, { CPU: [], GPU: [gpu8] })
+  const advice = recoveryAdvice(planTargets(parts, goal), options, options.plans.BALANCED, goal, false, false)
+  assert.equal(advice?.action, 'PC')
+  assert.match(advice?.detail ?? '', /VRAM 용량/)
+})
+
+test('배틀그라운드의 사양을 통과하고 CPU 한계가 경계면 실제로 통과하는 FPS만 안내한다', () => {
+  const parts = [part('CPU', 'Ryzen 5 7600', { cores: 6 }), part('GPU', 'GeForce RTX 4060', { vramBytes: 8 * GiB }), small]
+  for (const [resolution, targetFps] of [['FHD', 120], ['QHD', 60]] as const) {
+    const goal: UpgradeGoal = { ...game, games: ['배틀그라운드'], budgetWon: 100_000, targetFps: 240, resolution }
+    const input = setup(parts, goal, { GPU: [gpu8] })
+    const targets = planTargets(parts, goal)
+    assert.equal(targets.CPU?.needed, null)
+    const advice = recoveryAdvice(targets, input.options, input.options.plans.BALANCED, goal, false, false)
+    assert.equal(advice?.action, 'GOAL')
+    assert.equal(advice?.preview, true)
+    assert.deepEqual(previewRecovery(input), [
+      { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 0, products: [], priceKinds: [] },
+    ])
+  }
+})
+
+test('오버워치 2 CPU를 확인할 수 없으면 입력을 임의로 고치거나 충분한 GPU를 교체하지 않는다', () => {
+  const goal: UpgradeGoal = { ...game, games: ['오버워치 2'] }
+  const normal = part('CPU', 'Ryzen 5 5600', { cores: 6 })
+  const products = {
+    CPU: [product('Ryzen 7 5800X3D', 200_000, { socketCode: 'AM4', coreCount: 8 })],
+    GPU: [product('GeForce RTX 4090', 200_000, { vramBytes: 24 * GiB })],
+  }
+  for (const cpus of [[], [normal, normal], [{ ...normal, quantity: 2 }], [part('CPU', 'Core i3-4150', {})]]) {
+    const parts = [...cpus, gpu, ram]
+    const input = setup(parts, goal, products)
+    const { options } = input
+    assert.deepEqual(input.selected, [])
+    for (const plan of Object.values(options.plans)) {
+      assert.equal(plan.gameVerdict, 'UNKNOWN')
+      assert.equal(plan.totalKrw, 0)
+      const advice = recoveryAdvice(planTargets(parts, goal), options, plan, goal, false, false)
+      assert.equal(advice?.action, cpus[0]?.displayName === 'Core i3-4150' ? 'DIAGNOSIS' : 'PC')
+      assert.match(advice.detail, /CPU/)
+    }
+    assert.deepEqual(previewRecovery(input), [])
+  }
+})
+
+test('오버워치 2에서 한 부품만 경계에 있으면 이미 목표를 채운 다른 부품을 자동 교체하지 않는다', () => {
+  const goal: UpgradeGoal = { ...game, games: ['오버워치 2'], targetFps: 144 }
+  const products = {
+    CPU: [product('Ryzen 7 9800X3D', 200_000, { socketCode: 'AM5', coreCount: 8 })],
+    GPU: [product('GeForce RTX 4090', 400_000, { vramBytes: 24 * GiB })],
+  }
+  const cpuEdge = setup([part('CPU', 'Core i5-10400F', { cores: 6 }), gpu, ram], goal, products)
+  assert.deepEqual(cpuEdge.selected, ['CPU'])
+  const gpuEdge = setup([part('CPU', 'Ryzen 5 7600', { cores: 6 }), part('GPU', 'GeForce RTX 4060', {}), ram], goal, products)
+  assert.deepEqual(gpuEdge.selected, ['GPU'])
+  for (const input of [cpuEdge, gpuEdge]) {
+    assert.equal(input.options.plans.BALANCED.totalKrw, 0)
+    assert.equal(previewRecovery(input)[0]?.totalKrw, 0)
+  }
+})
+
+test('오버워치 2에서 GPU 부족을 해결한 뒤 남은 CPU 경계도 목표 변경으로 다시 검증한다', () => {
+  const parts = [part('CPU', 'Core i5-10400F', { cores: 6 }), part('GPU', 'GeForce GTX 1660 SUPER', { vramBytes: 6 * GiB }), ram]
+  const goal: UpgradeGoal = { ...game, games: ['오버워치 2'], targetFps: 144 }
+  const candidate = product('GeForce RTX 4070', 300_000, { vramBytes: 12 * GiB })
+  const input = setup(parts, goal, { GPU: [candidate] })
+  const { options } = input
+  assert.equal(options.plans.BALANCED.gameVerdict, 'UNKNOWN')
+  assert.equal(recoveryAdvice(planTargets(parts, goal), options, options.plans.BALANCED, goal, false, false)?.preview, true)
+  assert.deepEqual(previewRecovery(input), [
+    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: candidate.priceKrw,
+      products: [candidate.name], priceKinds: [candidate.priceKind] },
+  ])
+})
+
+test('오버워치 2에서 4K 측정 자료가 빠진 경우 소켓 수정 대신 재검증한 목표와 GPU를 제안한다', () => {
+  const parts = [part('CPU', 'Core i5-10400F', { cores: 6 }), part('GPU', 'GeForce GTX 1060 6GB', { vramBytes: 6 * GiB }),
+    part('RAM', 'DDR4', { capacityBytes: 4 * GiB }, 2)]
+  const goal: UpgradeGoal = { ...game, games: ['오버워치 2'], resolution: '4K', targetFps: 240, budgetWon: 500_000 }
+  const candidate = product('Sapphire PULSE Radeon RX 7600 8GB', 493_440, { vramBytes: 8 * GiB })
+  const input = setup(parts, goal, {
+    CPU: [product('Ryzen 7 5800X3D', 340_000, { socketCode: 'AM4', coreCount: 8 })], GPU: [candidate],
+  })
+  const { options } = input
+  const advice = recoveryAdvice(planTargets(parts, goal), options, options.plans.BALANCED, goal, false, false)
+  assert.equal(advice?.action, 'GOAL')
+  assert.equal(advice.preview, true)
+  assert.deepEqual(previewRecovery(input), [
+    { kind: 'GOAL', goal: { ...goal, targetFps: 30 }, totalKrw: candidate.priceKrw,
+      products: [candidate.name], priceKinds: [candidate.priceKind] },
+  ])
+})
+
+test('오버워치 2 CPU 추정 경계에서는 확인된 FPS로만 낮추고 추정 근거가 빠지면 보류한다', () => {
+  const cpu = part('CPU', 'Core i5-10400F', { cores: 6 })
+  const parts = [cpu, part('GPU', 'GeForce RTX 4090', { vramBytes: 24 * GiB }), ram]
+  const goal: UpgradeGoal = { ...game, games: ['오버워치 2'], targetFps: 144 }
+  const input = setup(parts, goal, { CPU: [], GPU: [] })
+  assert.equal(assessPerformance(parts, goal).tone, 'caution')
+  assert.deepEqual(previewRecovery(input), [
+    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: 0, products: [], priceKinds: [] },
+  ])
+  assert.deepEqual(previewRecovery(setup(parts.slice(1), goal, input.products)), [])
 })
 
 test('사이버펑크 FHD 120 FPS 경계는 원래 목표를 통과시키지 않고 60 FPS만 확인한다', () => {

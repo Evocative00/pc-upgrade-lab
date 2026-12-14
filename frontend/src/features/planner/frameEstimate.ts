@@ -1,6 +1,7 @@
 import type { PartInput } from '../pc-scan/types.ts'
-import { findDatasetModel, findPartModel } from './benchmarkComparison.ts'
+import { findDatasetModel, findPartModel, normalizeHardwareModel } from './benchmarkComparison.ts'
 import { CPU_BLENDER_DATASET } from './cpuBlenderScores.ts'
+import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
 import {
   FRAME_SOURCES, GAME_FRAME_PROFILES, type FramePoint, type FramePreset, type FrameResolution, type FrameSourceKind,
 } from './gameFrameData.ts'
@@ -24,6 +25,7 @@ export type FrameEstimate = {
   target: 'MEETS' | 'BORDERLINE' | 'BELOW' | null
   // 같은 추정에서 CPU 상한과 GPU 자체의 범위를 분리해 교체할 부품을 판단한다.
   cpuTarget?: FrameEstimate['target']
+  cpuRange?: { low: number; high: number }
   gpuTarget?: FrameEstimate['target']
   // 목표 프레임에 필요한 GPU 성능 배율(현재 GPU 대비). CPU 상한에 걸리면 GPU만 바꿔서는 부족할 수 있다.
   requiredGpuMultiplier: number | null
@@ -41,6 +43,7 @@ const SPREAD: Record<FrameSourceKind, number> = { OFFICIAL: 0.1, REVIEW: 0.15, C
 const CROSS_RESOLUTION_SPREAD = 0.1
 // RTX 4090·5080·5090급(GTX 1060 6GB = 100 기준 600 이상). 이 GPU의 1080p 측정값은 CPU 한계에 가깝다.
 const TOP_GPU_RELATIVE = 600
+const CPU_RATIO_FLOOR = 0.3
 const RESOLUTION_LABEL: Record<FrameResolution, string> = { FHD: '1080p', QHD: '1440p', '4K': '4K' }
 
 function performanceAt(name: string, resolution: FrameResolution): number | null {
@@ -59,21 +62,37 @@ function cpuScore(model: string | undefined): number | null {
   return name ? CPU_BLENDER_DATASET.scores[name] ?? null : null
 }
 
+// 게임 점수표는 데스크톱 모델 확인에만 쓴다. 메모리 접미사를 제거한 유사 모델이나 복수 CPU는 제외한다.
+function desktopCpuScore(parts: PartInput[]): number | null {
+  const cpus = parts.filter(part => part.type === 'CPU')
+  if (cpus.length !== 1 || cpus[0].quantity !== 1) return null
+  const name = cpus[0].displayName
+  const gaming = findPartModel(name, CPU_GAMING_DATASET)
+  const blender = findPartModel(name, CPU_BLENDER_DATASET)
+  if (!gaming || !blender || normalizeHardwareModel(name) !== normalizeHardwareModel(gaming) ||
+    normalizeHardwareModel(name) !== normalizeHardwareModel(blender)) return null
+  return CPU_BLENDER_DATASET.scores[blender]
+}
+
 // 최상위 GPU의 1080p 측정값을 내 CPU 성능 비율로 낮춘 값. CPU 한계는 해상도와 관계없어 모든 해상도에 같은 상한을 쓴다.
 // Blender 멀티코어 점수로 환산하므로 게임의 단일 코어 성능과는 차이가 있다.
-function cpuCeiling(parts: PartInput[], preset: FramePreset): number | null {
+export function cpuCeiling(parts: PartInput[], preset: FramePreset): number | null {
   if (!preset.cpuLimited) return null
-  const mine = parts.filter((part) => part.type === 'CPU').map((part) => cpuScore(part.displayName))
-    .filter((score): score is number => score !== null)
-  if (mine.length === 0) return null
-  const myScore = Math.max(...mine)
+  const strict = preset.cpuGoal === 'FRAME_ESTIMATE'
+  const myScore = strict ? desktopCpuScore(parts)
+    : Math.max(0, ...parts.filter(part => part.type === 'CPU').map(part => cpuScore(part.displayName) ?? 0))
+  if (!myScore) return null
   // 최상위 GPU로 잰 값만 CPU 한계로 본다. 중급 GPU 측정값은 GPU가 한계라 CPU 상한으로 쓰면 너무 낮다.
   const ceilings = preset.points.filter((point) => point.resolution === 'FHD').filter((point) => {
     const model = findDatasetModel(point.gpu, GPU_RELATIVE_DATASET)
     return model !== null && (GPU_RELATIVE_DATASET.scores[model] ?? 0) >= TOP_GPU_RELATIVE
   }).map((point) => {
     const reference = cpuScore(point.cpu)
-    return reference ? point.fps * Math.min(1, Math.max(0.3, myScore / reference)) : null
+    if (!reference) return null
+    const ratio = myScore / reference
+    // 표시용 하한으로 끌어올린 값을 CPU 자체의 목표 달성 근거로 쓰지 않는다.
+    if (strict && ratio < CPU_RATIO_FLOOR) return null
+    return point.fps * Math.min(1, Math.max(CPU_RATIO_FLOOR, ratio))
   }).filter((value): value is number => value !== null)
   return ceilings.length ? Math.round(Math.max(...ceilings)) : null
 }
@@ -130,8 +149,18 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
   }
   const ceiling = cpuCeiling(parts, preset)
   const classify = (low: number, high: number) => low >= targetFps ? 'MEETS' : high < targetFps ? 'BELOW' : 'BORDERLINE'
-  const cpuTarget = ceiling === null ? null : classify(Math.round(ceiling * (1 - spread)), ceiling)
+  const cpuRange = ceiling === null ? undefined : { low: Math.round(ceiling * (1 - spread)), high: ceiling }
+  const cpuTarget = cpuRange ? classify(cpuRange.low, cpuRange.high) : null
   if (preset.cpuLimited && ceiling === null) cpuNote = '내 CPU 성능 자료가 없어 CPU 한계는 반영하지 못했습니다.'
+
+  // GPU가 충분해도 이 게임의 CPU 근거가 없으면 전체 FPS 충족으로 표시하지 않는다.
+  function withCpu(frame: FrameEstimate): FrameEstimate {
+    if (preset.cpuGoal !== 'FRAME_ESTIMATE') return frame
+    if (!cpuRange) return { ...frame, status: 'UNKNOWN', low: null, high: null,
+      target: frame.gpuTarget === 'BELOW' ? 'BELOW' : null,
+      reason: '단일 데스크톱 CPU의 모델과 성능을 추정 범위 안에서 확인할 수 없습니다.' }
+    return { ...frame, cpuRange }
+  }
 
   if (nearest.gpuFactor > MAX_FACTOR || nearest.gpuFactor < MIN_FACTOR) {
     const above = nearest.gpuFactor > MAX_FACTOR
@@ -142,11 +171,11 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
     const low = above ? (ceiling !== null ? Math.min(bound, Math.round(ceiling * (1 - spread))) : bound) : null
     const limited = ceiling !== null && (above ? ceiling * (1 - spread) < bound : ceiling < bound)
     const high = above ? (limited ? ceiling : null) : Math.min(bound, ceiling ?? bound)
-    return { ...base, status: 'OUT_OF_RANGE', low, high, sourceIds, cpuNote, gpuTarget, cpuTarget,
+    return withCpu({ ...base, status: 'OUT_OF_RANGE', low, high, sourceIds, cpuNote, gpuTarget, cpuTarget,
       cpuLimited: limited,
       target: low !== null && low >= targetFps ? 'MEETS' : high !== null && high < targetFps ? 'BELOW' : null,
       reason: `기준점(${anchorText})과 GPU 성능 차이가 ${nearest.gpuFactor.toFixed(1)}배라 GPU의 ${above ? '하한' : '상한'}만 추정합니다.`
-        + (limited ? ` CPU 상한 약 ${ceiling}fps를 함께 반영했습니다.` : '') }
+        + (limited ? ` CPU 상한 약 ${ceiling}fps를 함께 반영했습니다.` : '') })
   }
 
   const mid = chosen.reduce((sum, anchor) => sum + anchor.point.fps * anchor.factor, 0) / chosen.length
@@ -159,10 +188,11 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
     low = Math.min(low, Math.round(ceiling * (1 - spread)))
     cpuNote = `CPU 성능 기준 약 ${ceiling}fps 근처에서 프레임이 제한될 수 있습니다(CPU 점수로 환산한 추정).`
   }
+  if (preset.cpuGoal === 'FRAME_ESTIMATE' && cpuRange) low = Math.min(low, cpuRange.low)
   const target = classify(low, high)
-  return { ...base, status: 'ESTIMATED', low, high, target, cpuTarget, gpuTarget, cpuLimited: limited, sourceIds, cpuNote,
+  return withCpu({ ...base, status: 'ESTIMATED', low, high, target, cpuTarget, gpuTarget, cpuLimited: limited, sourceIds, cpuNote,
     requiredGpuMultiplier: gpuTarget === 'BELOW' ? targetFps / mid : null,
-    reason: `기준점(${anchorText})과 GPU 성능 비율로 계산한 추정치입니다${crossResolution ? '(해상도 환산 포함)' : ''}.` }
+    reason: `기준점(${anchorText})과 GPU 성능 비율로 계산한 추정치입니다${crossResolution ? '(해상도 환산 포함)' : ''}.` })
 }
 
 export function estimateGameFrames(parts: PartInput[], game: string, resolution: FrameResolution,

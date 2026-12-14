@@ -11,7 +11,7 @@ export type PlanPerformance = {
   detail: string
 }
 
-type Assessment = { verdict: Verdict | 'UNSUPPORTED'; detail: string }
+type Assessment = { verdict: Verdict | 'UNSUPPORTED'; detail: string; frameCpu?: boolean }
 
 /** 비교 카드와 조건 변경 안내에서 같은 작업의 수치를 보여 준다. */
 export function workloadIndicator(parts: PartInput[], goal: UpgradeGoal, cpuChanged: boolean) {
@@ -44,10 +44,12 @@ function assessGame(name: string, parts: PartInput[], goal: UpgradeGoal): Assess
   const fps = frames.some(frame => frame.target === 'MEETS') ? 'PASS'
     : frames.length && frames.every(frame => frame.target === 'BELOW') ? 'FAIL' : 'UNKNOWN'
   const verdict = combineVerdicts([result.CPU, result.GPU, result.RAM, fps])
-  if (verdict === 'PASS') return { verdict, detail: name }
+  const frameCpu = result.frameCpuStatus === 'ESTIMATED'
+  if (verdict === 'PASS') return { verdict, detail: name, frameCpu }
 
   // 종합 판정에서 GPU로 묶이는 VRAM과 프레임 제한의 원인을 구분한다.
-  const reasons = issues(diagnoseTier(parts, GAME_REQUIREMENTS[name].recommended).checks)
+  const reasons = issues(diagnoseTier(parts, GAME_REQUIREMENTS[name].recommended).checks
+    .filter(check => !frameCpu || check.label !== 'CPU'))
   if (fps === 'FAIL') reasons.push(`${result.cpuLimited.length ? 'CPU 한계로 ' : ''}${targetFps} FPS 미달`)
   if (fps === 'UNKNOWN') reasons.push(frames.some(frame => frame.target === 'BORDERLINE')
     ? `${targetFps} FPS 경계` : '목표 FPS 확인 불가')
@@ -84,8 +86,11 @@ export function assessPerformance(parts: PartInput[], goal: UpgradeGoal): PlanPe
   if (failed.length) return { tone: 'danger', title: failed.length < results.length ? '일부 목표 미달' : '목표 미달 예상',
     detail: details([...failed, ...unknown]) }
   if (unknown.length) return { tone: 'caution', title: '추가 확인 필요', detail: details(unknown) }
-  const detail = goal.purpose === 'GAME'
-    ? `${goal.games.join(', ')} · 권장 사양과 ${goal.resolution} ${goal.targetFps} FPS 충족 예상`
-    : details(results)
+  const estimated = results.filter(result => result.frameCpu)
+  const cpuLabel = results.length === 1 ? 'CPU' : `${estimated.map(item => item.detail).join(', ')} CPU`
+  const detail = goal.purpose !== 'GAME' ? details(results)
+    : estimated.length
+      ? `${goal.games.join(', ')} · ${goal.resolution} ${goal.targetFps} FPS 충족 예상 · ${cpuLabel}는 프레임 기준 추정`
+      : `${goal.games.join(', ')} · 권장 사양과 ${goal.resolution} ${goal.targetFps} FPS 충족 예상`
   return { tone: 'good', title: goal.purpose === 'GAME' ? '목표 충족 예상' : '사양 기준 충족', detail }
 }

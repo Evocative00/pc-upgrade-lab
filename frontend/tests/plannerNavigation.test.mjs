@@ -25,6 +25,54 @@ test('추천 행에 서버가 구분한 가격 종류와 한국 관측일 또는
   assert.doesNotMatch(estimate, /판매처 예시/)
 })
 
+test('게임 진단에는 VRAM 비교 추정과 공식 예시 모델 확인을 구분해 표시한다', () => {
+  const h = harness({ realPlanner: true })
+  const { GameRequirementsDiagnosis } = h.load('features/planner/GameRequirementsDiagnosis.tsx')
+  const diagnose = (gpu) => text(h.paint(GameRequirementsDiagnosis, {
+    games: ['배틀그라운드'], resolution: 'FHD', targetFps: 60,
+    parts: [part('CPU', 'Ryzen 5 7600'), part('GPU', gpu), part('RAM', 'DDR5', { capacityBytes: 16 * GIB })],
+  }))
+  const other = diagnose('GeForce RTX 4060')
+  assert.match(other, /충족 추정.*비교 추정.*4GiB/)
+  const example = diagnose('GeForce GTX 1060 6GB')
+  assert.match(example, /공식 예시 모델과 필요한 VRAM을 같은 GPU에서 확인/)
+  assert.doesNotMatch(example, /비교 추정.*4GiB 이상입니다/)
+})
+
+test('오버워치 2 진단은 목표별 CPU 한계와 공식 비교 보류를 구분해 표시한다', () => {
+  const h = harness({ realPlanner: true })
+  const { GameRequirementsDiagnosis } = h.load('features/planner/GameRequirementsDiagnosis.tsx')
+  const diagnose = (targetFps, cpu = 'Core i5-10400F') => text(h.paint(GameRequirementsDiagnosis, {
+    games: ['오버워치 2'], resolution: 'FHD', targetFps,
+    parts: [part('CPU', cpu), part('GPU', 'GeForce RTX 4090'), part('RAM', 'DDR4', { capacityBytes: 16 * GIB })],
+  }))
+  const meets = diagnose(120)
+  assert.match(meets, /CPU 예상 한계.*136~170fps.*목표 충족 예상/)
+  assert.match(meets, /공식 권장 CPU.*직접 비교를 보류/)
+  assert.match(diagnose(144), /일부 확인 필요.*CPU 예상 한계.*목표 경계/)
+  assert.match(diagnose(240), /목표 미달 예상.*부족: CPU.*CPU 예상 한계.*목표 미달 예상/)
+  assert.doesNotMatch(diagnose(120, 'Core i3-4150'), /목표 충족 예상|CPU 예상 한계약/)
+})
+
+test('오버워치 2 CPU 입력 확인만 필요하면 카탈로그를 기다리지 않고 안내를 표시한다', async () => {
+  let requests = 0
+  const h = harness({ realPlanner: true, searchCatalog: async () => { requests++ } })
+  const { useUpgradePlan } = h.load('features/planner/useUpgradePlan.ts')
+  const { UpgradeRecommendationPanel } = h.load('features/planner/UpgradeRecommendationPanel.tsx')
+  const { defaultGoal } = h.load('features/planner/plannerGoal.ts')
+  const props = { parts: [part('GPU', 'GeForce RTX 4090'), part('RAM', 'DDR4', { capacityBytes: 16 * GIB })],
+    goal: { ...defaultGoal(), purpose: 'GAME', games: ['오버워치 2'] }, option: 'BALANCED',
+    overrides: {}, excludedIds: [], enabled: true }
+  function Probe() {
+    return UpgradeRecommendationPanel({ ...props, state: useUpgradePlan(props) })
+  }
+  const rendered = text(h.paint(Probe))
+  await new Promise(setImmediate)
+  assert.equal(requests, 0)
+  assert.match(rendered, /CPU 모델명/)
+  assert.doesNotMatch(rendered, /불러오는 중|목표 충족 예상|부품별 후보와 제외 사유/)
+})
+
 test('추천 목록 조회 실패 후 다시 불러오면 현재 플랜을 복구한다', async () => {
   let fail = true
   const h = harness({ searchCatalog: async () => {
