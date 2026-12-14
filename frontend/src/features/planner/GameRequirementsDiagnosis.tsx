@@ -6,7 +6,7 @@ import { frameText, SOURCE_KIND_LABEL, supportsFrameEstimate, type FrameEstimate
 import { FRAME_SOURCES, GAME_FRAME_PROFILES, type FrameResolution } from './gameFrameData.ts'
 import { GPU_SCORE_SOURCES } from './gpuRelativeScores.ts'
 import { comparePartScore, formatRatio, type PartScoreComparison, type ScoredPart } from './partScores.ts'
-import { combineVerdicts, gameGoalChecks } from './gameGoal.ts'
+import { gameGoalChecks } from './gameGoal.ts'
 import { primaryGpu } from './primaryGpu.ts'
 
 const STATUS: Record<Verdict, string> = { PASS: '확인 항목 충족', FAIL: '부족 확인', UNKNOWN: '추가 확인 필요' }
@@ -135,7 +135,7 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
         </article>
         const result = diagnoseGame(parts, game)
         const checks = gameGoalChecks(parts, { games: [name], resolution, targetFps })
-        const verdict = combineVerdicts([checks.CPU, checks.GPU, checks.RAM])
+        const verdict = checks.verdict
         const short = (['CPU', 'GPU', 'RAM'] as const).filter((kind) => checks[kind] === 'FAIL')
         return <article className="planner-game" key={name}>
           <div className="planner-card-head"><h3>{game.name}</h3>

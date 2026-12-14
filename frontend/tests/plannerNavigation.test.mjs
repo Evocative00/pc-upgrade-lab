@@ -253,6 +253,91 @@ test('빈 상품 목록에는 0원 비교안 대신 재조회가 보이고, 다�
   assert.match(text(find(tree, (item) => item.props?.role === 'radio' && item.props['aria-checked'])), /^최고 성능/)
 })
 
+async function gamePlanner({ parts, game, resolution, products }) {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async type => {
+    const entry = products[type]
+    if (!entry) return catalogWithCpu('')
+    const sample = catalogWithCpu('CPU').items[0]
+    const { id, manufacturer, modelName, amountKrw, spec } = entry
+    const item = { ...sample, type, id, manufacturer, modelName, currentPrice: { ...sample.currentPrice, amountKrw } }
+    return { items: [item], page: 0, size: 100, totalElements: 1, totalPages: 1, attributions: [], specifications: { [id]: spec } }
+  } })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const { pageStateStore } = h.load('lib/pageState.ts')
+  const stateKey = 'pc:1:'
+  const goal = { ...defaultGoal(), purpose: 'GAME', games: [game], resolution, targetFps: 60, budgetWon: 800_000 }
+  pageStateStore().write(`${stateKey}goal`, goal, defaultGoal, isUpgradeGoal)
+  const props = { stateKey, pcName: '게임 PC', parts, onBackToPc() {} }
+  const paint = () => h.paint(UpgradePlanner, props)
+  paint()
+  await settle()
+  return { paint, calls: h.calls, summary: tree => text(find(tree, node => node.props?.['aria-label'] === '선택한 플랜 요약')) }
+}
+
+test('발로란트 4K 60 FPS는 예산 증액 없이 CPU를 유지하고 목표를 채우는 GPU를 먼저 추천한다', async () => {
+  const { paint, summary } = await gamePlanner({
+    game: '발로란트', resolution: '4K',
+    parts: [part('CPU', 'Ryzen 5 7600', { cores: 6 }), part('GPU', 'GeForce RTX 4060', { vramBytes: 8 * GIB }),
+      part('RAM', 'DDR5', { capacityBytes: 8 * GIB }, 2)],
+    products: {
+      CPU: { id: 'cpu9800', manufacturer: 'AMD', modelName: 'Ryzen 7 9800X3D', amountKrw: 729_000,
+        spec: { socketCode: 'AM5', coreCount: 8 } },
+      GPU: { id: 'gpu5060', manufacturer: 'MSI', modelName: 'GeForce RTX 5060 8G VENTUS 2X OC', amountKrw: 668_760,
+        spec: { vramBytes: 8 * GIB } },
+    },
+  })
+  const tree = paint()
+  assert.match(summary(tree), /₩668,760.*목표 충족 예상/)
+  const selected = find(tree, node => node.props?.role === 'radio' && node.props['aria-checked'])
+  assert.match(text(selected), /^추천.*RTX 5060/)
+  assert.doesNotMatch(text(selected), /9800X3D/)
+  assert.ok(!elements(tree).some(node => node.props?.['aria-label'] === '추천 조건 안내'))
+})
+
+test('목표를 확인할 수 없는 GPU만 남으면 자동 구매를 보류하고 직접 선택은 허용한다', async () => {
+  const { paint, summary } = await gamePlanner({
+    game: '발로란트', resolution: '4K',
+    parts: [part('CPU', 'Ryzen 5 5600', { cores: 6 }), part('GPU', 'GeForce GTX 1650', { vramBytes: 4 * GIB }),
+      part('RAM', 'DDR4', { capacityBytes: 8 * GIB }, 2)],
+    products: {
+      GPU: { id: 'rx7600', manufacturer: 'Sapphire', modelName: 'PULSE Radeon RX 7600 8GB', amountKrw: 493_440,
+        spec: { vramBytes: 8 * GIB } },
+    },
+  })
+  const tree = paint()
+  assert.match(summary(tree), /교체 없음.*자동 교체를 보류/)
+  const swap = find(tree, node => node.props?.['aria-label'] === '그래픽카드 변경')
+  swap.props.onChange({ target: { value: 'rx7600' } })
+  assert.match(summary(paint()), /₩493,440.*추가 확인 필요/)
+})
+
+test('배틀그라운드에서 메모리 부족과 GPU 측정 자료 공백을 함께 해결하고 직접 유지 후 복원한다', async () => {
+  const { paint, calls, summary } = await gamePlanner({
+    game: '배틀그라운드', resolution: 'FHD',
+    parts: [part('CPU', 'Core i5-10400F', { cores: 6 }), part('GPU', 'GeForce GTX 1060 6GB', { vramBytes: 6 * GIB }),
+      part('RAM', 'DDR4', { capacityBytes: 4 * GIB }, 2)],
+    products: {
+      GPU: { id: 'gpu3060', manufacturer: 'MSI', modelName: 'GeForce RTX 3060 VENTUS 2X 8G OC', amountKrw: 472_590,
+        spec: { vramBytes: 8 * GIB } },
+      RAM: { id: 'ram16', manufacturer: 'Kingston', modelName: 'DDR4-2666 16GB', amountKrw: 172_000,
+        spec: { moduleCount: 1, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR4' } },
+    },
+  })
+  const tree = paint()
+  assert.deepEqual(calls.map(call => call.type).sort(), ['GPU', 'RAM'])
+  assert.match(summary(tree), /₩644,590.*목표 충족 예상/)
+  const swap = find(tree, node => node.props?.['aria-label'] === '그래픽카드 변경')
+  assert.equal(swap.props.value, 'gpu3060')
+  const keep = find(swap, node => node.type === 'option' && text(node) === '지금 부품 유지')
+  swap.props.onChange({ target: { value: keep.props.value } })
+  const manual = paint()
+  assert.match(summary(manual), /₩172,000.*추가 확인 필요/)
+  button(manual, '추천대로 되돌리기').props.onClick()
+  assert.match(summary(paint()), /₩644,590.*목표 충족 예상/)
+  assert.equal(calls.length, 2)
+})
+
 test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상품을 유지한다', async () => {
   const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4',
     searchCatalog: async (type) => catalogWithCpu(type) })
@@ -260,8 +345,9 @@ test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상
   const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
   const { pageStateStore } = h.load('lib/pageState.ts')
   const stateKey = 'pc:1:'
-  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'GAME', games: ['발로란트'] }, defaultGoal, isUpgradeGoal)
-  const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 1600')], onBackToPc() {} }
+  pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'GAME', games: ['사이버펑크 2077'] }, defaultGoal, isUpgradeGoal)
+  const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 1600'),
+    part('GPU', 'GeForce RTX 4070', { vramBytes: 12 * GIB }), part('RAM', 'DDR4', { capacityBytes: 16 * GIB })], onBackToPc() {} }
   const estimates = h.load('features/planner/frameEstimate.ts')
   estimates.estimateGameFrames = () => [{ preset: { label: '높음' }, low: 54, high: 66, target: 'BORDERLINE' }]
   const compatibility = h.load('features/builder/useCompatibility.ts')

@@ -1,5 +1,4 @@
 import type { PartInput } from '../pc-scan/types.ts'
-import { hasGameComparisonData } from './gameGoal.ts'
 import { assessPerformance, workloadIndicator } from './planPerformance.ts'
 import { goalIsReady, isBudgetInRange, isUpgradeGoal, TARGET_FPS_OPTIONS, type UpgradeGoal } from './plannerGoal.ts'
 import type { UpgradeProducts } from './recommendationProducts.ts'
@@ -73,12 +72,11 @@ export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
   const original = planTargets(parts, goal)
   const gpu = current.items.find(item => item.kind === 'GPU')
   // 부품 사양 누락과 달리 FPS 경계는 목표를 낮추거나 측정 자료가 있는 GPU로 바꾸면 확인될 수 있다.
-  const uncertainFrames = goal.purpose === 'GAME' && !!original.GPU?.uncertain?.length
+  const uncertainFrames = goal.purpose === 'GAME' && (!!original.GPU?.uncertain?.length ||
+    Object.values(original).some(target => target.reviewForFps))
   if (!current.items.some(item => item.target.needed && item.meets !== true) &&
       (!uncertainFrames || current.gameVerdict === 'PASS')) return []
-  // GPU 미달과 CPU의 FPS 경계가 동시에 발생해도 권장 사양을 충족하면 낮은 목표를 다시 검사한다.
-  const canCompare = goal.purpose === 'GAME' && hasGameComparisonData(parts, goal.games)
-  if (options.hasUnknownTargets && !uncertainFrames && !canCompare) return []
+  if (options.hasUnknownTargets && !uncertainFrames) return []
 
   // 상대 점수가 더 높은 제품에 해당 해상도의 FPS 자료가 없을 수 있다. 같은 예산의 직접 선택을 먼저 확인한다.
   const graphics = options.candidates.GPU ?? []
@@ -96,17 +94,18 @@ export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
     const targets = kind === 'GOAL' ? planTargets(parts, next) : original
     const { selected: kinds, satisfied } = planSelection(targets)
     // 기존 PC의 판정이 불명확해도 새 목표가 모두 확인되거나 FPS만 남는 경우에는 최종 조합을 다시 검사한다.
-    const unknown = Object.values(targets).some(target => target.applicable !== false && target.needed === null)
-    if (unknown && !canCompare) return
+    const unknown = Object.values(targets).some(target =>
+      target.applicable !== false && target.needed === null && !target.reviewForFps)
+    if (unknown) return
     if (satisfied) {
       if (kind === 'GOAL' && assessPerformance(parts, next).tone === 'good') {
         results.push({ kind, goal: next, totalKrw: 0, products: [], priceKinds: [] })
       }
       return
     }
-    // 미조회 부품이 필요하거나 한 종류라도 예산 내 상품이 없으면 조합 계산을 생략한다.
-    if (kinds.some(key => !selected.includes(key) || !products[key] ||
-      (targets[key]?.needed && !products[key].some(p => p.priceKrw <= next.budgetWon)))) return
+    // 미조회 품목이나 필수 교체 상품이 없으면 중단한다. FPS 확인용 후보가 없어도 기존 부품 유지는 검증한다.
+    if (kinds.some(key => !selected.includes(key) ||
+      (targets[key]?.needed && !products[key]?.some(p => p.priceKrw <= next.budgetWon)))) return
     const plan = buildUpgradeOptions({ parts, targets, kinds, productsByKind: products, excludedIds,
       budgetWon: next.budgetWon, cpuMetric: next.purpose === 'GAME' ? 'GAME' : 'WORK',
       includeEstimates: includeEstimates || kind === 'ESTIMATES' }).plans.BALANCED
@@ -117,10 +116,7 @@ export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
   }
 
   if (!includeEstimates && selected.some(key => options.reviews[key]?.estimatesHeld)) check('ESTIMATES', goal)
-  // FPS만 미확인이면 현재 추천보다 점수가 높고 FPS가 확인된 다음 GPU 가격을 한 번만 검사한다.
-  const score = gpu?.choice?.score ?? 0
-  const nextGpu = uncertainFrames && canCompare && graphics.find(p => p.meetsTarget && p.priceKrw > goal.budgetWon && p.score > score)?.priceKrw
-  for (const budgetWon of new Set([current.fullFixKrw, nextGpu, options.plans.BEST.totalKrw])) {
+  for (const budgetWon of new Set([current.fullFixKrw, options.plans.BEST.totalKrw])) {
     if (!isBudgetInRange(budgetWon) || budgetWon <= goal.budgetWon) continue
     check('BUDGET', { ...goal, budgetWon })
     if (results.some(result => result.kind === 'BUDGET')) break

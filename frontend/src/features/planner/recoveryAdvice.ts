@@ -1,5 +1,4 @@
 import { isSpecificHardwareModel } from './benchmarkComparison.ts'
-import { hasGameComparisonData } from './gameGoal.ts'
 import { GAME_REQUIREMENTS } from './gameRequirements.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
 import { pcFacts } from './workloadEstimate.ts'
@@ -81,7 +80,7 @@ export function recoveryAdvice(targets: UpgradePlanState['targets'], options: Up
   }
 
   // 사양 자료가 충분하면 FPS 미확인을 이유로 검토한 CPU 후보가 없어도 현재 소켓 수정을 요구하지 않는다.
-  const fpsOnly = missing.length > 0 && options.gameContext && hasGameComparisonData(options.gameContext.parts, goal.games)
+  const fpsOnly = missing.length > 0 && missing.every(kind => targets[kind]?.reviewForFps)
   const kinds = unresolved.length ? unresolved : missing.length ? missing.filter(kind => !fpsOnly || kind !== 'CPU')
     : plan.items.map(item => item.kind)
   const blocked = blockedParts(kinds, options, board)
@@ -100,7 +99,7 @@ export function recoveryAdvice(targets: UpgradePlanState['targets'], options: Up
         : kind === 'GPU' ? '그래픽카드 모델명과 VRAM 용량' : goal.purpose === 'GAME' ? 'CPU 모델명' : 'CPU 코어 수').join(', ')}`,
       action: 'PC',
     }
-    if (!targets.GPU?.uncertain?.length && !fpsOnly) return {
+    if (goal.purpose === 'GAME' && !fpsOnly) return {
       title: '목표 충족 확인 필요',
       detail: `${labels(missing)}의 게임 권장 사양과 비교하기 어렵습니다. 진단에서 게임별 판정 근거를 확인해 주세요.`,
       action: 'DIAGNOSIS',
@@ -121,7 +120,7 @@ export function recoveryAdvice(targets: UpgradePlanState['targets'], options: Up
     return {
       title: solved && remaining ? `부족한 부품 ${options.neededCount}개 중 ${solved}개 해결 · ${remaining} 미달`
         : remaining ? `${remaining} 목표를 아직 충족하지 못했습니다` : '선택한 게임의 목표 FPS를 확인해 주세요',
-      detail, action: 'GOAL', preview: unresolved.length > 0 || !!targets.GPU?.uncertain?.length,
+      detail, action: 'GOAL', preview: unresolved.length > 0 || fpsOnly || !!targets.GPU?.uncertain?.length,
     }
   }
   if (!changes) return {

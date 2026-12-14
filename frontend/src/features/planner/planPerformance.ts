@@ -1,6 +1,6 @@
 import type { PartInput } from '../pc-scan/types.ts'
 import { diagnoseTier, type Verdict } from './gameDiagnosis.ts'
-import { combineVerdicts, gameGoalChecks } from './gameGoal.ts'
+import { gameGoalChecks } from './gameGoal.ts'
 import { GAME_REQUIREMENTS } from './gameRequirements.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
 import { diagnoseProgram } from './workloadEstimate.ts'
@@ -40,10 +40,7 @@ function assessGame(name: string, parts: PartInput[], goal: UpgradeGoal): Assess
   const { resolution, targetFps } = goal
   const result = gameGoalChecks(parts, { games: [name], resolution, targetFps })
   // 같은 화질에서 목표 프레임에 도달하는지 확인한다. 추정값이 없으면 통과로 간주하지 않는다.
-  const frames = result.estimates
-  const fps = frames.some(frame => frame.target === 'MEETS') ? 'PASS'
-    : frames.length && frames.every(frame => frame.target === 'BELOW') ? 'FAIL' : 'UNKNOWN'
-  const verdict = combineVerdicts([result.CPU, result.GPU, result.RAM, fps])
+  const { estimates: frames, frameVerdict: fps, verdict } = result
   const frameCpu = result.frameCpuStatus === 'ESTIMATED'
   if (verdict === 'PASS') return { verdict, detail: name, frameCpu }
 

@@ -142,6 +142,7 @@ function OptionCards({ previews, state, option, onOptionChange, blocked }: {
       <span>{state.plan?.custom ? '다른 안을 선택하면 직접 변경한 부품이 초기화됩니다.'
         : same ? '현재 조건에서는 세 가지 안의 교체 부품이 같습니다.'
           : state.targets.CPU?.metric ? '부족한 사양을 먼저 채운 뒤 선택한 작업의 예상 성능을 비교합니다.'
+            : state.options?.gameContext ? '게임 목표를 모두 충족할 것으로 예상되는 구성부터 비교합니다. 호환성은 선택한 구성만 검사합니다.'
             : '부품 성능 점수로 비교합니다. 호환성은 선택한 구성만 검사합니다.'}</span>
     </div>
     <div className="planner-option-cards" role="radiogroup" aria-label="추천 안">
@@ -332,6 +333,9 @@ export function UpgradeRecommendationPanel(props: RecommendationProps) {
 
 function RankingMethod({ goal }: { goal: UpgradeGoal }) {
   if (goal.purpose === 'GAME') return <>
+    <p>각 한도에서 선택한 게임의 사양과 목표 FPS를 함께 확인합니다. 모두 충족할 것으로 예상되는 구성이 있으면 그중에서
+      가성비는 비용 대비 성능 향상 폭을, 추천과 최고 성능은 성능 향상 폭을 비교합니다. 최고 성능은 예산의 1.5배까지 검토합니다.</p>
+    <p>목표를 모두 채우기 어려우면 확인된 부족 항목을 가장 많이 해결하는 구성을 먼저 보여 줍니다.</p>
     <p>CPU 게임 점수에는 실측 외 단일 스레드·클럭·구조로 환산한 팀 추정이 포함됩니다.</p>
     <a href={CPU_GAMING_DATASET.sourceUrl} target="_blank" rel="noreferrer">CPU 게임 점수 기준 자료</a>
   </>
@@ -381,7 +385,8 @@ function PlanResults(props: RecommendationProps & { plan: UpgradePlan; board: bo
       onReview={() => heading.current?.focus()}>
       {metric && products.length > 0 && compat.result?.status !== 'INCOMPATIBLE' && <small className="plan-metric">{metric.label} · {metric.before} → <b>{metric.after}</b>
         {metric.verdict && metric.verdict !== 'MEETS' && ` · ${FRAME_VERDICT[metric.verdict]}`}</small>}
-      {!plan.custom && !products.length && plan.items.some((item) => item.target.needed) && <small>{plan.reason}</small>}
+      {!plan.custom && !products.length && plan.items.some(item => item.target.needed || item.target.reviewForFps) &&
+        <small>{plan.reason}</small>}
       {plan.custom && !products.length && <small>현재 부품을 모두 유지합니다.</small>}
       {plan.custom && <button type="button" className="link-button" onClick={onResetOverrides}>추천대로 되돌리기</button>}
     </PlanSummary>

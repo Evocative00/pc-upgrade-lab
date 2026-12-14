@@ -16,18 +16,6 @@ function frameCpuPreset(name: string) {
   if (presets?.length === 1 && presets[0].cpuGoal === 'FRAME_ESTIMATE') return presets[0]
 }
 
-// 목표를 조정해 볼 수 있는지 확인한다. FPS를 통과했다는 뜻은 아니다.
-export function hasGameComparisonData(parts: PartInput[], games: string[]): boolean {
-  return games.length > 0 && games.every(name => {
-    if (!Object.hasOwn(GAME_REQUIREMENTS, name)) return false
-    const tier = diagnoseTier(parts, GAME_REQUIREMENTS[name].recommended)
-    if (tier.verdict !== 'UNKNOWN') return tier.verdict === 'PASS'
-    const preset = frameCpuPreset(name)
-    return !!preset && tier.checks.every(check => check.label === 'CPU' || check.verdict === 'PASS') &&
-      cpuCeiling(parts, preset) !== null
-  })
-}
-
 export function combineVerdicts(checks: Verdict[]): Verdict {
   return checks.includes('FAIL') ? 'FAIL' : checks.length && checks.every((check) => check === 'PASS') ? 'PASS' : 'UNKNOWN'
 }
@@ -42,11 +30,18 @@ export function gameGoalChecks(parts: PartInput[], goal: FrameGoal) {
   const checks: Record<'CPU' | 'GPU' | 'RAM', Verdict[]> = { CPU: [], GPU: [], RAM: [] }
   const cpuLimited: string[] = []
   const frameCpu = new Set<FrameCpuStatus>()
+  let needsInput = false
+  const frameVerdicts: Verdict[] = []
   const uncertain: string[] = []
   const estimates: FrameEstimate[] = []
   for (const name of goal.games) {
-    if (!Object.hasOwn(GAME_REQUIREMENTS, name)) continue
+    if (!Object.hasOwn(GAME_REQUIREMENTS, name)) {
+      needsInput = true
+      frameVerdicts.push('UNKNOWN')
+      continue
+    }
     const tier = diagnoseTier(parts, GAME_REQUIREMENTS[name].recommended)
+    const gpuBelow = tier.checks.some(check => check.label === 'GPU' && check.verdict === 'FAIL')
     const frames = estimateGameFrames(parts, name, goal.resolution, goal.targetFps)
     estimates.push(...frames)
     const cpu = anyPreset(frames.map(frame => frame.cpuTarget ?? null))
@@ -59,21 +54,33 @@ export function gameGoalChecks(parts: PartInput[], goal: FrameGoal) {
         checks.CPU.push(cpu)
         continue
       }
+      // 모델별 VRAM 기준을 대조할 수 없어도 같은 GPU의 성능 미달이 확인됐다면 교체 후보로 재검사한다.
+      if (check.verdict === 'UNKNOWN' && !(check.label === 'VRAM' && gpuBelow)) needsInput = true
       const kind = check.label === 'VRAM' ? 'GPU' : check.label
       if (kind === 'CPU' || kind === 'GPU' || kind === 'RAM') checks[kind].push(check.verdict)
     }
 
-    if (!frames.length || frames.some((frame) => frame.target === 'MEETS')) continue
+    const frameVerdict = anyPreset(frames.map(frame => frame.target))
+    frameVerdicts.push(frameVerdict)
+    if (!frames.length || frameVerdict === 'PASS') continue
     // GPU가 미달이어도 CPU가 경계에 있으면 GPU 교체 후 목표 조정이 필요할 수 있다.
-    if (anyPreset(frames.map((frame) => frame.target)) === 'UNKNOWN' || (useFrameCpu && cpu === 'UNKNOWN')) uncertain.push(name)
+    if (frameVerdict === 'UNKNOWN' || (useFrameCpu && cpu === 'UNKNOWN')) uncertain.push(name)
     if (cpu === 'FAIL') cpuLimited.push(name)
     if (!useFrameCpu && frames.some((frame) => frame.cpuTarget != null)) checks.CPU.push(cpu)
     checks.GPU.push(anyPreset(frames.map((frame) => frame.gpuTarget === undefined ? frame.target : frame.gpuTarget)))
   }
   const frameCpuStatus = (['MISSING_CPU_DATA', 'MISSING_GPU_DATA', 'ESTIMATED'] as const).find(status => frameCpu.has(status))
+  const CPU = combineVerdicts(checks.CPU)
+  const GPU = combineVerdicts(checks.GPU)
+  const RAM = combineVerdicts(checks.RAM)
+  const frameVerdict = combineVerdicts(frameVerdicts)
+  // RAM 용량은 FPS 추정과 독립적이다. 후보 비교와 최종 진단에서 같은 기준을 사용한다.
+  const graphicsVerdict = combineVerdicts([CPU, GPU, frameVerdict])
   return {
-    CPU: combineVerdicts(checks.CPU), GPU: combineVerdicts(checks.GPU), RAM: combineVerdicts(checks.RAM),
+    CPU, GPU, RAM, frameVerdict, graphicsVerdict, verdict: combineVerdicts([graphicsVerdict, RAM]),
     cpuLimited, frameCpuStatus, uncertain, estimates,
+    // 부족한 사양은 교체로 해결할 수 있지만, 모델이나 용량이 미확인이면 FPS만으로 교체를 결정할 수 없다.
+    canReviewFrames: !needsInput && frameCpuStatus !== 'MISSING_CPU_DATA',
   }
 }
 

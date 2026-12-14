@@ -514,14 +514,17 @@ test('벤치마크 점수가 올라도 선택한 4K의 예상 프레임 범위�
   assert.equal(result.candidates.GPU?.length, 0)
 })
 
-test('교체한 GPU로 처음 추정 가능한 해상도라면 유지한 CPU의 상한도 다시 판정한다', () => {
+test('유지한 CPU의 한계로 목표를 못 채우는 GPU는 자동 구매하지 않고 직접 선택할 때 미달을 표시한다', () => {
   const parts = gamingPc('Ryzen 5 5600', 'GeForce GTX 1650')
   const goal: UpgradeGoal = { ...leagueGoal, resolution: '4K' }
   const targets = planTargets(parts, goal)
   const result = buildUpgradeOptions({ ...optionInput(), kinds: ['CPU', 'GPU'], parts, targets,
     productsByKind: { GPU: [product('Radeon RX 7600 8GB', 400_000)] } })
-  const plan = result.plans.BALANCED
   assert.equal(targets.CPU?.needed, false)
+  assert.equal(result.plans.BALANCED.totalKrw, 0)
+  assert.equal(result.plans.BALANCED.gameVerdict, 'UNKNOWN')
+  const plan = applyOverrides(result.plans.BALANCED, { GPU: 'Radeon RX 7600 8GB' }, result)
+  assert.equal(plan.custom, true)
   assert.equal(plan.items.find((item) => item.kind === 'CPU')?.meets, false)
   assert.equal(plan.gameVerdict, 'FAIL')
   assert.equal(planTargets(applyPlan(parts, plan), goal).CPU?.needed, true)

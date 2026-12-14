@@ -1,8 +1,8 @@
 import type { PartInput } from '../pc-scan/types.ts'
 import { findDatasetModel, findPartModel, type BenchmarkDataset } from './benchmarkComparison.ts'
 import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
-import { estimateGameFrames } from './frameEstimate.ts'
-import { combineVerdicts, gameGoalChecks, losesFrames, type FrameCpuStatus, type FrameGoal } from './gameGoal.ts'
+import { estimateGameFrames, mayLimitWithNewGpu } from './frameEstimate.ts'
+import { gameGoalChecks, losesFrames, type FrameCpuStatus, type FrameGoal } from './gameGoal.ts'
 import type { Verdict } from './gameDiagnosis.ts'
 import { resolveVram } from '../pc/gpuVram.ts'
 import { primaryGpu } from './primaryGpu.ts'
@@ -69,8 +69,10 @@ export type ScoredProduct = PricedProduct & {
   vramGiB: number | null
   // 목표 기준을 넘는지. 목표가 없으면 null.
   meetsTarget: boolean | null
-  // 기존 GPU의 측정 자료가 없었지만 이 GPU로 다시 계산하면 현재 CPU가 목표에 미달한다.
+  // 이 GPU로 다시 계산하면 현재 CPU의 미달이나 FPS 경계가 드러난다.
   revealsCpuLimit?: true
+  // 현 구성에서 이 부품만 교체했을 때 모든 게임의 CPU·GPU와 FPS가 함께 통과하는지.
+  passesGraphics?: boolean
 }
 
 /** 부품 종류별 목표. needed: 지금 부품이 목표에 못 미치는지(모르면 null). */
@@ -85,6 +87,8 @@ export type KindTarget = {
   applicable?: boolean
   cpuLimited?: string[]
   frameCpuStatus?: FrameCpuStatus
+  // 현재 또는 GPU 교체 후의 FPS 경계를 검토한다. 이 표시만으로 교체를 확정하지 않는다.
+  reviewForFps?: boolean
   uncertain?: string[]
 }
 
@@ -112,7 +116,7 @@ export type UpgradePlan = {
   totalKrw: number
   budgetWon: number
   reason: string
-  // 부족한 부품을 모두 채우는 가장 싼 조합이 예산을 넘을 때 그 금액
+  // 예산 증액 재검사용 금액. 게임 통과안이 있으면 그 최저가, 아니면 부족한 부품별 최저가 합계.
   fullFixKrw: number | null
   // 사용자가 부품을 직접 바꿨는지
   custom: boolean
@@ -264,10 +268,13 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
     }
     let meets: boolean | null
     let revealsCpuLimit = false
+    let passesGraphics = false
     if (frameGoal) {
       const after = gameGoalChecks(replaceWithProduct(parts, kind, product), frameGoal)
       if (losesFrames(before, after.estimates)) { review.regression++; continue }
-      revealsCpuLimit = kind === 'GPU' && input.targets.CPU?.frameCpuStatus === 'MISSING_GPU_DATA' && after.CPU === 'FAIL'
+      revealsCpuLimit = kind === 'GPU' && (after.CPU === 'FAIL' ||
+        (after.CPU === 'UNKNOWN' && after.estimates.some(frame => frame.cpuTarget === 'BORDERLINE')))
+      passesGraphics = after.graphicsVerdict === 'PASS'
       meets = after[kind] === 'UNKNOWN' ? null : after[kind] === 'PASS'
     } else {
       meets = meetsTarget(target, score, vramGiB, product)
@@ -284,7 +291,7 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
     }
     scored.push({ ...product, score, vramGiB, ...(mixed && base !== null && { videoScore: base }),
       ratio: currentScore ? score / currentScore : null,
-      meetsTarget: meets, ...(revealsCpuLimit && { revealsCpuLimit: true }) })
+      meetsTarget: meets, ...(frameGoal && { passesGraphics }), ...(revealsCpuLimit && { revealsCpuLimit: true }) })
   }
   // 기본으로는 관측가(현재가·지난 판매가)를 우선하며 사용자가 선택하면 추정가까지 비교한다.
   // 추정가는 단종 제품도 싸게 계산되는 경우가 있어(예: RTX 3080) 실제 가격 제품과 섞으면 항상 추천되는 문제가 있었다.
@@ -293,10 +300,13 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
     .sort((a, b) => a.priceKrw - b.priceKrw || b.score - a.score ||
       (b.videoScore ?? 0) - (a.videoScore ?? 0) || a.id.localeCompare(b.id))
   review.estimatesHeld = scored.length - pool.length
-  // 가격·목표 충족·성능 모두 열등한 후보만 제외한다. 저렴한 후보도 끝까지 보존한다.
+  // CPU·GPU를 함께 바꾸면 한 부품의 점수 순서만으로 최종 FPS를 비교할 수 없다.
+  const paired = frameGoal && input.kinds.includes('CPU') && input.kinds.includes('GPU') &&
+    input.targets.GPU?.needed !== false
   const list: ScoredProduct[] = []
   for (const product of pool) {
-    if (!list.some((other) => other.priceKrw <= product.priceKrw && other.score >= product.score &&
+    if (paired || !list.some((other) => other.priceKrw <= product.priceKrw && other.score >= product.score &&
+      (!product.passesGraphics || other.passesGraphics) &&
       (other.videoScore ?? 0) >= (product.videoScore ?? 0) &&
       Number(other.meetsTarget === true) >= Number(product.meetsTarget === true))) list.push(product)
   }
@@ -307,7 +317,8 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
   return { list, review, currentScore, currentVideoScore }
 }
 
-type Combo = { choices: (ScoredProduct | null)[]; total: number; met: number; gain: number; render: number }
+type RankedCombo = { choices: (ScoredProduct | null)[]; total: number; gain: number }
+type Combo = RankedCombo & { met: number; render: number }
 type KindData = KindCandidates & { kind: UpgradePartKind; target: KindTarget | undefined }
 
 /** 로그 개선 폭을 후보마다 한 번 계산한다. 현재 자료가 없으면 후보끼리만 비교하고 표시 배율은 null로 둔다. */
@@ -336,6 +347,44 @@ function gainsFor(data: KindData, fastestRenderer: number) {
 }
 
 const NO_TARGET: KindTarget = { minScore: null, minVramGiB: null, needed: null }
+
+// 게임에서는 점수 순으로 후보를 줄이기 전에 최종 목표를 통과하는 조합부터 찾는다.
+// RAM 용량은 프레임 계산과 독립적이므로 같은 CPU·GPU 조합을 모듈별로 다시 진단하지 않는다.
+type Choice = { choice: ScoredProduct | null; gain: number; render: number }
+const KEEP_CHOICE: Choice = { choice: null, gain: 0, render: 0 }
+
+function gameSolutions({ parts, targets }: PlanInput, goal: FrameGoal, kinds: UpgradePartKind[], choices: Choice[][]): RankedCombo[] {
+  if (targets.CPU?.needed === false && targets.GPU?.needed === false) return []
+  const forKind = (kind: UpgradePartKind) => choices[kinds.indexOf(kind)] ?? [KEEP_CHOICE]
+  const memory = forKind('RAM').filter(({ choice }) => choice ? choice.meetsTarget : targets.RAM?.needed === false)
+  if (!memory.length) return []
+  const solutions: RankedCombo[] = []
+  for (const cpu of forKind('CPU')) {
+    const processor = cpu.choice
+    if (!processor && targets.CPU?.needed === true) continue
+    for (const gpu of forKind('GPU')) {
+      const graphics = gpu.choice
+      if (!graphics && targets.GPU?.needed === true) continue
+      if (processor && graphics) {
+        // 한 부품으로 충분하면 경계에 있던 다른 부품까지 구매하지 않는다.
+        if (processor.passesGraphics || graphics.passesGraphics) continue
+        const checkCpu = targets.CPU?.needed === false || targets.CPU?.frameCpuStatus === 'MISSING_GPU_DATA'
+        if (checkCpu && !graphics.revealsCpuLimit) continue
+        if (targets.GPU?.needed === false) continue
+        const next = replaceWithProduct(replaceWithProduct(parts, 'CPU', processor), 'GPU', graphics)
+        if (gameGoalChecks(next, goal).graphicsVerdict !== 'PASS') continue
+      } else if (!(processor ?? graphics)?.passesGraphics) continue
+
+      for (const ram of memory) {
+        const selected = { CPU: cpu, GPU: gpu, RAM: ram }
+        solutions.push({ choices: kinds.map(kind => selected[kind].choice),
+          total: (processor?.priceKrw ?? 0) + (graphics?.priceKrw ?? 0) + (ram.choice?.priceKrw ?? 0),
+          gain: cpu.gain + gpu.gain + ram.gain })
+      }
+    }
+  }
+  return solutions
+}
 
 function itemsOf(parts: PartInput[], kindData: KindData[], choices: (ScoredProduct | null)[]): PlanItem[] {
   return kindData.map((data, index) => {
@@ -376,7 +425,7 @@ function assessPlan(plan: UpgradePlan, context: Pick<UpgradeOptions, 'gameContex
   const { gameContext, neededCount, hasUnknownTargets } = context
   if (!gameContext) return { ...plan, reason: reasonOf(plan.items, neededCount, hasUnknownTargets) }
   const result = gameGoalChecks(applyPlan(gameContext.parts, plan), gameContext.goal)
-  const gameVerdict = combineVerdicts([result.CPU, result.GPU, result.RAM])
+  const gameVerdict = result.verdict
   const items = plan.items.map((item) => {
     const meets = result[item.kind] === 'UNKNOWN' ? null : result[item.kind] === 'PASS'
     const note = !item.choice && item.target.needed === false
@@ -385,6 +434,10 @@ function assessPlan(plan: UpgradePlan, context: Pick<UpgradeOptions, 'gameContex
     return { ...item, meets, note }
   })
   let reason = reasonOf(items, neededCount, hasUnknownTargets || gameVerdict === 'UNKNOWN')
+  if (!plan.custom && !neededCount && !plan.totalKrw && items.some(item => item.target.reviewForFps)) {
+    reason = '이 플랜의 예산 안에서 목표 FPS를 충족할 조합을 확인할 수 없어 자동 교체를 보류했습니다.'
+  }
+  if (gameVerdict === 'PASS' && hasUnknownTargets) reason = '최종 구성으로 선택한 게임의 목표 충족이 예상됩니다.'
   if (gameVerdict === 'FAIL' && items.some((item) => item.choice) &&
     items.every((item) => item.target.needed !== true || item.meets === true)) {
     reason = '교체 후에도 일부 게임의 권장 사양 또는 목표 FPS에 미달합니다.'
@@ -393,7 +446,7 @@ function assessPlan(plan: UpgradePlan, context: Pick<UpgradeOptions, 'gameContex
 }
 
 /**
- * 추천 안 3개. 모두 예산 안에서 부족한 부품을 가장 많이 해결하는 조합 중에서 고른다.
+ * 게임은 각 한도에서 전체 목표를 충족하는 조합이 우선이다. 나머지는 해결한 부족 부품 수로 비교한다.
  * 가성비: 예산 안에서 1원당 성능 향상이 가장 큰 조합(가격 대비 성능).
  * 추천: 예산 안에서 성능 향상이 가장 큰 조합. 최고 성능: 예산의 1.5배 안에서 성능 향상이 가장 큰 조합.
  */
@@ -409,30 +462,31 @@ export function buildUpgradeOptions(input: PlanInput): UpgradeOptions {
   const renderers = kindData.filter(data => data.target?.metric?.renderWeight)
   const fastestRenderer = Math.max(facts?.cpuScore ?? 0, facts?.gpuRenderScore ?? 0) ||
     Math.min(...renderers.flatMap(data => data.list.map(choice => choice.score)))
-  const choicesByKind = kindData.map(data =>
-    [{ choice: null, gain: 0, render: 0 }, ...gainsFor(data, fastestRenderer)])
-
-  // 해당 해상도의 자료가 없으면 CPU 단독 교체로는 확인할 수 없다.
-  // GPU를 넣어 본 뒤 현재 CPU가 실제로 미달하는 조합에서만 CPU 교체를 허용한다.
-  const conditionalCpu = input.targets.CPU?.frameCpuStatus === 'MISSING_GPU_DATA' && input.targets.CPU.needed === null
-  const cpuIndex = kinds.indexOf('CPU')
-  const gpuIndex = kinds.indexOf('GPU')
-  const validPair = (combo: Combo) => !conditionalCpu || !combo.choices[cpuIndex] ||
-    combo.choices.length <= gpuIndex || combo.choices[gpuIndex]?.revealsCpuLimit
+  const choicesByKind = kindData.map(data => [KEEP_CHOICE, ...gainsFor(data, fastestRenderer)])
+  const goal = input.targets.CPU?.frameGoal ?? input.targets.GPU?.frameGoal
+  const neededCount = kindData.filter(data => data.target?.needed === true).length
+  const unknown = (target?: KindTarget) => target?.applicable !== false && target?.needed == null
+  const hasUnknownTargets = Object.values(input.targets).some(unknown) || kindData.some(data => unknown(data.target))
+  const solutions = goal ? gameSolutions(input, goal, kinds, choicesByKind) : []
 
   // 각 단계에서 한도를 넘은 조합은 버리고, 해결 개수별로 '더 비싼데 향상이 같거나 작은' 조합도 버린다.
   // 남는 조합은 해결 개수별 가격-향상 경계선이라 안을 모두 여기서 고를 수 있다.
-  const frontier = (limit: number) => {
+  const frontier = (limit: number): RankedCombo[] => {
+    const passing = solutions.filter(combo => combo.total <= limit)
+    if (passing.length) return passing
     let combos: Combo[] = [{ choices: [], total: 0, met: 0, gain: 0, render: 0 }]
     choicesByKind.forEach((choices, index) => {
-      const next = combos.flatMap(combo => choices.map(({ choice, gain, render }) => ({
+      // 부분 개선만 가능하면 FPS 확인을 위해 추가 조회한 부품은 그대로 둔다.
+      const target = kindData[index].target
+      const available = goal && (hasUnknownTargets || neededCount > 0) && target?.needed !== true ? [KEEP_CHOICE] : choices
+      const next = combos.flatMap(combo => available.map(({ choice, gain, render }) => ({
         choices: [...combo.choices, choice],
         total: combo.total + (choice?.priceKrw ?? 0),
         met: combo.met + neededMet(index, choice),
         // CPU와 GPU 중 빠른 장치의 이득을 한 번만 더한다. 부품 순서는 CPU → GPU → RAM이다.
         gain: combo.gain + gain + Math.max(0, render - combo.render),
         render: Math.max(combo.render, render),
-      }))).filter(combo => combo.total <= limit && validPair(combo))
+      }))).filter(combo => combo.total <= limit)
       // GPU에 따라 CPU 렌더 이득이 사라질 수 있다. 두 장치를 모두 반영한 뒤 조합을 줄인다.
       if (renderers.length > 1 && kindData[index].kind === 'CPU') {
         combos = next
@@ -451,12 +505,9 @@ export function buildUpgradeOptions(input: PlanInput): UpgradeOptions {
     const topMet = Math.max(0, ...combos.map((combo) => combo.met))
     return combos.filter((combo) => combo.met === topMet)
   }
-  const byGain = (a: Combo, b: Combo) => b.gain - a.gain || a.total - b.total
-  const neededCount = kindData.filter((data) => data.target?.needed === true).length
-  const unknown = (target?: KindTarget) => target?.applicable !== false && target?.needed == null
-  const hasUnknownTargets = Object.values(input.targets).some(unknown) || kindData.some((data) => unknown(data.target))
+  const byGain = (a: RankedCombo, b: RankedCombo) => b.gain - a.gain || a.total - b.total
   const pool = frontier(budgetWon)
-  const perWon = (a: Combo, b: Combo) => b.gain / b.total - a.gain / a.total || a.total - b.total
+  const perWon = (a: RankedCombo, b: RankedCombo) => b.gain / b.total - a.gain / a.total || a.total - b.total
   const cheapest = [...pool].sort((a, b) => a.total - b.total || b.gain - a.gain)[0]
   // 가성비: 예산 안에서 1원당 성능 향상이 가장 큰 조합. 바꿀 것이 없으면 유지.
   const value = pool.filter((combo) => combo.total > 0 && combo.gain > 0).sort(perWon)[0] ?? cheapest
@@ -468,12 +519,12 @@ export function buildUpgradeOptions(input: PlanInput): UpgradeOptions {
   const balanced = bestInBudget
   const minimumFixPrices = kindData.filter((data) => data.target?.needed === true).map((data) =>
     data.list.filter((choice) => choice.meetsTarget === true).reduce((min, choice) => Math.min(min, choice.priceKrw), Infinity))
-  const fullFixTotal = minimumFixPrices.reduce((sum, price) => sum + price, 0)
-  const fullFixKrw = neededCount > 0 && Number.isFinite(fullFixTotal) && fullFixTotal > budgetWon ? fullFixTotal : null
+  const fullFixTotal = solutions.length ? solutions.reduce((min, combo) => Math.min(min, combo.total), Infinity)
+    : minimumFixPrices.reduce((sum, price) => sum + price, 0)
+  const fullFixKrw = Number.isFinite(fullFixTotal) && fullFixTotal > budgetWon ? fullFixTotal : null
 
-  const goal = input.targets.CPU?.frameGoal ?? input.targets.GPU?.frameGoal
   const context = { gameContext: goal ? { parts, goal } : undefined, neededCount, hasUnknownTargets }
-  const planOf = (option: PlanOption, combo: Combo): UpgradePlan => {
+  const planOf = (option: PlanOption, combo: RankedCombo): UpgradePlan => {
     const items = itemsOf(parts, kindData, combo.choices)
     return assessPlan({ option, items, totalKrw: combo.total, budgetWon, reason: '', fullFixKrw, custom: false }, context)
   }
@@ -551,17 +602,25 @@ export function isRelevant(kind: UpgradePartKind, targets: PlanInput['targets'])
   const status = targets.CPU?.frameCpuStatus
   if (status === 'MISSING_CPU_DATA') return kind !== 'CPU' && target?.needed === true
   // 미확인 항목이 남은 자동 추천과 모든 목표 충족 후 사용자가 요청한 추가 비교를 구분한다.
-  if (status && target?.needed === false && (targets.CPU?.needed === null || targets.GPU?.needed === null)) return false
+  if (status && target?.needed === false && !target.reviewForFps &&
+    (targets.CPU?.needed === null || targets.GPU?.needed === null)) return false
   return target?.metric?.basis !== 'VRAM' || target.needed === true
 }
 
 /** 추천과 조건 변경 미리보기가 동일한 부품만 검토해야 적용 후에도 결과가 같다. */
 export function planSelection(targets: PlanInput['targets']) {
-  const needed = UPGRADE_PART_KINDS.filter(kind => targets[kind]?.needed === true && isRelevant(kind, targets))
-  const selected = needed.length ? needed
-    : UPGRADE_PART_KINDS.filter(kind => kind !== 'RAM' && isRelevant(kind, targets))
   const applicable = Object.values(targets).filter(target => target.applicable !== false)
   const satisfied = applicable.length > 0 && applicable.every(target => target.needed === false)
+  const needed = UPGRADE_PART_KINDS.filter(kind => targets[kind]?.needed === true && isRelevant(kind, targets))
+  if (needed.length) {
+    const selected = UPGRADE_PART_KINDS.filter(kind => needed.includes(kind) || targets[kind]?.reviewForFps)
+    return { selected, satisfied }
+  }
+  // 모델·용량을 먼저 확인해야 하는 게임은 상품으로 입력 누락을 대신하지 않는다.
+  if (targets.CPU?.frameGoal && !satisfied && !applicable.some(target => target.reviewForFps)) {
+    return { selected: [], satisfied }
+  }
+  const selected = UPGRADE_PART_KINDS.filter(kind => kind !== 'RAM' && isRelevant(kind, targets))
   return { selected, satisfied }
 }
 
@@ -570,12 +629,15 @@ export function planTargets(parts: PartInput[], goal: UpgradeGoal): PlanInput['t
   if (goal.purpose === 'GAME') {
     const games = goal.games.filter((name) => Object.hasOwn(GAME_REQUIREMENTS, name))
     if (!games.length) return {}
-    const frameGoal = { games, resolution: goal.resolution, targetFps: goal.targetFps }
+    const frameGoal = { games: goal.games, resolution: goal.resolution, targetFps: goal.targetFps }
     const checks = gameGoalChecks(parts, frameGoal)
+    const reviewCpu = checks.canReviewFrames && checks.CPU === 'PASS' && checks.GPU !== 'PASS' &&
+      checks.estimates.some(frame => mayLimitWithNewGpu(parts, frame, goal.targetFps))
     const target = (kind: UpgradePartKind): KindTarget => ({
       minScore: gameTargetScore(kind, parts, games, goal.resolution, goal.targetFps),
       minVramGiB: kind === 'GPU' ? maxOf(games.map((name) => GAME_REQUIREMENTS[name].recommended.vramGiB)) : null,
       needed: checks[kind] === 'UNKNOWN' ? null : checks[kind] === 'FAIL',
+      reviewForFps: (kind === 'CPU' && reviewCpu) || (kind !== 'RAM' && checks.canReviewFrames && checks[kind] === 'UNKNOWN'),
       frameGoal: kind === 'RAM' ? undefined : frameGoal,
     })
     return {

@@ -97,6 +97,18 @@ export function cpuCeiling(parts: PartInput[], preset: FramePreset): number | nu
   return ceilings.length ? Math.round(Math.max(...ceilings)) : null
 }
 
+function estimateSpread(points: FramePoint[], resolution: FrameResolution) {
+  const crossResolution = points.some(point => point.resolution !== resolution)
+  return Math.max(...points.map(point => SPREAD[FRAME_SOURCES[point.sourceId].kind]))
+    + (crossResolution ? CROSS_RESOLUTION_SPREAD : 0)
+}
+
+// GPU가 바뀌면 계산에 쓰는 기준점도 달라진다. 가장 넓은 오차 범위는 CPU 후보 조회 여부에만 쓴다.
+export function mayLimitWithNewGpu(parts: PartInput[], frame: FrameEstimate, targetFps: number): boolean {
+  const ceiling = cpuCeiling(parts, frame.preset)
+  return ceiling !== null && Math.round(ceiling * (1 - estimateSpread(frame.preset.points, frame.resolution))) < targetFps
+}
+
 export function estimateFrame(parts: PartInput[], preset: FramePreset, resolution: FrameResolution,
   targetFps: number): FrameEstimate {
   const base = { preset, resolution, low: null, high: null, target: null, requiredGpuMultiplier: null,
@@ -134,8 +146,7 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
     ? [anchors.reduce((low, anchor) => anchor.gpuFactor > low.gpuFactor ? anchor : low)]
     : [...anchors].sort((a, b) => Math.abs(Math.log(a.gpuFactor)) - Math.abs(Math.log(b.gpuFactor))).slice(0, 2)
   const crossResolution = chosen.some((anchor) => anchor.point.resolution !== resolution)
-  const spread = Math.max(...chosen.map((anchor) => SPREAD[FRAME_SOURCES[anchor.point.sourceId].kind]))
-    + (crossResolution ? CROSS_RESOLUTION_SPREAD : 0)
+  const spread = estimateSpread(chosen.map(anchor => anchor.point), resolution)
   const sourceIds = [...new Set(chosen.map((anchor) => anchor.point.sourceId))]
   const nearest = chosen[0]
   const anchorText = chosen.map((anchor) => `${anchor.model} ${RESOLUTION_LABEL[anchor.point.resolution]} ${anchor.point.fps}fps`).join(', ')
