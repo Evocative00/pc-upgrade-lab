@@ -42,6 +42,7 @@ function PcListResults({
   onRetry: () => void
 }) {
   const query = usePcQuery(() => pcRepository.list(page, PAGE_SIZE))
+  const showPagination = page > 0 || (query.status === 'ready' && query.data.totalPages > 1)
   const hasNextPage = query.status === 'ready' && page + 1 < query.data.totalPages
 
   return (
@@ -76,30 +77,30 @@ function PcListResults({
 
       {/* 결과가 비었거나 요청이 실패해도 이전 페이지로 돌아갈 수 있게 유지한다. */}
       <nav className="page-head" aria-label="PC 목록 페이지">
-        <button
+        {showPagination && <button
           type="button"
           className="button button--ghost"
           disabled={page === 0}
           onClick={() => onPageChange(page - 1)}
         >
           이전 페이지
-        </button>
+        </button>}
         <p className="muted" role="status" aria-live="polite" aria-atomic="true">
           {query.status === 'loading' && `${page + 1}페이지 불러오는 중…`}
           {query.status === 'error' && `${page + 1}페이지를 불러오지 못했습니다.`}
           {query.status === 'ready' &&
-            (query.data.totalPages === 0
-              ? '저장된 PC 0대'
+            (!showPagination
+              ? `저장된 PC ${query.data.totalElements}대`
               : `${page + 1}페이지 · 전체 ${query.data.totalPages}페이지 · PC ${query.data.totalElements}대`)}
         </p>
-        <button
+        {showPagination && <button
           type="button"
           className="button button--ghost"
           disabled={!hasNextPage}
           onClick={() => onPageChange(page + 1)}
         >
           다음 페이지
-        </button>
+        </button>}
       </nav>
     </>
   )
@@ -126,7 +127,6 @@ export function PcListPage() {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">&gt; MY BUILDS</p>
           <h1>내 PC</h1>
         </div>
         <a className="button button--primary button--lg" href={paths.new()}>

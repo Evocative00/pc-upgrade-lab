@@ -41,7 +41,7 @@ export function LandingAccount() {
 
   return (
     <section className="landing-account" aria-label="로그인">
-      <p>로그인하면 구성한 PC를<br />내 PC로 저장할 수 있어요.</p>
+      <p>로그인하면 구성을<br />저장할 수 있어요.</p>
       <button type="button" className="landing-account__login" aria-haspopup="dialog" onClick={openLogin}>
         로그인
       </button>

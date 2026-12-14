@@ -1,165 +1,209 @@
-/* 머리말: 영문 안내 · 큰 제목 · 설명 | 초기화·저장 */
-.builder-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px 24px;
-  flex-wrap: wrap;
-  padding: 8px 24px 8px 0;
+.pc-form--builder {
+  width: min(100%, 1720px);
+  margin: 0 auto;
+  font-size: 15px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 
-  h1 {
-    margin: 10px 0 12px;
-    font-size: clamp(32px, 4vw, 48px);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
+  .notice { margin: 0; }
+  .muted { line-height: 1.55; }
 }
 
-.builder-head__text {
-  max-width: 820px;
+.builder-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+  margin-block: 4px 6px;
+
+  h1 {
+    font-size: var(--page-title);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+  }
+
+  .muted { margin-top: 6px; }
+  .back-link { max-width: 48ch; }
+}
+
+.builder-head__text { min-width: 0; }
+.builder-head__tools label small { display: block; color: var(--text); font-size: 12px; line-height: 16px; font-weight: 400; }
+.builder-head__tools {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .field {
+    display: grid;
+    grid-template-columns: auto minmax(156px, 16vw);
+    gap: 4px 12px;
+    align-items: center;
+    font-size: 14px;
+    max-width: 360px;
+    margin-right: 2px;
+  }
+
+  input { box-sizing: border-box; height: 40px; background: var(--surface); }
+  input[aria-invalid='true'] { border-color: var(--danger); }
+  .error { grid-column: 2; font-size: 13px; }
+  button[type='submit'] { background: var(--surface); }
+  .builder-head__reset { border-color: transparent; color: var(--text); gap: 6px; padding-inline: 10px; }
 }
 
 .eyebrow {
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.3em;
+  font: 600 12px/1.5 var(--mono);
+  letter-spacing: 0.14em;
   color: var(--accent);
+  margin-bottom: 6px;
 }
 
-.builder-card {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 22px 24px;
-  background: var(--surface);
-}
-
-.builder-card h2,
-.builder-card h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-h);
-}
-
-.builder-card {
+.builder-card, .board-ports {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  border-radius: var(--radius-panel);
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
 }
 
-.builder-card__head {
+.builder {
+  container-type: inline-size;
+
+  h2, h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text-h);
+    letter-spacing: -0.025em;
+    line-height: 24px;
+  }
+
+  .muted { font-size: 13px; }
+}
+
+.builder-card__head, .builder__view-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 
-.builder-card__tag {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.2em;
+.builder-card__tag, .builder__view-head span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
-.builder {
-  /* 사이드바를 뺀 실제 본문 폭을 기준으로 열을 줄인다. */
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* 부품 구성 입력 | 구성 그림 | 요약·상태·기준가격 */
+/* 창의 실제 본문 폭에 맞춰 부품 입력, 배치도, 요약을 나란히 놓는다. */
 .builder__layout {
+  --column-gap: clamp(14px, 1.3cqi, 24px);
   display: grid;
-  /* 기준 폭(--parts-full)은 부품 구성의 오른쪽 끝이 화면(스크롤바 제외) 정중앙에 오는 폭이다.
-     이 칸의 왼쪽은 탭 바(--side-nav-width) + 테두리 1px + 본문 여백 24px, 오른쪽은 본문 여백 24px + 이 칸 여백 24px 안쪽에서 끝난다.
-     중앙까지의 폭 = 50% + (오른쪽 48px − 왼쪽(탭 바 + 25px)) / 2 = 50% + (23px − 탭 바) / 2. 탭 바 220px이면 50% − 98.5px다.
-     부품 구성은 기준 폭의 2/3만 쓰고, 그림·요약 폭은 기준 폭일 때와 같게 둔다. 줄어든 폭은 좌우에 같은 여백으로 나눈다. */
-  --parts-full: max(340px, calc(50% + (23px - var(--side-nav-width, 220px)) / 2));
-  --builder-gap: 56px;
-  /* 그림 칸 = 남은 폭 − 요약 340px − 칸 사이 간격 2개 */
-  grid-template-columns: max(340px, calc(var(--parts-full) * 2 / 3)) max(280px, calc(100% - var(--parts-full) - 340px - 2 * var(--builder-gap))) minmax(280px, 340px);
-  justify-content: center;
-  padding-right: 24px;
-  gap: var(--builder-gap);
+  grid-template-columns: minmax(430px, 1.48fr) minmax(236px, 1fr) minmax(284px, 1fr);
+  grid-template-areas: 'parts visual summary';
+  gap: var(--column-gap);
   align-items: start;
+}
 
-  @container (max-width: 1100px) {
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
+.builder__parts {
+  grid-area: parts;
+  min-width: 0;
 
-    .builder__parts {
-      grid-row: span 2;
-    }
+  .panel {
+    padding: 18px 20px;
+    gap: 0;
   }
 
-  @container (max-width: 760px) {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 0;
+  .legend {
+    margin: 10px 0 2px;
+    gap: 4px 14px;
+  }
+
+  .legend__chip {
+    border: 0;
+    padding: 0;
+    color: var(--text);
   }
 }
 
-/* 입력란이 길어도 요약은 화면에 남아 있게 한다. */
-.builder__summary {
-  position: sticky;
-  top: 16px;
-
-  @container (max-width: 760px) {
-    position: static;
-  }
-}
-
-/* 그림 열은 따로 스크롤하지 않고 아래 포트 정보까지 아래로 늘어나 페이지와 함께 스크롤된다. */
 .builder__visual {
+  grid-area: visual;
+  position: sticky;
+  top: 0;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   gap: 12px;
+  min-width: 0;
+
+  > .muted { padding: 0 4px; }
 }
 
-.builder__view-head {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.25em;
-  color: var(--text);
-}
+.builder__view-head { padding: 19px 6px 0; }
 
-/* 배치도는 항상 어두운 판 위에 그린다. */
 .builder__view {
   display: flex;
   justify-content: center;
-  padding: 16px;
-  border: 1px solid #232836;
-  border-radius: 14px;
+  border: 1px solid #2c3648;
+  border-radius: var(--radius-panel);
+  padding: clamp(4px, 0.75cqi, 14px);
   background: #0d0f14;
 }
 
-/* 원래 그림 비율(360×518)을 유지한 채 열 폭에 맞춰 키운다. */
 .case-view {
   aspect-ratio: 360 / 518;
-  width: 100%;
-  height: auto;
+  width: min(100%, 408px);
   align-self: center;
   font-family: var(--sans);
+  height: auto;
 }
 
 .board-ports {
+  gap: 8px;
+  align-items: flex-start;
+  padding: 16px;
+  h3 { font-size: 15px; }
+}
+
+.builder__summary {
+  grid-area: summary;
+  position: sticky;
+  top: 14px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  gap: 14px;
+  min-width: 0;
+}
 
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    color: var(--text-h);
+.builder__overview {
+  border-color: var(--accent-border);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 5%);
+
+  .button { width: 100%; justify-content: center; }
+  .button:disabled { opacity: 1; background: var(--code-bg); color: var(--text); border-color: var(--border); box-shadow: none; }
+}
+
+@container (width < 980px) {
+  .builder__layout {
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 36%);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: 'parts summary' 'parts visual';
   }
+
+  .builder__summary, .builder__visual { position: static; }
+}
+
+@container (width < 720px) {
+  .builder__layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'parts' 'summary' 'visual';
+  }
+}
+
+@media (max-height: 580px) {
+  .builder__summary, .builder__visual { position: static; }
 }
 
 .case-slot {
@@ -179,7 +223,7 @@
 
 .case-slot__empty {
   fill: rgba(255, 255, 255, 0.02);
-  stroke: #2a2f3c;
+  stroke: #39445b;
   stroke-width: 1.2;
 }
 
@@ -189,7 +233,7 @@
 }
 
 .case-slot__hint {
-  fill: #c3c9d6;
+  fill: #dce4f8;
   font-size: 13px;
   text-anchor: middle;
   dominant-baseline: middle;
@@ -197,7 +241,7 @@
 
 /* 규격 이름(SOCKET·PCIE X16·MAINBOARD) */
 .case-slot__sub {
-  fill: #5d6577;
+  fill: #8994ac;
   font-family: var(--mono);
   font-size: 8px;
   letter-spacing: 0.3em;
@@ -228,20 +272,21 @@
   }
 }
 
-.builder__summary {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-height: calc(100svh - 32px);
-  overflow-y: auto;
-  box-sizing: border-box;
-
-  @container (max-width: 760px) {
-    max-height: none;
+.builder__items {
+  display: block;
+  padding-block: 0;
+  summary {
+    cursor: pointer;
+    padding: 14px 0;
+    color: var(--text-h);
+    font-weight: 650;
+    font-size: 15px;
+    &:hover { color: var(--accent); }
+    .muted, .error { float: right; font-size: 13px; font-weight: 500; line-height: 24px; }
   }
 }
 
-/* 부품 목록: 한 줄에 상태 점 · 종류 | 짧은 이름 | 가격 */
+/* 부품 표기와 모델명은 두 줄로, 가격은 오른쪽에 정렬한다. */
 .builder__list {
   margin: 0;
   display: flex;
@@ -255,17 +300,18 @@
 
 .builder__row {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 7px 0;
+  gap: 2px 8px;
+  padding: 10px 0;
+  line-height: 1.45;
   border-top: 1px solid var(--border);
 
   dt {
     display: flex;
     align-items: center;
     gap: 6px;
-    white-space: nowrap;
+    font-size: 12px;
 
     /* 상태 점: 왼쪽 범례 칩과 같은 색 */
     &::before {
@@ -284,6 +330,7 @@
 .builder__row--model dt::before { background: transparent; box-shadow: inset 0 0 0 1px var(--detected); }
 
 .builder__name {
+  grid-column: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -292,6 +339,7 @@
 }
 
 .builder__row-price {
+  grid-area: 1 / 2 / 3 / 3;
   color: var(--text-h);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -302,70 +350,87 @@
   font-size: 12px;
 }
 
-/* 요약 칸이 길어져도 저장 버튼은 칸 아래쪽에 붙어 보인다. */
-.builder__submit {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 0 4px;
-  background: var(--bg);
+.builder-guide {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
 
-  .button {
-    justify-content: center;
+  summary {
+    width: fit-content;
+    padding-block: 3px;
+    cursor: pointer;
+    &:hover { color: var(--accent); }
   }
+  p { margin-top: 6px; }
+}
+
+.builder__price-tools {
+  position: relative;
+  min-height: 28px;
+}
+
+.builder__refresh {
+  display: inline-flex;
+  position: absolute;
+  top: 0;
+  right: 0;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--accent);
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+
+  &:disabled { color: var(--text); opacity: 0.68; cursor: default; }
+  &:enabled:hover { text-decoration: underline; }
 }
 
 .part-group__add {
   display: flex;
   align-items: center;
   gap: 10px;
-
-  .muted {
-    font-size: 12px;
-  }
+  .muted { font-size: 12px; }
 }
 
-/* 합계: 현재 상품가(크게) / 참고가격(작게), 사이에 구분선 */
+.builder__totals {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
 .builder__total {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  flex-wrap: wrap;
   font-size: 13px;
-  color: var(--text-h);
-
-  & + & {
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
-  }
-
-  .muted {
-    font-size: 12px;
-  }
 }
 
 .builder__price {
-  font-size: 30px;
-  font-weight: 800;
-  line-height: 1.2;
-  color: var(--text-h);
-  word-break: keep-all;
-}
-
-.builder__price--sub {
   font-size: 20px;
-  color: var(--text);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--text-h);
+  white-space: nowrap;
+  margin-left: auto;
 }
 
-.builder__refresh {
-  justify-content: center;
-  gap: 6px;
-  padding: 10px;
-  font-weight: 700;
-}
+.builder__price--sub { font-size: 15px; color: var(--text); }
+.builder__pending { color: var(--manual); font-size: 13px; line-height: 1.55; }
 
 /* 호환성 체크 3단계: 호환 / 확인 필요 / 불가 */
+.compat .builder-card__tag {
+  &[data-status='COMPATIBLE'] { color: var(--linked); }
+  &[data-status='NEEDS_CHECK'] { color: var(--manual); }
+  &[data-status='INCOMPATIBLE'] { color: var(--danger); }
+}
+
 .compat .muted {
   font-size: 13px;
 }
@@ -384,7 +449,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 12px 2px;
+  padding: 8px 2px;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 12px;
@@ -401,16 +466,20 @@
   }
 
   &[aria-current='step'] {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
+    color: var(--linked);
+    background: var(--linked-bg);
+    border-color: currentColor;
   }
 }
 
+.compat__step--needs_check[aria-current='step'] {
+  background: var(--manual-bg);
+  color: var(--manual);
+}
+
 .compat__step--incompatible[aria-current='step'] {
-  background: #c0262d;
-  border-color: #c0262d;
-  color: #fff;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
 }
 
 .compat__checks {
@@ -467,13 +536,13 @@
   position: fixed;
   inset: 0 0 0 auto;
   margin: 0 0 0 auto;
-  width: min(480px, 100vw);
+  width: min(560px, 100vw);
   height: 100svh;
   max-width: none;
   max-height: none;
   box-sizing: border-box;
   overflow-y: auto;
-  padding: 20px 16px;
+  padding: 22px 20px;
   color: var(--text);
   background: var(--bg);
   border: 0;

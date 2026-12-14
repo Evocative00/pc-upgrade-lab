@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import './App.css'
 import { BackendStatus } from './components/BackendStatus.tsx'
 import { authKey, logout, refreshAuth, useAuth } from './features/auth/authStore.ts'
@@ -6,12 +6,13 @@ import { closeLogin, openLogin, useLoginDialog } from './features/auth/loginDial
 import { LoginDialog, LoginFailurePage, LoginSuccessPage } from './features/auth/pages/LoginPages.tsx'
 import { BootScreen } from './features/landing/BootScreen.tsx'
 import { hasSeenBoot, markBootSeen } from './features/landing/bootScript.ts'
+import { readLandingTheme, saveLandingTheme } from './features/landing/landingContent.ts'
 import { LandingPage, LandingTabs } from './features/landing/LandingPage.tsx'
 import { PcDetailPage } from './features/pc/pages/PcDetailPage.tsx'
 import { PcEditPage, PcNewPage } from './features/pc/pages/PcFormPages.tsx'
 import { PcListPage } from './features/pc/pages/PcListPage.tsx'
 import { UpgradeEntryPage, UpgradeSavedPcPage } from './features/planner/UpgradeEntryPages.tsx'
-import { navigate, parseRoute, paths, useRoute, type Route } from './lib/router.ts'
+import { navigate, parseRoute, paths, usePlannerStep, useRoute, type Route } from './lib/router.ts'
 import { usePageScroll } from './lib/usePageScroll.ts'
 import { pageStateStore } from './lib/pageState.ts'
 
@@ -111,10 +112,35 @@ function AuthStatus() {
   return null
 }
 
+const pageNames: Record<Route['name'], string> = {
+  home: '홈', list: '내 PC', new: '현재 PC 구성', detail: 'PC 상세', edit: 'PC 수정',
+  upgrade: '업그레이드 플랜', upgradePc: '업그레이드 플랜', login: '로그인',
+  loginSuccess: '로그인 완료', loginFailure: '로그인 실패', notFound: '페이지를 찾을 수 없습니다',
+}
+
 function App() {
   const route = useRoute()
   const auth = useAuth()
   const loginOpen = useLoginDialog()
+  const [theme, setTheme] = useState(readLandingTheme)
+  const [step] = usePlannerStep(route.name === 'upgradePc' ? 2 : 1)
+  const planning = route.name === 'upgradePc' || ((route.name === 'new' || route.name === 'edit') && step > 1)
+  const pageTitle = planning ? (step === 2 ? '예산·목적' : step === 3 ? '현재 구성 진단' : '추천 플랜') : pageNames[route.name]
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  useEffect(() => {
+    document.title = pageTitle === '홈' ? 'PC 업그레이드 실험실' : `${pageTitle} · PC 업그레이드 실험실`
+  }, [pageTitle])
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    saveLandingTheme(next)
+  }
+
   const loginRoute = route.name === 'login'
   const isAuthPage = route.name === 'loginSuccess' || route.name === 'loginFailure'
   const loginDialog = (loginOpen || loginRoute) && <LoginDialog onDismiss={() => {
@@ -143,26 +169,34 @@ function App() {
         />
       )
     }
-    return <><LandingPage />{loginDialog}</>
+    return <><LandingPage theme={theme} toggleTheme={toggleTheme} />{loginDialog}</>
   }
 
   // PC 구성 화면은 랜딩과 같은 왼쪽 탭 바를 쓰고, 메뉴·로그인이 겹치는 머리말은 숨긴다.
   // 업그레이드 플랜·내 PC 화면도 구성 화면과 같은 틀을 쓴다.
-  const sideTab = route.name === 'new' ? 'new'
-    : route.name === 'upgrade' || route.name === 'upgradePc' ? 'upgrade'
+  const sideTab = planning || route.name === 'upgrade' ? 'upgrade'
+    : route.name === 'new' ? 'new'
       : route.name === 'list' || route.name === 'detail' || route.name === 'edit' ? 'list' : null
   if (sideTab !== null) {
     return (
       <>
         <div className="app-side-nav">
-          <LandingTabs current={sideTab} />
+          <LandingTabs current={sideTab}>
+            <button type="button" className="app-theme" onClick={toggleTheme}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
+                stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                {theme === 'dark'
+                  ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>
+                  : <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />}
+              </svg>
+              {theme === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환'}
+            </button>
+          </LandingTabs>
         </div>
         <main className="app-main">
           <Page key={authKey(auth)} route={route} />
         </main>
-        <footer className="app-footer">
-          <BackendStatus />
-        </footer>
+        <BackendStatus />
         {loginDialog}
       </>
     )
@@ -184,9 +218,7 @@ function App() {
       <main className={isAuthPage ? 'app-main app-main--auth' : 'app-main'}>
         <Page key={isAuthPage ? 'auth' : authKey(auth)} route={route} />
       </main>
-      <footer className="app-footer">
-        <BackendStatus />
-      </footer>
+      <BackendStatus />
       {loginDialog}
     </>
   )

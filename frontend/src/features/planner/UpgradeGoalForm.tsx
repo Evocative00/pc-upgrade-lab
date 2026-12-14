@@ -22,6 +22,7 @@ type Props = {
   onBudgetTextChange: (value: string) => void
   onChange: (goal: UpgradeGoal) => void
   onBack: () => void
+  choosePcHref?: string
   onNext: () => void
   // 단계 표시에서 진단(3)·추천 플랜(4)으로 바로 이동
   onStep: (step: 3 | 4) => void
@@ -47,7 +48,7 @@ function Choice<T extends string | number>({ options, value, onChange, label }: 
   </div>
 }
 
-export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onBudgetTextChange, onChange, onBack, onNext, onStep }: Props) {
+export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onBudgetTextChange, onChange, onBack, onNext, onStep, choosePcHref }: Props) {
   const [gameInput, setGameInput] = usePageState(`${stateKey}gameInput`, '', isString)
   const [gameLimitNotice, setGameLimitNotice] = useState(false)
   const budgetErrorId = useId()
@@ -91,16 +92,11 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
   }
 
   return <div className="planner-shell">
-    <PlannerStepper current={2} canGo={(step) => step === 1 || canContinue}
+    <PlannerStepper current={2} choosePcHref={choosePcHref} canGo={(step) => step === 1 || canContinue}
       onGo={(step) => step === 1 ? onBack() : step === 3 || step === 4 ? onStep(step) : undefined} />
+    <header className="planner-heading"><h1>예산과 목적을 정해 주세요</h1></header>
     <div className="planner-layout">
       <div className="planner-main">
-        <header className="planner-heading">
-          <button type="button" className="button button--ghost" onClick={onBack}>← 내 PC 수정</button>
-          <p className="eyebrow">UPGRADE PLAN</p>
-          <h1>예산과 목적을 정해주세요</h1>
-        </header>
-
         <section className="planner-card" aria-labelledby="planner-budget-title">
           <div className="planner-card-head">
             <h2 id="planner-budget-title">업그레이드 예산</h2>
@@ -156,6 +152,9 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
               <button type="button" onClick={addCustomGame} disabled={!gameInput.trim()}>추가</button>
             </div>
             {gameLimitNotice && <p role="status" className="planner-warning">게임은 최대 3개까지 선택할 수 있어요.</p>}
+            {customGames.length > 0 && <p className="planner-warning" role="status">
+              목록에 없는 게임은 사양 자료가 없어 진단과 추천 계산에서 제외됩니다.
+            </p>}
             {frameGames.length > 0 && <>
               <div className="planner-goal-pair">
                 <div><h3>목표 해상도</h3><Choice label="목표 해상도"
@@ -176,6 +175,9 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
             </>}
           </div>}
           {goal.purpose !== null && goal.purpose !== 'GAME' && <div className="planner-reveal" aria-label="작업 목표">
+            {goal.purpose === 'OFFICE' && <p className="planner-warning" role="status">
+              사무·학업 전용 진단은 준비 중입니다. 예산에 맞는 CPU와 그래픽카드만 비교할 수 있습니다.
+            </p>}
             <h3>주로 사용하는 프로그램·작업 <small>최대 3개</small></h3>
             <div className="planner-chip-list">
               {PROGRAMS[goal.purpose as Exclude<Purpose, 'GAME'>].map((program) => <button type="button" key={program}

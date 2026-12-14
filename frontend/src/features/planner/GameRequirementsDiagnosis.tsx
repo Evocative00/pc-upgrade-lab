@@ -2,10 +2,12 @@ import type { PartInput } from '../pc-scan/types.ts'
 import { diagnoseGame, type TierDiagnosis, type Verdict } from './gameDiagnosis.ts'
 import { GAME_REQUIREMENTS, type RequirementTier } from './gameRequirements.ts'
 import { CPU_BLENDER_DATASET } from './cpuBlenderScores.ts'
-import { estimateGameFrames, frameText, SOURCE_KIND_LABEL, supportsFrameEstimate } from './frameEstimate.ts'
+import { frameText, SOURCE_KIND_LABEL, supportsFrameEstimate, type FrameEstimate } from './frameEstimate.ts'
 import { FRAME_SOURCES, GAME_FRAME_PROFILES, type FrameResolution } from './gameFrameData.ts'
 import { GPU_SCORE_SOURCES } from './gpuRelativeScores.ts'
 import { comparePartScore, formatRatio, type PartScoreComparison, type ScoredPart } from './partScores.ts'
+import { gameGoalChecks } from './gameGoal.ts'
+import { primaryGpu } from './primaryGpu.ts'
 
 const STATUS: Record<Verdict, string> = { PASS: '확인 항목 충족', FAIL: '부족 확인', UNKNOWN: '추가 확인 필요' }
 const CHECK_STATUS: Record<Verdict, string> = { PASS: '충족', FAIL: '부족', UNKNOWN: '확인 불가' }
@@ -21,7 +23,7 @@ function TierCard({ title, requirement, diagnosis }: {
       {diagnosis.checks.map((check) => <div className="planner-requirement-row" key={check.label}>
         <strong>{check.label}</strong><span>기준: {check.required}<br />내 PC: {check.actual}</span>
         <div><span className={`planner-verdict planner-verdict--${check.verdict.toLowerCase()}`}>
-          {CHECK_STATUS[check.verdict]}</span><small>{check.reason}</small></div>
+          {CHECK_STATUS[check.verdict]}{check.estimated && ' 추정'}</span><small>{check.reason}</small></div>
       </div>)}
     </div>
     <small>저장 공간 {requirement.storage}</small>
@@ -69,10 +71,11 @@ function InternalScoreRows({ parts, minimum, recommended }: {
 const RESOLUTION_TEXT: Record<FrameResolution, string> = { FHD: 'FHD(1080p)', QHD: 'QHD(1440p)', '4K': '4K(2160p)' }
 const TARGET_TEXT = { MEETS: '목표 충족 예상', BORDERLINE: '목표 경계', BELOW: '목표 미달 예상' } as const
 
-function FrameEstimates({ parts, game, resolution, targetFps }: {
-  parts: PartInput[]; game: string; resolution: FrameResolution; targetFps: number
+function FrameEstimates({ estimates, resolution, targetFps, frameCpu }: {
+  estimates: FrameEstimate[]; resolution: FrameResolution; targetFps: number; frameCpu: boolean
 }) {
-  const estimates = estimateGameFrames(parts, game, resolution, targetFps)
+  const cpu = frameCpu ? estimates[0] : undefined
+  const cpuTone = cpu?.cpuTarget === 'MEETS' ? 'pass' : cpu?.cpuTarget === 'BELOW' ? 'fail' : 'unknown'
   return <div className="planner-frame-estimate">
     <h4>예상 프레임 <small>{RESOLUTION_TEXT[resolution]} · 목표 {targetFps}fps · 추정</small></h4>
     <div className="planner-internal-tier-grid">
@@ -88,6 +91,12 @@ function FrameEstimates({ parts, game, resolution, targetFps }: {
           <small>{estimate.reason}</small>
         </div>
       })}
+      {cpu?.cpuRange && cpu.cpuTarget && <div className="planner-internal-tier">
+        <strong>CPU 예상 한계</strong>
+        <span className="planner-frame-value">약 {cpu.cpuRange.low}~{cpu.cpuRange.high}fps</span>
+        <span className={`planner-verdict planner-verdict--${cpuTone}`}>{TARGET_TEXT[cpu.cpuTarget]}</span>
+        <small>권장 CPU는 계열만 공개돼 있습니다. 판매점의 1080p 수치를 Blender CPU 점수로 환산해 목표와 비교했습니다.</small>
+      </div>}
     </div>
   </div>
 }
@@ -108,14 +117,16 @@ function Sources({ game }: { game: string }) {
   </p>
 }
 
-const SUMMARY: Record<Verdict, string> = { PASS: '권장 사양 충족', FAIL: '권장 사양 부족', UNKNOWN: '일부 확인 필요' }
+const SUMMARY: Record<Verdict, string> = { PASS: '목표 충족 예상', FAIL: '목표 미달 예상', UNKNOWN: '일부 확인 필요' }
 
 export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps }: {
   games: string[]; parts: PartInput[]; resolution: FrameResolution; targetFps: number
 }) {
   return <section className="planner-card" aria-labelledby="planner-game-diagnosis">
     <h2 id="planner-game-diagnosis">게임별 진단</h2>
-    <p className="planner-caveat">벤치마크·예상 프레임은 추정이며 전체 실행 가능 여부를 보증하지 않습니다.</p>
+    <p className="planner-caveat">게임별 권장 사양과 목표 FPS를 함께 확인합니다. 예상치는 실제와 다를 수 있습니다.</p>
+    {parts.filter((part) => part.type === 'GPU').length > 1 &&
+      <p className="planner-caveat">성능과 VRAM 비교에 사용한 그래픽카드 · {primaryGpu(parts)?.displayName ?? '미확인'}</p>}
     <div className="planner-game-list">
       {games.map((name) => {
         const game = Object.hasOwn(GAME_REQUIREMENTS, name) ? GAME_REQUIREMENTS[name] : undefined
@@ -123,14 +134,17 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
           <h3>{name}</h3><p className="muted">공식 사양 자료가 없어 판단하지 않습니다.</p>
         </article>
         const result = diagnoseGame(parts, game)
-        const short = result.recommended.checks.filter((check) => check.verdict === 'FAIL').map((check) => check.label)
+        const checks = gameGoalChecks(parts, { games: [name], resolution, targetFps })
+        const verdict = checks.verdict
+        const short = (['CPU', 'GPU', 'RAM'] as const).filter((kind) => checks[kind] === 'FAIL')
         return <article className="planner-game" key={name}>
           <div className="planner-card-head"><h3>{game.name}</h3>
-            <span className={`planner-verdict planner-verdict--${result.recommended.verdict.toLowerCase()}`}>
-              {SUMMARY[result.recommended.verdict]}</span></div>
+            <span className={`planner-verdict planner-verdict--${verdict.toLowerCase()}`}>
+              {SUMMARY[verdict]}</span></div>
           {short.length > 0 && <p className="planner-short">부족: {short.join(', ')}</p>}
           {supportsFrameEstimate(name) &&
-            <FrameEstimates parts={parts} game={name} resolution={resolution} targetFps={targetFps} />}
+            <FrameEstimates estimates={checks.estimates} resolution={resolution} targetFps={targetFps}
+              frameCpu={checks.frameCpuStatus === 'ESTIMATED'} />}
           <details className="planner-details">
             <summary>사양 비교 자세히 보기</summary>
             <div className="planner-tier-grid">

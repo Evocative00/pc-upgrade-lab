@@ -59,22 +59,6 @@
   }
 }
 
-.boot__enter {
-  padding: 0;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  line-height: inherit;
-  white-space: pre;
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-}
-
 .boot__cursor {
   display: inline-block;
   width: 0.55em;
@@ -83,10 +67,6 @@
   vertical-align: -0.2em;
   background: #fff;
   animation: boot-blink 1s steps(1) infinite;
-}
-
-.boot__cursor--enter {
-  margin-left: 4px;
 }
 
 @keyframes boot-blink {

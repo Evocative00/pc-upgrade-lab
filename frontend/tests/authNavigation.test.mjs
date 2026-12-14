@@ -73,7 +73,8 @@ function harness({ blockedStorage = false, detail = null, detailResponse = null,
       status: String(url).startsWith('/api/auth') ? 404 : 401,
     })
   }
-  const globals = { sessionStorage: storage, fetch: fetcher }
+  const globals = { sessionStorage: storage, localStorage: storage, fetch: fetcher }
+  const document = { cookie: '', documentElement: { dataset: {} } }
   const cache = new Map()
   const unrelated = {
     'usePageScroll.ts': ['usePageScroll'],
@@ -100,7 +101,7 @@ function harness({ blockedStorage = false, detail = null, detailResponse = null,
       return load(dependency)
     }
     new Function('require', 'exports', 'module', 'globalThis', 'window', 'document', code)(
-      require, module.exports, module, globals, window, { cookie: '' },
+      require, module.exports, module, globals, window, document,
     )
     return module.exports
   }
@@ -114,7 +115,7 @@ function harness({ blockedStorage = false, detail = null, detailResponse = null,
   function unmount({ owner }) {
     owner.values.forEach((value) => value?.cleanup?.())
   }
-  return { load, render, unmount, window, calls, storage, replacements }
+  return { load, render, unmount, window, document, calls, storage, replacements }
 }
 
 function elements(node) {
@@ -493,4 +494,30 @@ test('회원 재확인 실패 화면은 보관한 개인 입력을 표시하지 
   assert.equal(elements(page.tree).some((node) => node.type?.name === 'PcNewPage'), false)
   assert.ok(elements(page.tree).some((node) => node.type === 'button' && node.props.children === '로그인 상태 다시 확인'))
   assert.equal(cache.read('pc:new:name', '', isString), '이전 회원의 입력')
+})
+
+test('홈에서 고른 테마를 구성·플랜이 공유하고 플랜 단계에 맞춰 메뉴를 표시한다', () => {
+  const h = harness()
+  const App = h.load('App.tsx').default
+  const tabs = (app) => find(app.tree, (node) => node.type?.name === 'LandingTabs')
+  let app = h.render(App)
+  const themeButton = find(app.tree, (node) => node.props?.className === 'app-theme')
+  themeButton.props.onClick()
+  app = h.render(App, {}, app.owner)
+  assert.equal(h.document.documentElement.dataset.theme, 'light')
+  assert.equal(tabs(app).props.current, 'new')
+  h.window.location.hash = '#/pcs/new?step=3'
+  app = h.render(App, {}, app.owner)
+  assert.equal(tabs(app).props.current, 'upgrade')
+  assert.match(h.document.title, /현재 구성 진단/)
+  assert.equal(h.document.documentElement.dataset.theme, 'light')
+  h.window.location.hash = '#/login'
+  app = h.render(App, {}, app.owner)
+  const home = find(app.tree, (node) => node.type?.name === 'LandingPage')
+  assert.equal(home.props.theme, 'light')
+  home.props.toggleTheme()
+  h.window.location.hash = '#/pcs'
+  app = h.render(App, {}, app.owner)
+  assert.equal(h.document.documentElement.dataset.theme, 'dark')
+  assert.equal(tabs(app).props.current, 'list')
 })

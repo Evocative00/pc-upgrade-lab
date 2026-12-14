@@ -63,13 +63,13 @@ export const GAME_REQUIREMENTS: Record<string, GameRequirements> = {
   '오버워치 2': {
     name: '오버워치 2',
     source: 'https://store.steampowered.com/app/2357570/Overwatch_2/',
-    sourceName: '게임 배급사의 Steam 요구 사양', checkedOn: '2026-10-11',
+    sourceName: '게임 배급사의 Steam 요구 사양', checkedOn: '2026-12-13',
     minimum: { cpu: ['Core i3 계열', 'Phenom X3 8650'], gpu: ['GeForce GTX 600 Series', 'Radeon HD 7000 Series'],
       ramGiB: 6, storage: '50GB 여유 공간', os: 'Windows 10 64비트 · DirectX 11', context: '공식 최소 단계' },
     recommended: { cpu: ['Core i7 계열', 'Ryzen 5 계열'],
       gpu: ['GeForce GTX 1060', 'GeForce GTX 1650', 'Radeon R9 380', 'Radeon RX 6400', 'Intel Arc A770'],
       ramGiB: 8, storage: '50GB 여유 공간', os: 'Windows 10 64비트 · DirectX 11', context: '공식 권장 단계' },
-    note: 'CPU·GPU의 계열 요구 사항은 특정 모델 성능 판정으로 해석하지 않습니다.',
+    note: '공식 권장 CPU는 세대와 모델이 명시되지 않아 직접 비교를 보류합니다. CPU 예상 한계는 목표 FPS 판정에만 사용합니다.',
   },
   '사이버펑크 2077': {
     name: '사이버펑크 2077',

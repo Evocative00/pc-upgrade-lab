@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type RefObject } from 'react'
 import { advanceProgress, anchorPoseIndexes, assembleSequence, clampProgress, desktopFramePlan, frameAtProgress, FrameCache, parseAnimationManifest, poseWindow, readyFrame, type AnimationManifest, type DesktopFramePlan } from './landingAnimation.ts'
 import { assemblyStepAt, assemblyStills, heroCopyAt, heroEnd } from './landingContent.ts'
 import './pc-assembly-scroll.css'
 
 const assetBase = '/pc-assembly/'
+export type AssemblyCopyProps = {
+  // 0–120(조립 완료 100). 모션 감소 정지 화면에서는 마지막 문구만 보인다.
+  percent: number
+  scrollAssembly?: (toStart: boolean) => void
+}
+
 type Props = {
   scrollRoot: RefObject<HTMLDivElement | null>
-  // 왼쪽 문구. percent는 0–120(조립 완료 100)이며 모션 감소 정지 화면에서는 끝 상태로 한 번 그린다.
-  renderCopy: (percent: number) => ReactNode
+  Copy: ComponentType<AssemblyCopyProps>
 }
 
 // 고정 무대가 머무는 동안의 스크롤 비율(0–1). 조립은 그중 앞 100/120을 쓴다.
@@ -16,7 +21,7 @@ function stageFraction(root: HTMLElement, section: HTMLElement, stage: HTMLEleme
   return clampProgress((rootRect.top - sectionRect.top) / Math.max(1, sectionRect.height - stage.clientHeight))
 }
 
-export function PcAssemblyScroll({ scrollRoot, renderCopy }: Props) {
+export function PcAssemblyScroll({ scrollRoot, Copy }: Props) {
   const sectionRef = useRef<HTMLElement>(null), stageRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null)
   const [manifest, setManifest] = useState<AnimationManifest | null>(null)
   const [renderPlan, setRenderPlan] = useState<DesktopFramePlan | null>(null)
@@ -25,6 +30,18 @@ export function PcAssemblyScroll({ scrollRoot, renderCopy }: Props) {
   const [percent, setPercent] = useState(0)
   const [unavailableStills, setUnavailableStills] = useState<string[]>([])
   const motionPaused = reduced && !motionOptIn
+
+  // 마우스 휠과 동일한 장면 범위를 따라간다. 소개 이후의 예시 표까지 건너뛰지 않는다.
+  function scrollAssembly(toStart: boolean) {
+    const root = scrollRoot.current, section = sectionRef.current, stage = stageRef.current
+    if (!root || !section || !stage) return
+    const bounds = section.getBoundingClientRect()
+    const start = bounds.top - root.getBoundingClientRect().top
+    root.scrollBy({
+      top: toStart ? start : start + bounds.height - stage.clientHeight,
+      behavior: reduced ? 'instant' : 'smooth',
+    })
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -254,7 +271,7 @@ export function PcAssemblyScroll({ scrollRoot, renderCopy }: Props) {
         <section className="assembly-scroll assembly-scroll--still" ref={sectionRef}>
           <div className="assembly-stage">
             <div className="assembly-copy">
-              {renderCopy(heroEnd)}
+              <Copy percent={heroEnd} />
               {motionToggle}
             </div>
             <div className="assembly-frame">{renderStill(2, true, 'high')}</div>
@@ -265,7 +282,7 @@ export function PcAssemblyScroll({ scrollRoot, renderCopy }: Props) {
           <div className="assembly-stage" ref={stageRef} data-ready="false"
             style={{ '--assembly-power': heroCopyAt(percent).power } as CSSProperties}>
             <div className="assembly-copy">
-              {renderCopy(percent)}
+              <Copy percent={percent} scrollAssembly={scrollAssembly} />
               {motionToggle}
             </div>
             <div className="assembly-frame">

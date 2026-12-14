@@ -4,7 +4,7 @@ import type { ScanResult } from './types'
 import './pc-scan.css'
 
 const labels = {
-  IDLE: 'Windows PC의 CPU·GPU·RAM과 메인보드·저장장치를 읽습니다.',
+  IDLE: 'CPU, 그래픽카드, RAM, 메인보드, 저장장치를 불러옵니다.',
   PREPARING: '검사를 준비하고 있습니다.',
   CREATED: '보조 프로그램을 여는 중입니다. 브라우저의 프로그램 열기 확인 창에서 실행을 허용해 주세요.',
   RUNNING: 'PC 사양을 읽고 있습니다.',
@@ -92,10 +92,17 @@ export function PcScanPanel({ onApply }: { onApply?: (result: ScanResult) => voi
   return (
     <section className="pc-scan" aria-labelledby="pc-scan-title">
       <div className="pc-scan-head">
-        <h2 id="pc-scan-title">내 PC 불러오기</h2>
+        <svg className="pc-scan-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M2 12h20" />
+          <rect x="7" y="7" width="10" height="10" rx="2" />
+        </svg>
+        <div className="pc-scan-copy">
+          <h2 id="pc-scan-title">Windows 자동 인식</h2>
+          <p role="status">{labels[scan.status]}</p>
+        </div>
         {busy
           ? <button type="button" className="button button--ghost" onClick={scan.reset}>화면에서 취소</button>
-          : <button type="button" className="button button--primary" onClick={start}>내 PC 불러오기</button>}
+          : <button type="button" className="button" onClick={start}>내 PC 불러오기</button>}
         <button type="button" className="pc-scan-toggle" aria-expanded={expanded} aria-controls={descriptionId}
           aria-label={expanded ? '설명 접기' : '설명 펼치기'} onClick={() => setExpanded((value) => !value)}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -108,8 +115,7 @@ export function PcScanPanel({ onApply }: { onApply?: (result: ScanResult) => voi
         <p>부품 이름과 제원을 실행 중인 서버로 보냅니다. 기기 일련번호는 보내지 않습니다.</p>
         <p>읽어 온 부품은 입력란에 자동으로 반영됩니다. 직접 입력한 부품은 그대로 둡니다.</p>
       </div>
-      <p role="status" aria-live="polite">{labels[scan.status]}</p>
-      {scan.error && <p role="alert">{scan.error}</p>}
+      {scan.error && <p className="error" role="alert">{scan.error}</p>}
       {scan.result && <>
         <div className="pc-scan-table-wrap">
           <table>

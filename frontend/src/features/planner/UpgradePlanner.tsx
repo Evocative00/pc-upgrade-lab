@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react'
-import { isString } from '../../lib/pageState.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isBoolean, isString } from '../../lib/pageState.ts'
 import { replacePlannerStep, usePlannerStep, type PlannerStep } from '../../lib/router.ts'
 import { usePageState } from '../../lib/usePageState.ts'
 import type { PartInput } from '../pc-scan/types.ts'
@@ -10,6 +10,7 @@ import { UpgradeGoalForm } from './UpgradeGoalForm.tsx'
 import { defaultGoal, goalIsReady, goalSummary, isBudgetInRange, isUpgradeGoal, withGoalDefaults } from './plannerGoal.ts'
 import { PlannerStepper } from './PlannerStepper.tsx'
 import { UpgradeRecommendationPanel } from './UpgradeRecommendationPanel.tsx'
+import type { RecoveryPreview } from './recoveryPreview.ts'
 import { useUpgradePlan } from './useUpgradePlan.ts'
 import {
   isPlanOption, isPlanOverrides, type PlanOption, type PlanOverrides, type UpgradePartKind,
@@ -28,6 +29,7 @@ type Props = {
   pcName: string
   parts: PartInput[]
   onBackToPc: () => void
+  choosePcHref?: string
 }
 
 // 진단 아래에 접어 두는 내 PC 부품 목록
@@ -42,7 +44,7 @@ function CurrentPc({ pcName, parts }: Pick<Props, 'pcName' | 'parts'>) {
   </details>
 }
 
-export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc }: Props) {
+export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHref }: Props) {
   const [requestedStep, setStep] = usePlannerStep(2)
   const [storedGoal, setGoal] = usePageState(`${stateKey}goal`, defaultGoal, isUpgradeGoal)
   const goal = useMemo(() => withGoalDefaults(storedGoal), [storedGoal])
@@ -60,9 +62,21 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc }: Props) {
   const [overrides, setOverrides] = usePageState<PlanOverrides>(`${stateKey}planOverrides`, {}, isPlanOverrides)
   // 호환성 검사에서 맞지 않아 후보에서 뺀 카탈로그 상품
   const [excludedIds, setExcludedIds] = usePageState<string[]>(`${stateKey}excludedProducts`, [], isIdList)
+  const [includeEstimates, setIncludeEstimates] = usePageState(`${stateKey}includeEstimates`, false, isBoolean)
+  const [compareMore, setCompareMore] = usePageState(`${stateKey}compareMore`, false, isBoolean)
+  // 같은 PC에서 마지막으로 적용한 제안만 되돌린다. PC 저장·로그인 상태와는 분리한다.
+  const [previous, setPrevious] = useState<{
+    stateKey: string; goal: typeof goal; option: PlanOption; compareMore: boolean
+  } | null>(null)
   // 진단을 보는 동안 추천에 필요한 상품과 가격을 준비한다.
-  const planState = useUpgradePlan({ parts, goal, option, overrides, excludedIds, enabled: step >= 3 })
+  const planState = useUpgradePlan({ parts, goal, option, overrides, excludedIds, enabled: step >= 3, compareMore, includeEstimates })
+  const changeGoal = (next: typeof goal) => {
+    setPrevious(null)
+    setGoal(next)
+    setCompareMore(false)
+  }
   const changeBudget = (value: string) => {
+    setPrevious(null)
     setBudgetText(value)
     const amount = Number(value)
     if (isBudgetInRange(amount)) setGoal((current) => ({ ...current, budgetWon: amount }))
@@ -72,44 +86,85 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc }: Props) {
     setOption(next)
     if (Object.keys(overrides).length > 0) setOverrides({})
   }
+  const heading = useRef<HTMLHeadingElement>(null)
+  const returnToResults = useRef(false)
+  useLayoutEffect(() => {
+    if (!returnToResults.current) return
+    returnToResults.current = false
+    heading.current?.focus({ preventScroll: true })
+    heading.current?.scrollIntoView({ block: 'start' })
+  })
+  const applyRecovery = (preview: RecoveryPreview) => {
+    if (Object.keys(overrides).length || !goalIsReady(preview.goal)) return
+    returnToResults.current = true
+    if (preview.kind === 'GPU') {
+      setPrevious(null)
+      setOverrides({ GPU: preview.product.id })
+    } else if (preview.kind === 'ESTIMATES') {
+      // 가격 범위는 기존 토글로 복원한다.
+      setIncludeEstimates(true)
+    } else {
+      setPrevious({ stateKey, goal, option, compareMore })
+      setGoal(preview.goal)
+      setBudgetText(String(preview.goal.budgetWon))
+      setCompareMore(false)
+    }
+    // 미리 검증한 예산 내 추천으로 연다. 최고 성능은 예산을 50% 넘을 수 있다.
+    setOption('BALANCED')
+  }
+  const undoRecovery = () => {
+    if (previous?.stateKey !== stateKey) return
+    returnToResults.current = true
+    setGoal(previous.goal)
+    setBudgetText(String(previous.goal.budgetWon))
+    setOption(previous.option)
+    setCompareMore(previous.compareMore)
+    setPrevious(null)
+  }
   const override = (kind: UpgradePartKind, value: string | null) => {
+    setPrevious(null)
     const next = { ...overrides }
     if (value === null) delete next[kind]
     else next[kind] = value
     setOverrides(next)
   }
 
-  if (step === 2) return <UpgradeGoalForm stateKey={stateKey} pcName={pcName} parts={parts} goal={goal} onChange={setGoal}
+  if (step === 2) return <UpgradeGoalForm stateKey={stateKey} pcName={pcName} parts={parts} goal={goal} onChange={changeGoal}
     budgetText={budgetText} onBudgetTextChange={changeBudget}
-    onBack={onBackToPc} onNext={() => setStep(3)} onStep={setStep} />
+    onBack={onBackToPc} choosePcHref={choosePcHref} onNext={() => setStep(3)} onStep={setStep} />
 
   return <div className="planner-shell">
-    <PlannerStepper current={step} canGo={(target) => target === 1 || target === 2 || goalIsReady(goal)}
+    <PlannerStepper current={step} choosePcHref={choosePcHref} canGo={(target) => target === 1 || target === 2 || goalIsReady(goal)}
       onGo={(target) => target === 1 ? onBackToPc() : setStep(target)} />
     <header className="planner-heading">
-      <button type="button" className="button button--ghost" onClick={() => setStep((step - 1) as PlannerStep)}>← 이전 단계</button>
-      <p className="eyebrow">UPGRADE PLAN</p>
-      <h1>{step === 3 ? '현재 구성 진단' : '추천 플랜'}</h1>
-      <p className="planner-goal-line">{goalSummary(goal)} · 예산 ₩{goal.budgetWon.toLocaleString('ko-KR')}</p>
+      <div>
+        <h1 ref={heading} tabIndex={-1}>{step === 3 ? '현재 구성 진단' : '추천 플랜'}</h1>
+        <p className="planner-goal-line">{goalSummary(goal)} · 예산 ₩{goal.budgetWon.toLocaleString('ko-KR')}</p>
+      </div>
+      {step === 4 && <button type="button" className="button button--ghost" onClick={() => setStep(2)}>예산·목적 변경</button>}
     </header>
     {step === 3 && <div className="planner-main">
         {goal.purpose === 'GAME' ? <GameRequirementsDiagnosis games={goal.games} parts={parts} resolution={goal.resolution} targetFps={goal.targetFps} /> :
           goal.purpose === 'CREATION' || goal.purpose === 'DEVELOPMENT'
             ? <WorkloadDiagnosis programs={goal.programs} parts={parts} workload={goal.workload} videoResolution={goal.videoResolution} /> :
           <section className="planner-card"><h2>사무·학업 진단은 준비 중입니다</h2>
-            <p className="muted">다음 단계에서 예산에 맞는 추천 플랜을 볼 수 있습니다.</p></section>}
+            <p className="muted">다음 단계에서 예산을 기준으로 CPU와 그래픽카드를 비교할 수 있습니다.</p></section>}
       <CurrentPc pcName={pcName} parts={parts} />
     </div>}
     {step === 4 && <div className="planner-main">
       <UpgradeRecommendationPanel parts={parts} goal={goal} state={planState} option={option} onOptionChange={chooseOption}
+        onEditGoal={() => setStep(2)} onDiagnosis={() => setStep(3)} onApplyRecovery={applyRecovery}
+        previousGoal={previous?.stateKey === stateKey ? previous.goal : undefined} onUndoRecovery={undoRecovery}
+        compareMore={compareMore} onCompareMore={setCompareMore}
+        includeEstimates={includeEstimates} onIncludeEstimates={setIncludeEstimates}
         overrides={overrides} onOverride={override} onResetOverrides={() => setOverrides({})}
-        excludedCount={excludedIds.length} onResetExcluded={() => setExcludedIds([])} onLinkParts={onBackToPc}
+        excludedIds={excludedIds} excludedCount={excludedIds.length} onResetExcluded={() => setExcludedIds([])} onLinkParts={onBackToPc}
         onExclude={(ids) => { setExcludedIds([...new Set([...excludedIds, ...ids])]); setOverrides({}) }} />
     </div>}
     <div className="planner-actions">
       {step < 4 ? <button type="button" className="button button--primary button--lg" onClick={() => setStep((step + 1) as PlannerStep)}>
         추천 플랜 보기 →</button> :
-        <button type="button" className="button button--ghost button--lg" onClick={onBackToPc}>내 PC로 돌아가기</button>}
+        <button type="button" className="button button--ghost button--lg" onClick={onBackToPc}>내 PC 구성 수정</button>}
     </div>
   </div>
 }

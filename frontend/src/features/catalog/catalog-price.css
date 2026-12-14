@@ -1,0 +1,40 @@
+.catalog-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.catalog-price__amount {
+  color: var(--text-h);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.catalog-price__kind,
+.catalog-price__missing {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.catalog-price__kind--current {
+  color: var(--linked);
+  font-weight: 700;
+}
+
+.catalog-price--compact {
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-end;
+  vertical-align: middle;
+
+  .catalog-price__kind, .catalog-price__missing { font-size: 12px; }
+  .catalog-price__amount { font-size: 13px; }
+}
+
+.catalog-price-source a + a {
+  margin-left: 8px;
+}

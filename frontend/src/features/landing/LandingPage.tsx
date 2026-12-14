@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { paths } from '../../lib/router.ts'
 import { LandingAccount } from './LandingAccount.tsx'
-import { compactLandingQuery, heroCopyAt, heroQuips, landingDetails, readLandingTheme, saveLandingTheme, virtualBuildSlots, type LandingTheme } from './landingContent.ts'
-import { PcAssemblyScroll } from './PcAssemblyScroll.tsx'
+import { compactLandingQuery, heroCopyAt, heroQuips, landingDetails, virtualBuildSlots, type LandingTheme } from './landingContent.ts'
+import { PcAssemblyScroll, type AssemblyCopyProps } from './PcAssemblyScroll.tsx'
 import './landing.css'
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -50,27 +50,24 @@ function Icon({ children, size = 20 }: { children: ReactNode; size?: number }) {
   )
 }
 
-function HeroTitle({ headingHidden = false }: { headingHidden?: boolean }) {
-  return (
-    <>
-      <h1 className="hero-copy__title" aria-hidden={headingHidden}>조립은 편하게,<br />정보는 확실하게</h1>
-      <a href={paths.new()} className="landing-cta">PC 구성하기 <span aria-hidden="true">→</span></a>
-    </>
-  )
+function DiagnosisLink() {
+  return <a href={paths.new()} className="landing-cta">내 PC 진단 시작 <span aria-hidden="true">→</span></a>
 }
 
-// 첫 화면 왼쪽 문구. 인트로 → 진행도 → 전원 켜는 중 → 캐치프레이즈 순서로 바뀐다.
-function HeroCopy({ percent, onScrollHint }: { percent: number; onScrollHint: () => void }) {
+// 문구가 바뀌어도 진단 링크와 키보드 초점은 같은 자리에 유지한다.
+function HeroCopy({ percent, scrollAssembly }: AssemblyCopyProps) {
   const copy = heroCopyAt(percent)
-  const hint = Math.max(0, 1 - percent / 3)
+  const finished = copy.final > 0.5
+  // 스크롤이 첫 전환 중간에 멈춰도 질문과 진행 문구가 한 자리에 겹치지 않게 한다.
+  const introducing = copy.intro >= 0.5
   return (
     <div className="hero-copy">
-      <div className="hero-copy__intro" aria-hidden={copy.intro === 0} style={{ '--reveal': copy.intro } as CSSProperties}>
+      <div className="hero-copy__intro" aria-hidden={finished} style={{ '--reveal': introducing ? 1 : 0 } as CSSProperties}>
         <p className="hero-copy__intro-label">PC 업그레이드 실험실</p>
         <h1 className="hero-copy__intro-title">내 PC, 어디부터 업그레이드할까?</h1>
-        <p className="hero-copy__intro-lead">부품 호환성과 예상 비용을 한눈에 확인해 보세요.</p>
+        <p className="hero-copy__intro-lead">내 PC 사양을 불러오거나 직접 입력하고<br />부품 호환성과 예상 비용을 확인하세요.</p>
       </div>
-      <div className="hero-copy__progress" aria-hidden="true" style={{ '--reveal': copy.progress, '--fill': copy.percent / 100 } as CSSProperties}>
+      <div className="hero-copy__progress" aria-hidden="true" style={{ '--reveal': introducing ? 0 : copy.progress, '--fill': copy.percent / 100 } as CSSProperties}>
         <p className="hero-copy__meter"><span>진행도</span><span className="hero-copy__dots">....</span><span>{copy.percent}%</span></p>
         <div className="hero-copy__meter-line" />
         <div className="hero-copy__quips">
@@ -80,20 +77,24 @@ function HeroCopy({ percent, onScrollHint }: { percent: number; onScrollHint: ()
         </div>
       </div>
       <p className="hero-copy__power" aria-hidden="true" style={{ '--reveal': copy.power } as CSSProperties}>전원 켜는 중…</p>
-      <div className={`hero-copy__final${copy.final > 0.5 ? ' is-shown' : ''}`} style={{ '--reveal': copy.final } as CSSProperties}>
-        <HeroTitle headingHidden={copy.intro > 0} />
+      <div className="hero-copy__final" aria-hidden={!finished} style={{ '--reveal': copy.final } as CSSProperties}>
+        <h1 className="hero-copy__title">조립은 편하게,<br />정보는 확실하게</h1>
       </div>
-      <button type="button" className={`hero-copy__scroll${hint > 0 ? '' : ' is-hidden'}`} style={{ '--reveal': hint } as CSSProperties} onClick={onScrollHint}>
-        <span className="hero-copy__scroll-label">SCROLL</span>
-        <svg className="hero-copy__scroll-arrow" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v14" /><path d="M6 12l6 6 6-6" /></svg>
-        <span className="hero-copy__scroll-hint">스크롤해서 조립 보기</span>
-      </button>
+      <div className="hero-copy__actions">
+        <DiagnosisLink />
+        {scrollAssembly && (
+          <button type="button" className="hero-copy__scroll" onClick={() => scrollAssembly(finished)}>
+            {finished ? '처음으로' : '조립 보기'}
+            <Icon size={18}><path d={finished ? 'M12 20V4m-6 6 6-6 6 6' : 'M12 4v16m-6-6 6 6 6-6'} /></Icon>
+          </button>
+        )}
+      </div>
     </div>
   )
 }
 
 // 왼쪽 탭 바. 랜딩과 PC 구성 화면이 같이 쓴다. current는 현재 화면의 탭이다.
-export function LandingTabs({ current }: { current: 'home' | 'new' | 'list' | 'upgrade' }) {
+export function LandingTabs({ current, children }: { current: 'home' | 'new' | 'list' | 'upgrade'; children?: ReactNode }) {
   const page = (tab: typeof current) => (tab === current ? 'page' : undefined)
   const dot = (tab: typeof current) => tab === current && <span className="landing__nav-dot" aria-hidden="true" />
   return (
@@ -130,27 +131,16 @@ export function LandingTabs({ current }: { current: 'home' | 'new' | 'list' | 'u
         </a>
       </nav>
       <div className="landing__account">
+        {children}
         <LandingAccount />
       </div>
     </aside>
   )
 }
 
-export function LandingPage() {
+export function LandingPage({ theme, toggleTheme }: { theme: LandingTheme; toggleTheme: () => void }) {
   const scrollRoot = useRef<HTMLDivElement>(null)
-  const [theme, setTheme] = useState<LandingTheme>(readLandingTheme)
   const compact = useCompact()
-
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    saveLandingTheme(next)
-  }
-
-  function scrollHint() {
-    const root = scrollRoot.current
-    root?.scrollBy({ top: root.clientHeight * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' })
-  }
 
   return (
     <div className="landing" data-theme={theme} ref={scrollRoot}>
@@ -166,10 +156,11 @@ export function LandingPage() {
       <main className="landing__main">
         {compact ? (
           <section className="hero-compact">
-            <HeroTitle />
+            <h1 className="hero-copy__title">조립은 편하게,<br />정보는 확실하게</h1>
+            <DiagnosisLink />
           </section>
         ) : (
-          <PcAssemblyScroll scrollRoot={scrollRoot} renderCopy={(percent) => <HeroCopy percent={percent} onScrollHint={scrollHint} />} />
+          <PcAssemblyScroll scrollRoot={scrollRoot} Copy={HeroCopy} />
         )}
 
         <section className="landing-section landing-section--alt">

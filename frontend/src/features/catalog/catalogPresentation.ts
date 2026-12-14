@@ -95,7 +95,7 @@ const FIELDS: Partial<Record<PartType, Field[]>> = {
   ],
 }
 
-function formatValue(value: CatalogSpecification[string] | undefined, unit?: string): string {
+export function formatValue(value: CatalogSpecification[string] | undefined, unit?: string): string {
   if (value === null || value === undefined) return '미확인'
   if (typeof value === 'boolean') return value ? '지원' : '미지원'
   if (typeof value === 'number') {

@@ -88,6 +88,53 @@ test('PUBG GPU별 필수 VRAM은 미확인·부족·충분을 구분한다', () 
   assert.equal(minimum.checks.find((item) => item.label === 'GPU')?.verdict, 'PASS')
 })
 
+test('배틀그라운드 공식 칩셋의 판매명과 용량 표기는 각 모델의 VRAM 기준을 따른다', () => {
+  for (const model of ['GTX 1060 3GB', 'MSI GeForce GTX 1060 GAMING X 6G', 'Radeon RX 580 4GB',
+    'Sapphire PULSE Radeon RX 580 8GB']) {
+    const parts = [part('GPU', model)]
+    assert.equal(check(parts, 'GPU')?.verdict, 'PASS', model)
+    const memory = check(parts, 'VRAM')
+    assert.equal(memory?.verdict, 'PASS', model)
+    assert.doesNotMatch(memory?.reason ?? '', /비교 추정/)
+  }
+})
+
+test('단일 GPU에서 성능과 최대 예시 용량을 확인하면 공식 예시와 비교한 추정으로 구분한다', () => {
+  for (const model of ['GeForce RTX 4060', 'Sapphire PULSE Radeon RX 7600 8GB', 'Gigabyte GeForce RTX 5080 WINDFORCE OC SFF 16G']) {
+    const parts = [part('GPU', model)]
+    const game = diagnoseGame(parts, GAME_REQUIREMENTS['배틀그라운드'])
+    for (const [tier, threshold] of [[game.minimum, 2], [game.recommended, 4]] as const) {
+      const memory = tier.checks.find(row => row.label === 'VRAM')
+      assert.equal(memory?.verdict, 'PASS', model)
+      assert.match(memory?.reason ?? '', /비교 추정/)
+      assert.match(memory?.reason ?? '', new RegExp(threshold + 'GiB'))
+    }
+  }
+})
+
+test('특정 모델의 기준을 다른 변형, 복수 모델, 용량 모순이나 성능 미달 GPU로 확장하지 않는다', () => {
+  for (const gpu of [
+    part('GPU', 'GTX 1060 Ti 6GB'), part('GPU', 'GTX 1060M 6GB'), part('GPU', 'GTX 1060 3GB / RX 580 4GB'),
+    part('GPU', 'GTX 1060 3GB 6GB'), part('GPU', 'GTX 1060 6GB', { vramBytes: 3 * GIB }),
+    part('GPU', 'GTX 1060', { vramBytes: 12 * GIB }), part('GPU', 'RTX 4060 with Radeon RX 580'),
+    part('GPU', 'RTX 4060 Laptop GPU 8GB'), part('GPU', 'RTX 4060 16GB'), part('GPU', 'RTX 4060 8GB / RX 580'),
+    part('GPU', 'RTX 4060', { vramBytes: 3 * GIB }), part('GPU', 'RTX 4060', { vramBytes: NaN }),
+    part('GPU', 'RTX 4060', {}, 2), part('GPU', 'RTX 3060'), part('GPU', 'GeForce GTX 960 4GB'),
+    part('GPU', '미확인 제품', { vramBytes: 12 * GIB }),
+  ]) assert.equal(check([gpu], 'VRAM')?.verdict, 'UNKNOWN', gpu.displayName)
+  const multiple = [part('GPU', 'GeForce RTX 4060'), part('GPU', 'Intel HD 4000')]
+  assert.equal(check(multiple, 'VRAM')?.verdict, 'UNKNOWN')
+  assert.equal(check([...multiple].reverse(), 'VRAM')?.verdict, 'UNKNOWN')
+})
+
+test('전용 VRAM 면제나 누락된 예시가 있으면 다른 모델의 용량 기준을 추정하지 않는다', () => {
+  const other = [part('GPU', 'GeForce RTX 4060')]
+  const incomplete = { ...GAME_REQUIREMENTS['배틀그라운드'].recommended, gpuVramGiBByModel: { 'GeForce GTX 1060': 3 } }
+  for (const tier of [incomplete, GAME_REQUIREMENTS['발로란트'].minimum]) {
+    assert.equal(diagnoseTier(other, tier).checks.find(row => row.label === 'VRAM')?.verdict, 'UNKNOWN')
+  }
+})
+
 test('공식 GPU 모델과 다른 GPU의 VRAM을 합쳐 충족으로 만들지 않는다', () => {
   const parts = [part('GPU', 'GeForce GTX 1060', { vramBytes: 2 * GIB }),
     part('GPU', 'Radeon R9 390', { vramBytes: 8 * GIB })]

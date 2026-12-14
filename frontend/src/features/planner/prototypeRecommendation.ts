@@ -35,8 +35,17 @@ export function recommendPrototypeFocus(parts: PartInput[], selectedGames: strin
     const game = Object.hasOwn(GAME_REQUIREMENTS, name) ? GAME_REQUIREMENTS[name] : undefined
     if (!game) { hasUnknown = true; continue }
     const checks = diagnoseGame(parts, game).recommended.checks
+    // 단일 점검 순위에서 VRAM 부족은 모든 장치가 부족하다고 확인된 경우에만 확정한다.
+    // 실제 플랜은 성능과 메모리를 비교한 주 GPU 한 대의 결과를 쓴다.
+    const gpus = parts.filter((part) => part.type === 'GPU')
+    const vramChecks = gpus.map((gpu) => diagnoseTier([gpu], game.recommended).checks
+      .find((check) => check.label === 'VRAM')?.verdict)
     for (const [label, part] of [['RAM', 'RAM'], ['VRAM', 'GPU']] as const) {
       const verdict = checks.find((check) => check.label === label)?.verdict
+      if (label === 'VRAM' && verdict === 'FAIL' && vramChecks.some((check) => check !== 'FAIL')) {
+        hasUnknown = true
+        continue
+      }
       if (verdict === 'FAIL') add(part, 'OFFICIAL_CAPACITY', name)
       if (verdict === 'UNKNOWN') hasUnknown = true
     }
@@ -47,9 +56,9 @@ export function recommendPrototypeFocus(parts: PartInput[], selectedGames: strin
       if (kind === 'GPU' && result.status === 'ABOVE_BASELINE' &&
         (game.recommended.vramGiB !== undefined || game.recommended.gpuVramGiBByModel !== undefined)) {
         // 점수가 높은 GPU와 VRAM이 큰 다른 GPU를 합쳐 기준 이상이라고 보지 않는다.
-        const sameDevice = parts.filter((part) => part.type === 'GPU').some((part) =>
+        const sameDevice = gpus.some((part, index) =>
           comparePartScore('GPU', [part], game.recommended.gpu).status === 'ABOVE_BASELINE' &&
-          diagnoseTier([part], game.recommended).checks.find((check) => check.label === 'VRAM')?.verdict === 'PASS')
+          vramChecks[index] === 'PASS')
         if (!sameDevice) hasUnknown = true
       }
     }

@@ -62,6 +62,30 @@ function validScore(score: number | undefined): number | null {
 
 type ScoreEntry = { model: string; score: number; group: string }
 
+// 점수표는 정적 자료다. 사용자가 입력한 이름은 저장하지 않고 자료의 모델명만 한 번 색인한다.
+type ModelIndex = {
+  exact: Map<string, string[]>
+  names: { name: string; key: string; words: string }[]
+}
+const indexes = new WeakMap<BenchmarkDataset['scores'], ModelIndex>()
+
+function modelIndex(dataset: BenchmarkDataset): ModelIndex {
+  const cached = indexes.get(dataset.scores)
+  if (cached) return cached
+  const exact = new Map<string, string[]>()
+  const names = Object.keys(dataset.scores).map((name) => {
+    const words = modelWords(name)
+    const key = words.replace(/ /g, '')
+    const matches = exact.get(key)
+    if (matches) matches.push(name)
+    else exact.set(key, [name])
+    return { name, key, words }
+  })
+  const index = { exact, names }
+  indexes.set(dataset.scores, index)
+  return index
+}
+
 function entryFor(name: string, dataset: BenchmarkDataset): ScoreEntry | null {
   const score = validScore(dataset.scores[name])
   const group = dataset.scoreGroups ? dataset.scoreGroups[name] : `${dataset.publisher}:${dataset.metric}:${dataset.edition}`
@@ -71,20 +95,20 @@ function entryFor(name: string, dataset: BenchmarkDataset): ScoreEntry | null {
 function scoreFor(model: string, dataset: BenchmarkDataset): ScoreEntry | null {
   const key = normalizeHardwareModel(model)
   if (!key) return null
-  const matches = Object.keys(dataset.scores).filter((name) => normalizeHardwareModel(name) === key)
+  const index = modelIndex(dataset)
+  const matches = index.exact.get(key) ?? []
   if (matches.length === 1) return entryFor(matches[0], dataset)
   if (matches.length > 1) return null
   // Windows와 공식 사양은 'GeForce GTX 1060', 'Radeon RX 580 Series'처럼 VRAM·메모리 종류를 빼고 적는다.
   // 자료에 그 칩셋의 메모리 변형만 있으면 변형 중 점수가 낮은 값을 쓴다(성능을 부풀리지 않는 쪽).
-  const variants = Object.keys(dataset.scores).filter((name) => {
-    const nameKey = normalizeHardwareModel(name)
+  const variants = index.names.filter(({ key: nameKey }) => {
     return nameKey.startsWith(key) && /^(?:\d{1,2}gb|gddr\d\w*|ddr\d\w*)+$/.test(nameKey.slice(key.length))
-  }).map((name) => entryFor(name, dataset)).filter((entry): entry is ScoreEntry => entry !== null)
+  }).map(({ name }) => entryFor(name, dataset)).filter((entry): entry is ScoreEntry => entry !== null)
   if (variants.length) return variants.reduce((low, entry) => entry.score < low.score ? entry : low)
   // 반대로 내 부품 이름에만 VRAM이 붙어 있고(RX 7900 GRE 16GB) 자료에는 칩셋 이름만 있으면 칩셋 이름으로 찾는다.
   const bareKey = key.replace(/(?:\d{1,2}gb|gddr\d\w*|ddr\d\w*)+$/, '')
   if (bareKey === key || !bareKey) return null
-  const bare = Object.keys(dataset.scores).filter((name) => normalizeHardwareModel(name) === bareKey)
+  const bare = index.exact.get(bareKey) ?? []
   return bare.length === 1 ? entryFor(bare[0], dataset) : null
 }
 
@@ -94,6 +118,17 @@ function scoreFor(model: string, dataset: BenchmarkDataset): ScoreEntry | null {
 const marketingWords = new Set(['ventus', 'xs', 'oc', 'pulse', 'gaming', 'x', 'trio', 'dual', 'eagle',
   'windforce', 'tuf', 'rog', 'strix', 'asus', 'msi', 'gigabyte', 'sapphire', 'powercolor', 'xfx',
   'palit', 'zotac', 'amp', 'lhr', 'aero', 'armor', 'itx', 'mini', 'white', 'black', 'edition'])
+
+// 모델별 용량 조건을 적용할 때는 판매명 전체를 확인한다. 점수 검색의 부분 일치는 근거로 쓰지 않는다.
+export function matchesGpuVariant(name: string, chipset: string, vramGiB: number): boolean {
+  if (!isSpecificHardwareModel(name) || /\b(?:with|w\/)\s+radeon\b/i.test(name)) return false
+  const words = modelWords(name).split(' ')
+  const capacity = words.filter(word => /^\d{1,2}gb$/.test(word))
+  if (capacity.length > 1 || (capacity.length && capacity[0] !== `${vramGiB}gb`)) return false
+  const model = words.filter(word => !marketingWords.has(word) &&
+    !/^(?:\d{1,2}gb|gddr\d+x?|sff|[23]x|asrock|challenger|phantom|plus)$/.test(word))
+  return model.join('') === normalizeHardwareModel(chipset)
+}
 
 function scoreForPart(model: string, dataset: BenchmarkDataset): ScoreEntry | null {
   const exact = scoreFor(model, dataset)
@@ -123,8 +158,7 @@ function longestContainedChipset(words: string, dataset: BenchmarkDataset): Scor
   const memoryPattern = /\b(?:\d{1,2}gb|gddr\d\w*|ddr\d\w*)\b/g
   const memory = new Set(words.match(memoryPattern) ?? [])
   const tokens = words.replace(memoryPattern, ' ').trim().split(/\s+/).filter(Boolean)
-  const found = Object.keys(dataset.scores).flatMap((name) => {
-    const nameWords = modelWords(name)
+  const found = modelIndex(dataset).names.flatMap(({ name, words: nameWords }) => {
     const nameMemory = nameWords.match(memoryPattern) ?? []
     // 양쪽에 메모리 표기가 있는데 다르면(GDDR5 ↔ GDDR6, 3GB ↔ 6GB) 다른 제품이다.
     if (memory.size && nameMemory.length && !nameMemory.some((item) => memory.has(item))) return []

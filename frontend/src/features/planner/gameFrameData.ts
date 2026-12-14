@@ -30,6 +30,8 @@ export type FramePreset = {
   cpu?: string[]
   // 1080p에서 CPU가 프레임을 제한하는 게임이면 측정 최댓값을 내 CPU 성능으로 환산한 상한을 적용한다.
   cpuLimited?: boolean
+  // 공식 권장 CPU가 제품군으로만 주어진 게임에서 목표 FPS를 별도로 판단할 때만 사용한다.
+  cpuGoal?: 'FRAME_ESTIMATE'
 }
 
 export type GameFrameProfile = { presets: FramePreset[]; note: string }
@@ -91,7 +93,7 @@ export const GAME_FRAME_PROFILES: Record<string, GameFrameProfile> = {
   },
   '오버워치 2': {
     note: '판매점 공개 수치(측정 방법 미공개)를 기준으로 한 추정입니다. 빠른 GPU는 1080p에서 CPU 영향이 큽니다.',
-    presets: [{ label: '울트라', mode: 'MEASURED', cpuLimited: true, points: vrla('vrla-ow2', [
+    presets: [{ label: '울트라', mode: 'MEASURED', cpuLimited: true, cpuGoal: 'FRAME_ESTIMATE', points: vrla('vrla-ow2', [
       ['GeForce RTX 5090', 520, 385, 228], ['GeForce RTX 5080', 438, 322, 192], ['GeForce RTX 5070 Ti', 374, 274, 162],
       ['GeForce RTX 5070', 312, 228, 136], ['GeForce RTX 5060 Ti', 254, 182, 104], ['GeForce RTX 5060', 208, 148, 84],
       ['GeForce RTX 4090', 416, 302, 178], ['GeForce RTX 4080 SUPER', 348, 250, 148], ['GeForce RTX 4070 Ti SUPER', 296, 214, 126],

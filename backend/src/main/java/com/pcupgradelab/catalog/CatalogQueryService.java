@@ -50,9 +50,10 @@ public class CatalogQueryService {
     }
 
     public CatalogDtos.PageResponse search(PartType type, String q, int page, int size, boolean includeSpecifications) {
-        if (includeSpecifications && type != PartType.CPU && type != PartType.GPU && type != PartType.RAM) {
+        if (includeSpecifications && type != PartType.CPU && type != PartType.GPU
+                && type != PartType.MOTHERBOARD && type != PartType.RAM) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT",
-                    "제원을 함께 조회하려면 type을 CPU, GPU 또는 RAM으로 지정해 주세요.");
+                    "제원을 함께 조회하려면 type을 CPU, GPU, MOTHERBOARD 또는 RAM으로 지정해 주세요.");
         }
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT",

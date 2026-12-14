@@ -95,8 +95,8 @@ test('목록 규격·페이지·검색어 인코딩을 API와 맞춘다', async 
   assert.equal(calls[0].init.body, undefined)
 })
 
-test('추천 목록은 요청할 때만 CPU·GPU·RAM의 실제 제원을 상품 ID로 받는다', async () => {
-  for (const type of ['CPU', 'GPU', 'RAM'] as const) {
+test('추천 목록은 요청할 때만 CPU·GPU·RAM·메인보드의 실제 제원을 상품 ID로 받는다', async () => {
+  for (const type of ['CPU', 'GPU', 'RAM', 'MOTHERBOARD'] as const) {
     const entry = details.find(({ product }) => product.type === type)!
     const expected = page([entry.product], { specifications: { [entry.product.id]: entry.specification } })
     const client = createHttpCatalogClient(async (url, init) => {
@@ -111,6 +111,18 @@ test('추천 목록은 요청할 때만 CPU·GPU·RAM의 실제 제원을 상품
   const empty = page([], { specifications: {} })
   const client = createHttpCatalogClient(async () => json(empty))
   assert.deepEqual(await client.search('GPU', '', { includeSpecifications: true }), empty)
+})
+
+test('메인보드 추천 제원은 미확인 값과 누락·잘못된 슬롯 수를 구분한다', async () => {
+  const { product, specification } = details.find((entry) => entry.product.type === 'MOTHERBOARD')!
+  const read = (spec: CatalogSpecification) => createHttpCatalogClient(async () =>
+    json(page([product], { specifications: { [product.id]: spec } }))).search('MOTHERBOARD', '', { includeSpecifications: true })
+  await read({ ...specification, memorySlotCount: null, maxMemoryBytes: null })
+  for (const change of [{ memorySlotCount: 0 }, { memorySlotCount: 1.5 }, { maxMemoryBytes: '128GB' },
+    { memoryFormFactor: false }, { memoryType: 4 }, { socketCode: '' }]) {
+    await assert.rejects(() => read({ ...specification, ...change }), hasCode('INVALID_RESPONSE'))
+  }
+  await assert.rejects(() => read({ socketCode: 'AM5' }), hasCode('INVALID_RESPONSE'))
 })
 
 test('추천 제원 맵이 누락·과잉·중복 ID이거나 GPU 용량이 잘못되면 거절한다', async () => {

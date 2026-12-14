@@ -1,14 +1,18 @@
 :root {
-  /* 기본 색. 강조색은 #1E3A8A */
-  --text: #5f5f5f;
-  --text-h: #111;
-  --bg: #f4f4f2;
+  --radius-panel: 14px;
+  --page-title: 30px;
+  --primary: #305bda;
+  --primary-hover: #244cc7;
+  --ice: #107098;
+  --text: #545f72;
+  --text-h: #131a28;
+  --bg: #f4f6fa;
   --surface: #fff;
-  --border: #e2e2df;
-  --code-bg: #ececea;
-  --accent: #1e3a8a;
-  --accent-bg: rgba(30, 58, 138, 0.07);
-  --accent-border: rgba(30, 58, 138, 0.35);
+  --border: #dce1ea;
+  --code-bg: #e9edf5;
+  --accent: #284fc2;
+  --accent-bg: rgba(40, 79, 194, 0.07);
+  --accent-border: rgba(40, 79, 194, 0.35);
   --on-accent: #fff;
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
@@ -22,12 +26,12 @@
   --manual-bg: rgba(214, 125, 0, 0.12);
   --danger: #c0262d;
 
-  --sans: system-ui, 'Segoe UI', 'Malgun Gothic', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', 'Malgun Gothic', Roboto, sans-serif;
+  --sans: 'Pretendard', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --heading: var(--sans);
   --mono: ui-monospace, Consolas, monospace;
 
   font: 16px/150% var(--sans);
-  color-scheme: light dark;
+  color-scheme: light;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
@@ -36,30 +40,30 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #a3a3a3;
-    --text-h: #f5f5f5;
-    --bg: #111;
-    --surface: #1a1a1a;
-    --border: #2e2e2e;
-    --code-bg: #222;
-    /* 어두운 바탕에서도 글자로 읽히도록 같은 계열의 밝은 색을 쓴다. */
-    --accent: #93a9e8;
-    --accent-bg: rgba(147, 169, 232, 0.12);
-    --accent-border: rgba(147, 169, 232, 0.4);
-    --on-accent: #0b1638;
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ice: #9ad8f2;
+  --text: #a8b1c3;
+  --text-h: #f3f6fd;
+  --bg: #101116;
+  --surface: #191b22;
+  --border: #2c313d;
+  --code-bg: #252a36;
+  /* 어두운 바탕에서도 글자로 읽히도록 같은 계열의 밝은 색을 쓴다. */
+  --accent: #9abaff;
+  --accent-bg: rgba(147, 169, 232, 0.12);
+  --accent-border: rgba(147, 169, 232, 0.4);
+  --on-accent: #0b1638;
+  --shadow:
+    rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
 
-    --linked: #4ade80;
-    --linked-bg: rgba(74, 222, 128, 0.12);
-    --detected: #7cb2ff;
-    --detected-bg: rgba(124, 178, 255, 0.14);
-    --manual: #fbbf24;
-    --manual-bg: rgba(251, 191, 36, 0.14);
-    --danger: #f87171;
-  }
+  --linked: #4ade80;
+  --linked-bg: rgba(74, 222, 128, 0.12);
+  --detected: #7cb2ff;
+  --detected-bg: rgba(124, 178, 255, 0.14);
+  --manual: #fbbf24;
+  --manual-bg: rgba(251, 191, 36, 0.14);
+  --danger: #f87171;
 }
 
 #root {
@@ -80,12 +84,12 @@ body {
 h1,
 h2 {
   font-family: var(--heading);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-h);
 }
 
 h1 {
-  font-size: 28px;
+  font-size: var(--page-title);
   line-height: 120%;
   margin: 0;
 }
@@ -109,9 +113,13 @@ input {
   color: var(--text-h);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 10px;
   min-width: 0;
+
+  &::placeholder { color: color-mix(in srgb, var(--text) 82%, var(--bg)); }
+
+  &:hover:not(:disabled) { border-color: var(--accent-border); }
 
   &:focus-visible {
     outline: 2px solid var(--accent);
@@ -131,4 +139,17 @@ pre {
 pre {
   padding: 8px 12px;
   overflow-x: auto;
+}
+
+:where(button, a, summary, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+:where(button, input, select) { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.button, .pc-card, input, .landing__nav a, .part-row__action) {
+    transition: border-color 150ms, color 150ms, background-color 150ms, box-shadow 150ms;
+  }
 }

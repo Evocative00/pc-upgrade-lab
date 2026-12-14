@@ -43,23 +43,6 @@ async function saveOrAskLogin(request: PcRequest, pcId: number | null, save: () 
   }
 }
 
-function RestoredDraftNotice({ onReset }: { onReset: () => void }) {
-  return (
-    <div className="notice" role="status">
-      <p>임시 보관한 구성을 불러왔습니다. 내용을 확인한 뒤 저장 버튼을 눌러야 계정에 저장됩니다.</p>
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => {
-          if (window.confirm('작성 중인 구성을 초기화할까요? 계정에 저장된 PC는 삭제되지 않습니다.')) onReset()
-        }}
-      >
-        작성 중인 구성 초기화
-      </button>
-    </div>
-  )
-}
-
 export function PcNewPage() {
   const mounted = useMountedPage()
   // 로그인 왕복 후 돌아오면 새 구성 초안을 폼에 채운다. 자동으로 저장하지는 않는다.
@@ -68,45 +51,39 @@ export function PcNewPage() {
     return saved !== null && saved.pcId === null ? saved.request : null
   })
   const [formKey, setFormKey] = useState(0)
-  const [restored, setRestored] = useState(() => pageStateStore().has(`${pcStateKey(null)}parts`))
   const reset = () => {
     clearDraftFor(null)
     pageStateStore().clearPrefix(pcStateKey(null))
     setDraft(null)
-    setRestored(false)
     setFormKey((key) => key + 1)
     navigate(plannerStepPath(window.location.hash, 1))
   }
 
   return (
-    <>
-      {(draft !== null || restored) && <RestoredDraftNotice onReset={reset} />}
-      <PcForm
-        key={formKey}
-        initial={draft ?? { name: '', parts: [] }}
-        submitLabel="구성 저장 →"
-        visual
-        head={<>
-          <p className="eyebrow">&gt; CONFIGURE YOUR BUILD</p>
-          <h1>부품을 하나씩, 정확하게.</h1>
-          <p className="muted">모델명을 직접 입력하거나 카탈로그에서 검색하세요. 카탈로그에서 고른 부품은 호환성까지 함께 검사합니다.
-            로그인 없이 작성하고, 계정에 저장할 때만 로그인합니다.</p>
-        </>}
-        onReset={() => {
-          if (window.confirm('작성 중인 구성을 초기화할까요? 계정에 저장된 PC는 삭제되지 않습니다.')) reset()
-        }}
-        onCancel={() => navigate(paths.list())}
-        onSubmit={(request) => saveOrAskLogin(request, null, async () => {
-          const cache = pageStateStore()
-          const snapshot = cache.capturePrefix(pcStateKey(null))
-          const pc = await pcRepository.create(request)
-          clearSavedDraftFor(null, request)
-          cache.clearPrefixIfUnchanged(pcStateKey(null), snapshot)
-          // 서버 저장은 계속될 수 있지만, 이미 떠난 화면의 응답으로 현재 화면을 바꾸지 않는다.
-          if (mounted.current) navigate(paths.detail(pc.id))
-        })}
-      />
-    </>
+    <PcForm
+      key={formKey}
+      initial={draft ?? { name: '', parts: [] }}
+      submitLabel="내 PC에 저장"
+      visual
+      fromLogin={draft !== null}
+      head={<>
+        <h1>현재 PC 구성</h1>
+        <p className="muted">알고 있는 부품만 입력하세요. 로그인 없이 진단할 수 있어요.</p>
+      </>}
+      onReset={() => {
+        if (window.confirm('작성 중인 구성을 초기화할까요? 계정에 저장된 PC는 삭제되지 않습니다.')) reset()
+      }}
+      onCancel={() => navigate(paths.list())}
+      onSubmit={(request) => saveOrAskLogin(request, null, async () => {
+        const cache = pageStateStore()
+        const snapshot = cache.capturePrefix(pcStateKey(null))
+        const pc = await pcRepository.create(request)
+        clearSavedDraftFor(null, request)
+        cache.clearPrefixIfUnchanged(pcStateKey(null), snapshot)
+        // 서버 저장은 계속될 수 있지만, 이미 떠난 화면의 응답으로 현재 화면을 바꾸지 않는다.
+        if (mounted.current) navigate(paths.detail(pc.id))
+      })}
+    />
   )
 }
 
@@ -120,7 +97,7 @@ export function PcEditPage({ id }: { id: number }) {
     return saved !== null && saved.pcId === id ? saved.request : null
   })
   const [formKey, setFormKey] = useState(0)
-  const [restored, setRestored] = useState(() => pageStateStore().has(`${pcStateKey(id)}parts`))
+  const restored = pageStateStore().has(`${pcStateKey(id)}parts`)
 
   if (query.status === 'loading') {
     return <p className="muted" role="status">PC 구성을 불러오는 중…</p>
@@ -152,40 +129,34 @@ export function PcEditPage({ id }: { id: number }) {
   }
 
   return (
-    <>
-      {(draft !== null || restored) && (
-        <RestoredDraftNotice
-          onReset={() => {
-            clearDraftFor(id)
-            pageStateStore().clearPrefix(pcStateKey(id))
-            setDraft(null)
-            setRestored(false)
-            setFormKey((key) => key + 1)
-            navigate(plannerStepPath(window.location.hash, 1))
-          }}
-        />
-      )}
-      <PcForm
-        key={formKey}
-        initial={draft ?? pc}
-        pcId={pc.id}
-        submitLabel="저장"
-        visual
-        head={<>
-          <a href={paths.detail(pc.id)} className="back-link">← {pc.name}</a>
-          <p className="eyebrow">&gt; EDIT YOUR BUILD</p>
-          <h1>PC 수정</h1>
-        </>}
-        onCancel={() => navigate(paths.detail(pc.id))}
-        onSubmit={(request) => saveOrAskLogin(request, pc.id, async () => {
-          const cache = pageStateStore()
-          const snapshot = cache.capturePrefix(pcStateKey(pc.id))
-          await pcRepository.update(pc.id, request)
-          clearSavedDraftFor(pc.id, request)
-          cache.clearPrefixIfUnchanged(pcStateKey(pc.id), snapshot)
-          if (mounted.current) navigate(paths.detail(pc.id))
-        })}
-      />
-    </>
+    <PcForm
+      key={formKey}
+      initial={draft ?? pc}
+      pcId={pc.id}
+      submitLabel="변경 사항 저장"
+      visual
+      fromLogin={draft !== null}
+      onReset={() => {
+        if (!window.confirm('작성 중인 변경을 버리고 저장된 PC 구성으로 되돌릴까요?')) return
+        clearDraftFor(id)
+        pageStateStore().clearPrefix(pcStateKey(id))
+        setDraft(null)
+        setFormKey((key) => key + 1)
+        navigate(plannerStepPath(window.location.hash, 1))
+      }}
+      head={<>
+        <a href={paths.detail(pc.id)} className="back-link">← {pc.name}</a>
+        <h1>PC 수정</h1>
+      </>}
+      onCancel={() => navigate(paths.detail(pc.id))}
+      onSubmit={(request) => saveOrAskLogin(request, pc.id, async () => {
+        const cache = pageStateStore()
+        const snapshot = cache.capturePrefix(pcStateKey(pc.id))
+        await pcRepository.update(pc.id, request)
+        clearSavedDraftFor(pc.id, request)
+        cache.clearPrefixIfUnchanged(pcStateKey(pc.id), snapshot)
+        if (mounted.current) navigate(paths.detail(pc.id))
+      })}
+    />
   )
 }

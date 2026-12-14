@@ -160,7 +160,13 @@ export function formatOtherSpecs(part: PartInput): string[] {
   return Object.entries(part.specs)
     // 용량·VRAM은 행의 입력칸에서 따로 보여 준다.
     .filter(([key]) => key !== 'capacityBytes' && key !== 'vramBytes')
-    .map(([key, value]) => `${key}: ${value === null ? '미확인' : String(value)}`)
+    .map(([key, value]) => {
+      if (part.type === 'CPU') {
+        if (key === 'cores') return value === null ? '코어 수 미확인' : `${value}코어`
+        if (key === 'logicalProcessors') return value === null ? '스레드 수 미확인' : `${value}스레드`
+      }
+      return `${key}: ${value === null ? '미확인' : String(value)}`
+    })
 }
 
 // 입력 화면용: 부품 종류마다 최소 한 줄이 보이도록 빈 항목을 채우고, 종류 순서로 정렬한다.
@@ -192,6 +198,30 @@ export function toPartInputs(drafts: PartDraft[]): PartInput[] {
       ...(draft.recognitionLevel !== undefined ? { recognitionLevel: draft.recognitionLevel } : {}),
       specs: draft.specs,
     }))
+}
+
+// 이름을 적기 전에도 수량과 용량을 입력할 수 있다. 이 값들은 이름 없이 전송되지 않는다.
+export function isUnnamedPart(draft: PartDraft): boolean {
+  return getPartStatus(draft) === 'empty' && (draft.quantity !== 1 || draft.specs.capacityBytes != null)
+}
+
+// 임시 상태에 빈 슬롯만 있거나 저장한 원본 그대로라면 복원 안내를 띄우지 않는다.
+// 행의 임의 key·편집 표시·서버의 종류 정렬 순서는 비교에서 제외한다.
+export function hasRestoredEdits(original: PartInput[], drafts: PartDraft[]): boolean {
+  if (drafts.some(isUnnamedPart)) return true
+  const current = toPartInputs(drafts)
+  if (current.length !== original.length) return true
+  const baseline = PART_TYPES.flatMap(({ type }) => partsOfType(original, type))
+  return current.some((part, index) => {
+    const saved = baseline[index]
+    return !saved || part.type !== saved.type || part.displayName !== saved.displayName.trim() ||
+      part.rawName !== saved.rawName || part.quantity !== saved.quantity || part.source !== saved.source ||
+      part.matchStatus !== saved.matchStatus || part.catalogProductId !== saved.catalogProductId ||
+      (part.catalogModelId ?? null) !== (saved.catalogModelId ?? null) ||
+      (part.recognitionLevel ?? null) !== (saved.recognitionLevel ?? null) ||
+      Object.keys(part.specs).length !== Object.keys(saved.specs).length ||
+      Object.entries(part.specs).some(([key, value]) => value !== saved.specs[key])
+  })
 }
 
 // 공통 규격의 입력 제한. 서버도 같은 규칙으로 검증한다.

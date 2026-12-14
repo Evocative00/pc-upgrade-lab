@@ -7,7 +7,9 @@ import {
 import type { CompatibilityState } from '../src/features/builder/useCompatibility.ts'
 import type { PartType } from '../src/features/pc-scan/types.ts'
 import type { PartDraft } from '../src/features/pc/types.ts'
-import { compatCounts, compatibilityPairs, summarizePlanCompatibility } from '../src/features/planner/planCompatibility.ts'
+import {
+  compatCounts, compatibilityAssessment, compatibilityPairs, summarizePlanCompatibility, summarizeReplacementCompatibility,
+} from '../src/features/planner/planCompatibility.ts'
 import type { ScoredProduct, UpgradePlan } from '../src/features/planner/upgradeRecommendation.ts'
 
 const result = (checks: [string, 'COMPATIBLE' | 'NEEDS_CHECK' | 'INCOMPATIBLE', string, string[]?][]): CompatibilityResult => ({
@@ -180,4 +182,90 @@ test('진행·오류·결과 초기화 중에는 지난 판정을 표시하지 �
     assert.deepEqual(summary.unlinked, ['RAM'])
     assert.deepEqual(summary.missing, ['MOTHERBOARD', 'GPU', 'PSU', 'CASE'])
   }
+})
+
+const linked = [draft('CPU', 'cpu'), draft('MOTHERBOARD', 'board'), draft('RAM', 'ram'),
+  draft('GPU', 'gpu'), draft('PSU', 'psu'), draft('CASE', 'case')]
+const passed = [
+  check('CPU_SOCKET', 'COMPATIBLE', ['cpuProductId', 'motherboardProductId']),
+  check('CPU_BIOS', 'COMPATIBLE', ['cpuProductId', 'motherboardProductId']),
+  check('MOTHERBOARD_RAM_TYPE_0', 'COMPATIBLE', ['motherboardProductId', 'ram[0].catalogProductId']),
+  check('GPU_PSU_WATTAGE', 'COMPATIBLE', ['gpuProductId', 'psuProductId']),
+  check('GPU_CASE_LENGTH', 'COMPATIBLE', ['gpuProductId', 'caseProductId']),
+]
+
+function assess(drafts: PartDraft[], state: CompatibilityState) {
+  const base = compatibilityAssessment(summarizePlanCompatibility(drafts, plan, state))
+  const alternative = compatibilityAssessment(summarizeReplacementCompatibility(drafts, ['cpu', 'board'], state))
+  assert.deepEqual(base, alternative)
+  assert.doesNotMatch(base.detail, /[\r\n]/)
+  return base
+}
+
+test('공통 호환 요약은 비호환을 먼저 알리고, 확인 사항 중 BIOS를 우선한다', () => {
+  const pending = [
+    check('RAM_MODULE_FEATURES_0', 'NEEDS_CHECK', ['ram'], 'ECC 조건을 확인하세요.'),
+    check('CPU_BIOS', 'NEEDS_CHECK', ['cpuProductId', 'motherboardProductId'], '현재 BIOS 버전을 확인하세요.'),
+  ]
+  assert.deepEqual(assess(linked, done(linked, pending)), {
+    tone: 'caution', title: '확인 필요 2건', detail: '현재 BIOS 버전을 확인하세요.',
+  })
+  const incompatible = [
+    check('GPU_CASE_LENGTH', 'INCOMPATIBLE', ['gpuProductId', 'caseProductId'], '그래픽카드가\n너무 깁니다.'),
+    check('GPU_PSU_WATTAGE', 'INCOMPATIBLE', ['gpuProductId', 'psuProductId'], '최소 출력 미달'),
+  ]
+  assert.deepEqual(assess(linked, done(linked, [...pending, ...incompatible])), {
+    tone: 'danger', title: '비호환 2건', detail: '그래픽카드가 너무 깁니다.',
+  })
+  assert.match(assess(linked, done(linked, [pending[0]])).detail, /ECC/)
+})
+
+test('공통 호환 요약은 제조사 자료 부족을 호환 통과로 표시하지 않는다', () => {
+  const gap = { ...check('CPU_RAM_CAPACITY', 'NEEDS_CHECK', ['cpuProductId', 'ram']),
+    requiredInformation: ['cpuMemorySupport.maxMemoryBytes'] }
+  const assessment = assess(linked, done(linked, [...passed, gap]))
+  assert.equal(assessment.tone, 'caution')
+  assert.equal(assessment.title, '자료 부족 1건')
+  assert.match(assessment.detail, /CPU.*최대 메모리/)
+  const mixed = assess(linked, done(linked, [gap, check('CPU_BIOS', 'NEEDS_CHECK', [], 'BIOS 확인 필요')]))
+  assert.equal(mixed.title, '확인 필요 1건')
+  assert.match(mixed.detail, /BIOS/)
+})
+
+test('공통 호환 요약은 미연결·미입력·검사 누락을 구분하고 검사 범위만 안내한다', () => {
+  const unlinked = [draft('CPU', null), ...linked.slice(1)]
+  const link = assess(unlinked, done(unlinked, [check('CPU_CATALOG_LINK', 'NEEDS_CHECK', ['cpuProductId'])]))
+  assert.match(link.detail, /CPU.*카탈로그.*연결/)
+  const empty = [...linked.slice(0, 4), { ...draft('PSU', null), displayName: ' ' }]
+  const summary = summarizePlanCompatibility(empty, plan, done(empty, passed.slice(0, 3)))
+  assert.deepEqual(summary.unlinked, [])
+  assert.deepEqual(summary.missing, ['PSU', 'CASE'])
+  assert.equal(summary.byIndex.at(-1), null)
+  const missing = assess(empty, summary.state)
+  assert.equal(missing.tone, 'caution')
+  assert.match(missing.detail, /파워.*입력/)
+  assert.equal(assess(linked, done(linked, passed.slice(0, -1))).title, '일부 검사 제외')
+  assert.equal(assess(linked, done(linked, passed.slice(1))).title, '소켓 확인 필요')
+  const complete = assess([...linked, draft('STORAGE', 'ssd')], done(linked, passed))
+  assert.equal(complete.tone, 'good')
+  assert.equal(complete.title, '검사 항목 호환')
+  assert.match(complete.detail, /저장장치.*별도 확인/)
+})
+
+test('공통 호환 요약은 검사 전·진행·오류·빈 결과를 호환이나 비호환으로 단정하지 않는다', () => {
+  assert.equal(assess(linked, { status: 'idle' }).title, '검사 전')
+  assert.equal(assess(linked, { status: 'loading' }).title, '검사 중…')
+  const failure = assess(linked, { status: 'error', message: '연결 오류' })
+  assert.equal(failure.tone, 'caution')
+  assert.equal(failure.title, '검사 실패')
+  assert.match(failure.detail, /다시 검사/)
+  const empty = assess(linked, done(linked))
+  assert.equal(empty.tone, 'neutral')
+  assert.equal(empty.title, '검사 결과 없음')
+})
+
+test('파워 요구 출력 이상이라는 안내에는 전체 시스템 전력 여유까지 일치한다는 표현을 붙이지 않는다', () => {
+  const notice = '공표 요구 출력 이상입니다. 전체 PC 전력 여유는 별도 확인이 필요합니다.'
+  const pairs = compatibilityPairs(result([['GPU_PSU_WATTAGE', 'COMPATIBLE', '정격 750 W: ' + notice]]), [], true)
+  assert.equal(pairs[0].reason, notice)
 })
