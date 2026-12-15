@@ -11,15 +11,16 @@ export type CompatibilityState =
   | { status: 'done'; result: CompatibilityResult }
   | { status: 'error'; message: string }
 
-export type CompatibilityOptions = { delayMs?: number; reuseSuccess?: boolean }
+export type CompatibilityOptions = { delayMs?: number; reuseSuccess?: boolean; retryKey?: number }
 const MAX_SUCCESS_RESULTS = 8
 
 // 편집 중에는 입력이 멈출 때까지 기다리고, 추천 플랜처럼 선택한 구성은 바로 검사할 수 있다.
 export function useCompatibility(drafts: PartDraft[], enabled: boolean,
-  { delayMs = 300, reuseSuccess = false }: CompatibilityOptions = {}): CompatibilityState {
+  { delayMs = 300, reuseSuccess = false, retryKey = 0 }: CompatibilityOptions = {}): CompatibilityState {
   const request = enabled ? buildCompatibilityRequest(drafts) : null
   const localChecks = enabled ? localCompatibilityChecks(drafts) : []
-  const inputKey = request || localChecks.length > 0 ? JSON.stringify({ request, localChecks }) : null
+  // 재시도도 입력 변경과 같은 취소·응답 순서 보호를 거친다. 서버에는 request만 보낸다.
+  const inputKey = request || localChecks.length > 0 ? JSON.stringify({ request, localChecks, retryKey }) : null
   const [state, setState] = useState<{
     key: string | null; value: CompatibilityState; successes: { key: string; result: CompatibilityResult }[]
   }>({ key: null, value: { status: 'idle' }, successes: [] })

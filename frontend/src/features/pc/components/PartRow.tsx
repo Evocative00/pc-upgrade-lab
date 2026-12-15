@@ -45,11 +45,11 @@ type Props = {
   onRemove?: () => void
   // 있으면 행 안의 검색 창 대신 구성 화면의 검색 창을 연다.
   onSearch?: () => void
-  // 호환성 검사에서 불가 판정을 받은 이유. 있으면 빨간 테두리와 경고를 표시한다.
-  warnings?: string[]
+  // 실제 충돌이 있는 행에서만 공통 보고서로 이동한다.
+  conflictReportId?: string
 }
 
-export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onSearch, warnings = [] }: Props) {
+export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onSearch, conflictReportId }: Props) {
   const nameId = useId()
   const quantityId = useId()
   const capacityId = useId()
@@ -63,7 +63,7 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
   const otherSpecs = formatOtherSpecs(draft)
 
   return (
-    <div className={`part-row part-row--${status}${warnings.length > 0 ? ' part-row--invalid' : ''}`}>
+    <div className={`part-row part-row--${status}`} data-part-key={draft.key}>
       <div className="part-row__head">
         <svg className="part-row__icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"
           fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -72,6 +72,13 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
         <label htmlFor={nameId} className="part-row__label">
           {label}
         </label>
+        {conflictReportId && (
+          <button id={`${nameId}-conflict`} type="button" className="part-row__action part-row__conflict"
+            aria-controls={conflictReportId} aria-label={`${label} 비호환 사유 보기`} title="비호환 사유 보기"
+            onClick={() => document.getElementById(conflictReportId)?.focus()}>
+            비호환
+          </button>
+        )}
         {unnamed ? <span className="badge badge--manual">입력 중</span> : <PartStatusBadge status={status} />}
         {(draft.matchStatus === 'MATCHED' || draft.catalogModelId) && (
           <button
@@ -97,7 +104,7 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
           id={nameId}
           value={draft.displayName}
           maxLength={255}
-          aria-describedby={unnamed ? `${nameId}-hint` : undefined}
+          aria-describedby={unnamed ? `${nameId}-hint` : conflictReportId ? `${nameId}-conflict` : undefined}
           placeholder="모델명 직접 입력"
           onChange={(event) => onChange(clearStaleVram(draft, renameDraft(draft, event.target.value)))}
         />
@@ -195,12 +202,6 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
           {draft.rawName !== null && otherSpecs.length > 0 && ' · '}
           {otherSpecs.join(', ')}
         </p>
-      )}
-
-      {warnings.length > 0 && (
-        <ul role="alert" className="part-row__warnings error">
-          {warnings.map((message) => <li key={message}>호환성 문제: {message}</li>)}
-        </ul>
       )}
 
       {pickerOpen && (

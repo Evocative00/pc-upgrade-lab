@@ -9,10 +9,12 @@ import { getPartStatus } from '../pc/partDraft.ts'
 import type { PartDraft } from '../pc/types.ts'
 import {
   applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
-  shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, type PickTarget, type SlotId,
+  shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, slotOfDraft, type PickTarget, type SlotId,
 } from './buildSlots.ts'
 import { CaseView, type SlotView } from './CaseView.tsx'
-import type { CompatibilityStatus } from './compatibility.ts'
+import { incompatibleByDraft } from './compatibility.ts'
+import { buildCompatibilityGuide, compatibilityScope, type CompatibilityGuide, type GuideItem } from './compatibilityGuide.ts'
+import { CompatibilityReport } from './CompatibilityReport.tsx'
 import { useCatalogDetails, type DetailEntry } from './useCatalogDetails.ts'
 import type { CompatibilityState } from './useCompatibility.ts'
 import './pc-builder.css'
@@ -27,62 +29,84 @@ type Props = {
   target: PickTarget | null
   onTarget: (target: PickTarget | null) => void
   compatibility: CompatibilityState
-  // 불가 판정을 받은 부품 행 key → 경고 문구
-  warnings: Map<string, string[]>
+  compatibilityId: string
+  onRetry: () => void
   // 왼쪽 칸에 넣을 부품 입력란 (PC 입력 폼의 '부품 구성')
   children: ReactNode
   // 구성 요약에서 진단 조건으로 이동한다.
   nextStep: ReactNode
 }
 
-// 호환성 3단계. 검사 결과가 없을 때는 어느 단계도 켜지 않는다(양호로 보이지 않게).
-const STEPS: { status: CompatibilityStatus; icon: string; label: string }[] = [
-  { status: 'COMPATIBLE', icon: '✓', label: '호환' },
-  { status: 'NEEDS_CHECK', icon: '!', label: '확인 필요' },
-  { status: 'INCOMPATIBLE', icon: '✕', label: '불가' },
-]
-const ORDER: Record<CompatibilityStatus, number> = { INCOMPATIBLE: 0, NEEDS_CHECK: 1, COMPATIBLE: 2 }
+function partLabel(drafts: PartDraft[], type: PartDraft['type'], current?: PartDraft) {
+  const rows = drafts.filter(row => row.type === type)
+  const number = current ? rows.indexOf(current) + 1 : rows.length + 1
+  return getPartTypeInfo(type).label + (rows.length > 1 || number > 1 ? ` ${number}` : '')
+}
 
-function CompatibilityPanel({ state }: { state: CompatibilityState }) {
-  const current = state.status === 'done' ? state.result.status : null
-  const checks = state.status === 'done' ? state.result.checks : []
-  const stateLabel = state.status === 'done' ? STEPS.find((step) => step.status === current)!.label
-    : { idle: '미검사', loading: '검사 중', error: '검사 실패' }[state.status]
-  return (
-    <section className="builder-card compat" aria-label="호환성 체크">
-      <div className="builder-card__head">
-        <h3>호환성 체크</h3>
-        <span className="builder-card__tag" data-status={current} role="status">{stateLabel}</span>
-      </div>
-      {/* 검사 결과가 없으면 수를 비워 둔다(0건 = 양호로 보이지 않게). */}
-      <ol className="compat__steps">
-        {STEPS.map((step) => (
-          <li key={step.status} className={`compat__step compat__step--${step.status.toLowerCase()}`}
-            aria-current={current === step.status ? 'step' : undefined}>
-            <strong>{state.status === 'done' ? checks.filter((check) => check.status === step.status).length : '—'}</strong>
-            {step.label}
-          </li>
-        ))}
-      </ol>
-      {state.status === 'error' && <p className="error" role="alert">{state.message}</p>}
-      {state.status === 'done' && (
-        <ul className="compat__checks">
-          {[...state.result.checks].sort((a, b) => ORDER[a.status] - ORDER[b.status]).map((check, index) => (
-            <li key={`${check.code}-${index}`} className={`compat__check compat__check--${check.status.toLowerCase()}`}>
-              <span aria-hidden="true">{STEPS.find((step) => step.status === check.status)!.icon}</span>
-              <span>{check.message}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state.status === 'idle' && <p className="muted">검색에서 제품을 연결하면 호환성을 검사합니다.</p>}
-      <details className="builder-guide">
-        <summary>검사 범위</summary>
-        <p>CPU·메인보드·RAM 규격과 그래픽카드·파워·케이스의 장착 및 전원 조건을 확인합니다.</p>
-        <p>저장장치·쿨러, 그래픽 슬롯·전원 연결과 전체 PC 동작은 별도 확인이 필요합니다.</p>
-      </details>
-    </section>
-  )
+// 동일 부품을 변경하는 버튼은 첫 사유에만 배치한다. 렌더링 순서와 무관하게 매번 같은 결과를 만든다.
+function reportActions(drafts: PartDraft[], guide: CompatibilityGuide, onTarget: Props['onTarget']) {
+  const buttons = new Map<GuideItem, ReactNode>()
+  const offered = new Set<string>()
+
+  function openPicker(draft: PartDraft, verb: string) {
+    return (
+      <button type="button" key={draft.key} className="builder__compat-action" aria-haspopup="dialog"
+        onClick={() => onTarget({ slot: slotOfDraft(drafts, draft), draftKey: draft.key })}>
+        {partLabel(drafts, draft.type, draft)} {verb}
+      </button>
+    )
+  }
+
+  function review(item: GuideItem, draft: PartDraft, quantity: boolean) {
+    const key = `${quantity ? 'quantity' : 'input'}:${draft.key}`
+    if (offered.has(key)) return
+    offered.add(key)
+    const selector = quantity ? 'input[type="number"]' : 'input'
+    buttons.set(item, (
+      <button type="button" className="builder__compat-action" onClick={() =>
+        document.querySelector<HTMLInputElement>(`[data-part-key="${CSS.escape(draft.key)}"] ${selector}`)?.focus()}>
+        {partLabel(drafts, draft.type, draft)} {quantity ? '수량 확인' : '입력 확인'}
+      </button>
+    ))
+  }
+
+  // 개별 RAM의 검사 인덱스는 수량 오류 행을 제외한 요청 순서로 해석한다.
+  for (const item of guide.conflicts) {
+    const affected = incompatibleByDraft(drafts, { status: 'INCOMPATIBLE', checks: item.checks })
+    const rows = drafts.filter(row => affected.has(row.key))
+    const ram = rows.find(row => row.type === 'RAM')
+    if (ram && item.checks.some(check => check.affectedFields.includes('ram'))) {
+      review(item, ram, true)
+      continue
+    }
+    const choices = rows.filter(row => !offered.has(`pick:${row.key}`))
+    if (choices.length) {
+      choices.forEach(row => offered.add(`pick:${row.key}`))
+      buttons.set(item, <span className="builder__compat-actions">{choices.map(row => openPicker(row, '변경'))}</span>)
+    }
+  }
+
+  // 수량·중복 입력은 폼에서 바로 고칠 수 있다. BIOS나 케이블 등의 확인 사항에는 교체를 권하지 않는다.
+  for (const item of guide.actions) {
+    const { code } = item.checks[0]
+    const row = drafts.find(draft => getPartStatus(draft) !== 'empty' &&
+      (code === `${draft.type}_SELECTION` || code === `${draft.type}_QUANTITY` ||
+        (draft.type === 'RAM' && (code === 'RAM_SELECTION_COUNT' || code === `RAM_QUANTITY_${draft.key}`))))
+    if (row) review(item, row, code.startsWith('RAM_QUANTITY_'))
+  }
+
+  const { waiting } = guide
+  if (waiting) {
+    for (const type of waiting.types) {
+      const rows = drafts.filter(draft => draft.type === type)
+      const missing = rows.find(row => !row.catalogProductId && getPartStatus(row) !== 'empty')
+        ?? rows.find(row => getPartStatus(row) === 'empty')
+      if (!missing || offered.has(`pick:${missing.key}`)) continue
+      buttons.set(waiting, openPicker(missing, getPartStatus(missing) === 'empty' ? '선택' : '상품 연결'))
+      break
+    }
+  }
+  return buttons
 }
 
 // 메인보드 기준 포트·슬롯 정보. 카탈로그에 있는 제원만 보여 주고, 자료가 없는 항목은 미확인으로 둔다.
@@ -118,8 +142,11 @@ function BoardPorts({ productId, entry, onRetry }: {
 }
 
 // 2D 구성 화면: 부품 구성 입력 | 케이스 그림 | 요약·상태·현재 상품가. 내용은 PC 입력 폼의 부품 항목과 같은 데이터다.
-export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget, onTarget, compatibility, warnings, children, nextStep }: Props) {
+export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget, onTarget,
+  compatibility, compatibilityId, onRetry, children, nextStep }: Props) {
   const slots = assignSlots(drafts)
+  const guide = buildCompatibilityGuide(compatibility, compatibilityScope(drafts))
+  const actions = reportActions(drafts, guide, onTarget)
   const named = drafts.filter((draft) => getPartStatus(draft) !== 'empty')
   const catalogIds = named.flatMap((draft) => draft.catalogProductId ?? [])
   const { entries: details, retry, refreshAll } = useCatalogDetails(catalogIds)
@@ -139,12 +166,9 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
   // 검색 대상 행을 지우거나 재스캔한 뒤에는 이전 검색 결과를 다른 행에 적용하지 않는다.
   const target = savedTarget && resolvePickTarget(drafts, savedTarget)
   const targetType = target && slotInfo(target.slot).type
-  const rows = drafts.filter(draft => draft.type === targetType)
-  const current = rows.find(draft => draft.key === target?.draftKey)
+  const current = drafts.find(draft => draft.type === targetType && draft.key === target?.draftKey)
   const activeTarget = target && (target.draftKey === null || current) ? target : null
-  const rowNumber = current ? rows.indexOf(current) + 1 : rows.length + 1
-  const numbered = rows.length > 1 || rowNumber > 1
-  const activeLabel = targetType && `${getPartTypeInfo(targetType).label}${numbered ? ` ${rowNumber}` : ''}`
+  const activeLabel = targetType && partLabel(drafts, targetType, current)
 
   function choose(product: CatalogProduct) {
     if (!activeTarget) return
@@ -227,7 +251,9 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
             </div>
             {nextStep}
           </div>
-          <CompatibilityPanel state={compatibility} />
+          <section id={compatibilityId} className="builder-card builder__compat" tabIndex={-1} aria-label="호환성">
+            <CompatibilityReport guide={guide} onRetry={onRetry} renderItemAction={item => actions.get(item)} />
+          </section>
           {named.length > 0 && <details className="builder-card builder__items">
             <summary>부품별 가격
               {failedLookups > 0 ? <span className="error">조회 실패 {failedLookups}건</span>
@@ -244,7 +270,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
                   : detail ? formatProjectPrice(detail.product)
                     : entry?.status === 'error' ? `가격·제원 조회 실패: ${entry.message}` : '가격·제원 불러오는 중'
                 return (
-                  <div key={draft.key} className={`builder__row builder__row--${getPartStatus(draft)}${warnings.has(draft.key) ? ' builder__row--invalid' : ''}`}
+                  <div key={draft.key} className={`builder__row builder__row--${getPartStatus(draft)}`}
                     title={`${draft.displayName} · ${state}`}>
                     <dt>{label}{draft.quantity > 1 && ` ×${draft.quantity}`}</dt>
                     <dd className="builder__name">{shortPartName(draft.type, draft.displayName)}</dd>
@@ -255,9 +281,6 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
                           : <span aria-hidden="true">{draft.catalogProductId ? '…' : '—'}</span>}
                       {!detail && <span className="visually-hidden">{state}</span>}
                     </dd>
-                    {warnings.get(draft.key)?.map((message) => (
-                      <dd key={message} className="builder__row-warning error">⚠ {message}</dd>
-                    ))}
                   </div>
                 )
               })}

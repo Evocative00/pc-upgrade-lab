@@ -1,3 +1,5 @@
+@import './features/builder/compatibility-report.css';
+
 :root {
   --radius-panel: 8px;
   --page-title: 28px;

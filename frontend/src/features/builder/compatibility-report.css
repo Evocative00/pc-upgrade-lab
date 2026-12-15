@@ -1,0 +1,83 @@
+/* 구성 화면에서는 좁은 요약 열, 추천에서는 최종 구성 표 아래에 놓인다. */
+.compat-report {
+  display: grid;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+
+  .link-button { font-size: 13px; }
+  p { margin: 0; }
+}
+
+.compat-report__head {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+
+  h3 { font-size: 16px; line-height: 24px; color: var(--text-h); margin: 0; }
+  strong { display: inline-flex; align-items: center; gap: 7px; }
+  strong::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .is-good { color: var(--linked); }
+  .is-danger { color: var(--danger); }
+  .is-caution { color: var(--manual); }
+  .is-neutral { color: var(--text); font-weight: 550; }
+}
+
+.compat-report__secondary { color: var(--manual); margin-top: 4px; }
+
+.compat-report__list {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 10px;
+  list-style: none;
+  color: var(--text-h);
+  li { padding-inline-start: 12px; border-inline-start: 2px solid var(--manual); }
+  &.is-conflict li { border-color: var(--danger); }
+}
+
+.compat-report__next, .compat-report__list li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.compat-report__details {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  margin-top: 2px;
+
+  summary {
+    cursor: pointer;
+    padding-top: 10px;
+    color: var(--text-h);
+    font-weight: 600;
+    span { font-weight: 400; color: var(--text); }
+  }
+  summary:hover { color: var(--accent); }
+  &[open] summary { padding-bottom: 10px; }
+}
+
+.compat-report__record {
+  display: grid;
+  gap: 8px;
+  strong { color: var(--text-h); }
+  ul { margin: 2px 0; padding-inline-start: 1.25em; }
+  li + li { margin-top: 4px; }
+  > p:last-child { border-top: 1px solid var(--border); padding-top: 10px; }
+}
+
+@container (min-width: 600px) {
+  .compat-report__head { justify-content: start; gap: 18px; }
+  .compat-report__list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+}

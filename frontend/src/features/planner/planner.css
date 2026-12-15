@@ -163,9 +163,6 @@
 .planner-internal-tier { display: grid; justify-items: start; align-content: start; gap: 4px; min-width: 0; padding: 14px 0; border-block: 1px solid var(--border); font-size: 14px; }
 .planner-internal-tier > span:not(.planner-verdict) { overflow-wrap: anywhere; }
 .planner-internal-tier > small { color: var(--text); font-size: 13px; line-height: 1.55; }
-.planner-check-list { list-style: none; padding: 0; margin: 16px 0 0; }
-.planner-check-list li { padding: 12px 0; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 16px; }
-.planner-check-list li span { color: var(--text); font-size: 13px; text-align: right; }
 .planner-shell > .planner-actions { margin-top: 18px; }
 
 @keyframes planner-reveal { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
@@ -176,8 +173,6 @@
   .planner-card { padding: 16px; }
   .planner-goal-pair, .planner-workloads, .planner-part-grid, .planner-internal-tier-grid { grid-template-columns: 1fr; }
   .planner-steps { justify-content: flex-start; }
-  .planner-check-list li { flex-direction: column; gap: 4px; }
-  .planner-check-list li span { text-align: left; }
 }
 .planner-frame-value { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
 .planner-frame-preview { display: grid; gap: 4px; margin-top: 16px; padding: 10px 14px; border-left: 2px solid var(--accent); background: var(--accent-bg); font-size: 13px; }
@@ -185,7 +180,7 @@
 /* 추천 플랜: 우선순위 탭 · 부품 선택 · 추천 제품 */
 .planner-price-line small { color: var(--text); font-size: 13px; }
 .planner-price-line { display: inline-grid; max-width: 320px; justify-items: end; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-/* 호환성 상세: 최종 구성 부품별 검사 상태 */
+/* 교체 대안의 조회 및 검사 실패 */
 .planner-compat-action { display: grid; gap: 10px; justify-items: start; margin: 8px 0 16px; padding: 14px 16px; border-left: 3px solid var(--danger); }
 .planner-compat-action p { margin: 0; color: var(--text-h); }
 
@@ -276,36 +271,3 @@
 .platform-products small { display: block; font-size: 13px; }
 .platform-controls { justify-content: flex-end; }
 .platform-controls:empty { display: none; }
-.planner-compat-scope { margin: 12px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.7; color: var(--text); }
-/* 호환성 요약: 상태별 개수 4칸 · 부품 조합 목록 · 부품 줄 상태 점 */
-.planner-compat-loading { margin: 12px 0; }
-.planner-compat-summary { display: grid; gap: 12px; margin: 16px 0 12px; padding-block: 14px; border-top: 1px solid var(--border); }
-.planner-compat-summary.is-bad { border-color: var(--danger); }
-.planner-compat-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.planner-compat-count { display: flex; gap: 10px; padding: 4px 16px; align-items: center; justify-content: space-between; }
-.planner-compat-count + .planner-compat-count { border-left: 1px solid var(--border); }
-.planner-compat-count span { font-size: 13px; }
-.planner-compat-count strong { font: 700 19px var(--mono); }
-.planner-compat-count--pass { color: var(--linked); }
-.planner-compat-count--unknown { color: var(--manual); }
-.planner-compat-count--fail { color: var(--danger); }
-.planner-compat-count.is-zero { color: var(--text); font-weight: 400; }
-.planner-compat-pairs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
-.planner-compat-pairs li { display: grid; grid-template-columns: 22px 170px minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 12px; font-size: 14px; color: var(--text-h); }
-.planner-compat-pairs li + li { border-top: 1px solid var(--border); }
-.planner-compat-pairs small { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
-.planner-compat-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 800; }
-.planner-compat-pairs .is-pass .planner-compat-icon { background: var(--linked-bg); color: var(--linked); }
-.planner-compat-pairs .is-unknown .planner-compat-icon { background: var(--manual-bg); color: var(--manual); }
-.planner-compat-pairs .is-fail { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-.planner-compat-pairs .is-fail .planner-compat-icon { background: var(--danger); color: #fff; }
-.planner-compat-pairs .is-fail small, .planner-compat-pairs .is-fail span:not(.planner-compat-icon) { color: var(--danger); }
-@container (max-width: 720px) {
-  .planner-compat-pairs li { grid-template-columns: 22px minmax(0, 1fr); }
-  .planner-compat-pairs small { grid-column: 2; }
-}
-/* 참고: 카탈로그 자료가 없어 판단하지 못한 항목. 문제가 아니므로 차분한 회색으로 둔다. */
-.planner-compat-count--info { color: var(--text); }
-.planner-compat-pairs .is-info .planner-compat-icon { background: var(--code-bg); color: var(--text); font-style: italic; }
-.planner-verdict--info { color: var(--text); background: var(--code-bg); }
-@container (max-width: 580px) { .planner-compat-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

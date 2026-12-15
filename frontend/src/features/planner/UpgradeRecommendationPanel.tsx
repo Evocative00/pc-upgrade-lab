@@ -137,7 +137,7 @@ function PlanResults(props: RecommendationProps & {
     onExclude, onLinkParts, onRetryCompatibility, metricKey, onMetric } = props
   const heading = useRef<HTMLHeadingElement>(null)
   const summary = useRef<HTMLElement>(null)
-  const checks = useRef<HTMLDetailsElement>(null)
+  const checks = useRef<HTMLDivElement>(null)
   const displayed = state.displayedPlans ?? options.plans
   const { previews, initial } = useMemo(() => planPreviews(parts, goal, options.plans.BALANCED, displayed),
     [parts, goal, options.plans, displayed])
@@ -148,8 +148,7 @@ function PlanResults(props: RecommendationProps & {
   const blocked = compat.result?.status === 'INCOMPATIBLE'
   const hasChanges = PLAN_OPTIONS.some(key => displayed[key].items.some(item => item.choice) || options.plans[key].items.some(item => item.choice))
   function showBuild(review: boolean) {
-    const target = review && checks.current ? checks.current.querySelector('summary') : heading.current
-    if (review && checks.current) checks.current.open = true
+    const target = review && checks.current ? checks.current : heading.current
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'start' })
   }

@@ -8,75 +8,9 @@ import type { CompatibilityState } from '../src/features/builder/useCompatibilit
 import type { PartType } from '../src/features/pc-scan/types.ts'
 import type { PartDraft } from '../src/features/pc/types.ts'
 import {
-  compatCounts, compatibilityAssessment, compatibilityPairs, summarizePlanCompatibility, summarizeReplacementCompatibility,
+  compatibilityAssessment, summarizePlanCompatibility, summarizeReplacementCompatibility,
 } from '../src/features/planner/planCompatibility.ts'
 import type { ScoredProduct, UpgradePlan } from '../src/features/planner/upgradeRecommendation.ts'
-
-const result = (checks: [string, 'COMPATIBLE' | 'NEEDS_CHECK' | 'INCOMPATIBLE', string, string[]?][]): CompatibilityResult => ({
-  status: checks.some(([, s]) => s === 'INCOMPATIBLE') ? 'INCOMPATIBLE' : checks.some(([, s]) => s === 'NEEDS_CHECK') ? 'NEEDS_CHECK' : 'COMPATIBLE',
-  checks: checks.map(([code, status, message, requiredInformation]) => ({ code, status, message, affectedFields: [], requiredInformation })),
-})
-
-const sample = result([
-  ['CPU_SOCKET', 'COMPATIBLE', 'CPU와 메인보드 소켓가 일치합니다: AM4'],
-  ['CPU_BIOS', 'NEEDS_CHECK', 'CPU·보드 리비전·스테핑의 지원 항목을 확인한 뒤 BIOS 조건을 검사해야 합니다.'],
-  ['MOTHERBOARD_RAM_TYPE_0', 'COMPATIBLE', '메인보드와 RAM의 DDR 종류가 일치합니다: DDR4'],
-  ['RAM_SLOT_COUNT', 'COMPATIBLE', '실제 장착 모듈 2개 / 메인보드 슬롯 4개: 슬롯 수 이내입니다.'],
-  ['GPU_PAIR_SELECTION', 'NEEDS_CHECK', '파워 또는 케이스를 선택하면 그래픽카드의 전원·장착 조건을 함께 검사할 수 있습니다.'],
-])
-
-test('서버가 필요한 정보의 종류를 주지 않으면 BIOS 확인 필요를 유지한다', () => {
-  assert.deepEqual(compatCounts(sample), { COMPATIBLE: 3, INFO: 0, NEEDS_CHECK: 2, INCOMPATIBLE: 0 })
-  assert.deepEqual(compatCounts(null), { COMPATIBLE: 0, INFO: 0, NEEDS_CHECK: 0, INCOMPATIBLE: 0 })
-})
-
-test('검사 항목을 부품 조합별 한 줄로 묶고, 파워·케이스 미입력 줄을 더한다', () => {
-  const pairs = compatibilityPairs(sample, ['PSU', 'CASE'], true)
-  assert.deepEqual(pairs.map((pair) => [pair.label, pair.status, pair.reason]), [
-    ['CPU ↔ 메인보드', 'COMPATIBLE', 'AM4 일치'],
-    ['CPU ↔ 메인보드 BIOS', 'NEEDS_CHECK', 'CPU·보드 리비전·스테핑의 지원 항목을 확인한 뒤 BIOS 조건을 검사해야 합니다.'],
-    ['메모리 ↔ 메인보드', 'COMPATIBLE', 'DDR4 일치'],
-    ['그래픽카드 ↔ 파워', 'NEEDS_CHECK', '파워 미입력'],
-    ['그래픽카드 ↔ 케이스', 'NEEDS_CHECK', '케이스 미입력'],
-  ])
-})
-
-test('조합 안에 비호환이 있으면 그 줄은 비호환이고 원문 이유를 보여 준다', () => {
-  const bad = result([
-    ['MOTHERBOARD_RAM_TYPE_0', 'INCOMPATIBLE', '메인보드는 DDR4, RAM은 DDR5라 장착할 수 없습니다.'],
-    ['RAM_SLOT_COUNT', 'COMPATIBLE', '슬롯 수 이내입니다.'],
-  ])
-  assert.deepEqual(compatibilityPairs(bad, [], false), [
-    { label: '메모리 ↔ 메인보드', status: 'INCOMPATIBLE', reason: '메인보드는 DDR4, RAM은 DDR5라 장착할 수 없습니다.' },
-  ])
-})
-
-test('조합 안에 참고와 확인 필요가 섞이면 확인 필요를 따른다', () => {
-  const mixed = result([
-    ['CPU_RAM_CAPACITY', 'NEEDS_CHECK', '총 RAM 용량 또는 CPU의 공표 최대 메모리 용량을 확인해야 합니다.', ['cpuMemorySupport.maxMemoryBytes']],
-    ['CPU_RAM_TYPE_0', 'NEEDS_CHECK', 'RAM 종류를 확인해야 합니다.'],
-  ])
-  assert.equal(compatibilityPairs(mixed, [], false)[0].status, 'NEEDS_CHECK')
-  const infoOnly = result([['CPU_RAM_CAPACITY', 'NEEDS_CHECK', '총 RAM 용량 또는 CPU의 공표 최대 메모리 용량을 확인해야 합니다.',
-    ['cpuMemorySupport.maxMemoryBytes']]])
-  assert.deepEqual(compatibilityPairs(infoOnly, [], false)[0], { label: '메모리 ↔ CPU', status: 'INFO', reason: '최대 메모리 정보 없음' })
-})
-
-test('실제 BIOS·보드 리비전·장착 RAM 확인은 제조사 자료 부재와 구분한다', () => {
-  const checks = result([
-    ['CPU_BIOS', 'NEEDS_CHECK', '현재 BIOS를 확인해 주세요.', ['currentBiosVersion', 'manufacturerBiosVersionHistory']],
-    ['CPU_MANUFACTURER_SUPPORT', 'NEEDS_CHECK', '메인보드 리비전을 확인해 주세요.', ['motherboardRevision', 'manufacturerCpuSupport']],
-    ['RAM_MODULE_FEATURES_0', 'NEEDS_CHECK', 'ECC·레지스터 메모리 지원 조건을 확인해 주세요.', ['ram[0]', 'manufacturerMemoryModuleSupport']],
-    ['CPU_RAM_CAPACITY', 'NEEDS_CHECK', '총 RAM 용량을 확인해 주세요.', ['ram[0]', 'cpuMemorySupport.maxMemoryBytes']],
-    ['MOTHERBOARD_RAM_CAPACITY', 'NEEDS_CHECK', '메인보드 최대 용량 자료 없음.', ['motherboardSpecification.maxMemoryBytes']],
-  ])
-  assert.deepEqual(compatCounts(checks), { COMPATIBLE: 0, INFO: 1, NEEDS_CHECK: 4, INCOMPATIBLE: 0 })
-  assert.deepEqual(compatibilityPairs(checks, [], false), [
-    { label: 'CPU ↔ 메인보드 BIOS', status: 'NEEDS_CHECK', reason: '현재 BIOS를 확인해 주세요.' },
-    { label: '메모리 ↔ CPU', status: 'NEEDS_CHECK', reason: '총 RAM 용량을 확인해 주세요.' },
-    { label: '메모리 ↔ 메인보드', status: 'NEEDS_CHECK', reason: 'ECC·레지스터 메모리 지원 조건을 확인해 주세요.' },
-  ])
-})
 
 const plan: UpgradePlan = {
   option: 'BALANCED', items: [], totalKrw: 0, budgetWon: 800_000, reason: '', fullFixKrw: null, custom: false,
@@ -85,8 +19,8 @@ const draft = (type: PartType, id: string | null, quantity = 1): PartDraft => ({
   type, key: `${type}-${id}`, displayName: id ?? `미연결 ${type}`, quantity, rawName: null, source: 'MANUAL',
   catalogProductId: id, matchStatus: id ? 'MATCHED' : 'UNMATCHED', specs: {}, edited: false, persisted: false,
 })
-const check = (code: string, status: CompatibilityCheck['status'], affectedFields: string[], message = code): CompatibilityCheck =>
-  ({ code, status, message, affectedFields })
+const check = (code: string, status: CompatibilityCheck['status'], affectedFields: string[], message = code,
+  requiredInformation?: string[]): CompatibilityCheck => ({ code, status, message, affectedFields, requiredInformation })
 const done = (drafts: PartDraft[], checks: CompatibilityCheck[] = []): CompatibilityState => ({
   status: 'done', result: mergeCompatibilityChecks({ status: 'COMPATIBLE', checks }, localCompatibilityChecks(drafts)),
 })
@@ -170,6 +104,23 @@ test('완료 결과에 해당 부품의 검사 항목이 없으면 호환을 추
   assert.deepEqual(summary.byIndex.map((row) => row?.status), ['COMPATIBLE', 'COMPATIBLE', 'UNCHECKED'])
 })
 
+test('추가 부품 입력만 기다리는 행은 중립으로 두고 같은 행의 실제 확인 사항과 충돌을 우선한다', () => {
+  const drafts = [draft('GPU', 'gpu')]
+  const waiting = { ...check('GPU_PAIR_SELECTION', 'NEEDS_CHECK', ['gpuProductId'], '파워 또는 케이스를 선택하세요.'),
+    requiredInformation: ['psuProductId', 'caseProductId'] }
+  const summarize = (...extra: CompatibilityCheck[]) =>
+    summarizeReplacementCompatibility(drafts, ['gpu'], done(drafts, [waiting, ...extra]))
+  const only = summarize()
+  assert.equal(only.byIndex[0]?.status, 'WAITING')
+  assert.equal(only.guide.summary.tone, 'neutral')
+  assert.deepEqual(only.badReplacedIds, [])
+  const action = check('GPU_ADDITIONAL_CHECK', 'NEEDS_CHECK', ['gpuProductId'])
+  assert.equal(summarize(action).byIndex[0]?.status, 'NEEDS_CHECK')
+  const conflict = summarize(action, check('GPU_ADDITIONAL_CONFLICT', 'INCOMPATIBLE', ['gpuProductId']))
+  assert.equal(conflict.byIndex[0]?.status, 'INCOMPATIBLE')
+  assert.deepEqual(conflict.badReplacedIds, ['gpu'])
+})
+
 test('진행·오류·결과 초기화 중에는 지난 판정을 표시하지 않고 미연결과 미입력을 유지한다', () => {
   const drafts = [draft('CPU', 'cpu'), draft('RAM', null), draft('STORAGE', 'ssd')]
   const previous: CompatibilityResult = { status: 'INCOMPATIBLE', checks: [check('CPU_SOCKET', 'INCOMPATIBLE', ['cpuProductId'])] }
@@ -193,6 +144,76 @@ const passed = [
   check('GPU_PSU_WATTAGE', 'COMPATIBLE', ['gpuProductId', 'psuProductId']),
   check('GPU_CASE_LENGTH', 'COMPATIBLE', ['gpuProductId', 'caseProductId']),
 ]
+
+test('서버가 필요한 정보의 종류를 주지 않으면 BIOS 확인 필요를 유지한다', () => {
+  const bios = check('CPU_BIOS', 'NEEDS_CHECK', ['cpuProductId', 'motherboardProductId'],
+    'CPU·보드 리비전·스테핑의 지원 항목을 확인한 뒤 BIOS 조건을 검사해야 합니다.')
+  const summary = summarizePlanCompatibility(linked, plan, done(linked, [...passed.filter(c => c.code !== 'CPU_BIOS'), bios]))
+  assert.deepEqual(summary.guide.actions.map(item => item.message), [bios.message])
+  assert.deepEqual(summary.guide.references, [])
+  assert.deepEqual(summary.byIndex.slice(0, 2).map(row => row?.status), ['NEEDS_CHECK', 'NEEDS_CHECK'])
+  const idle = summarizePlanCompatibility(linked, plan, { status: 'idle' })
+  assert.deepEqual(idle.guide.checks, [])
+  assert.deepEqual(idle.guide.actions, [])
+})
+
+test('파워·케이스를 입력하지 않은 구성은 안내 한 줄만 추가하고 소켓과 DDR 검사 원문을 보존한다', () => {
+  const drafts = linked.slice(0, 4)
+  const checks = [
+    check('CPU_SOCKET', 'COMPATIBLE', ['cpuProductId', 'motherboardProductId'], 'CPU와 메인보드 소켓이 일치합니다: AM4'),
+    check('MOTHERBOARD_RAM_TYPE_0', 'COMPATIBLE', ['motherboardProductId', 'ram[0].catalogProductId'], 'DDR 종류가 일치합니다: DDR4'),
+    check('RAM_SLOT_COUNT', 'COMPATIBLE', ['motherboardProductId', 'ram'], '실제 장착 모듈 2개 / 메인보드 슬롯 4개'),
+    check('GPU_PAIR_SELECTION', 'NEEDS_CHECK', ['gpuProductId'], '파워 또는 케이스를 선택하세요.', ['psuProductId', 'caseProductId']),
+  ]
+  const { guide, byIndex } = summarizePlanCompatibility(drafts, plan, done(drafts, checks))
+  assert.deepEqual(guide.checks, checks)
+  assert.deepEqual(guide.waiting?.types, ['PSU', 'CASE'])
+  assert.deepEqual(guide.waiting?.checks, [checks[3]])
+  assert.deepEqual(guide.actions, [])
+  assert.deepEqual(byIndex.map(row => row?.status), ['COMPATIBLE', 'COMPATIBLE', 'COMPATIBLE', 'WAITING'])
+})
+
+test('메모리 슬롯 수가 맞아도 DDR 충돌은 해당 행과 보고서에 보존한다', () => {
+  const message = '메인보드는 DDR4, RAM은 DDR5라 장착할 수 없습니다.'
+  const checks = [
+    check('MOTHERBOARD_RAM_TYPE_0', 'INCOMPATIBLE', ['motherboardProductId', 'ram[0].catalogProductId'], message),
+    check('RAM_SLOT_COUNT', 'COMPATIBLE', ['motherboardProductId', 'ram'], '슬롯 수 이내입니다.'),
+  ]
+  const { guide, byIndex } = summarizePlanCompatibility(linked, plan, done(linked, checks))
+  assert.deepEqual(guide.conflicts.map(item => item.message), [message])
+  assert.deepEqual(byIndex.slice(1, 3).map(row => row?.status), ['INCOMPATIBLE', 'INCOMPATIBLE'])
+})
+
+test('같은 행에서 제조사 자료만 없으면 미확인으로 두고 실제 확인 사항이 있으면 우선한다', () => {
+  const fields = ['cpuProductId', 'ram[0].catalogProductId']
+  const gap = check('CPU_RAM_CAPACITY', 'NEEDS_CHECK', fields, '최대 메모리 용량을 확인해야 합니다.', ['cpuMemorySupport.maxMemoryBytes'])
+  const action = check('CPU_RAM_TYPE_0', 'NEEDS_CHECK', fields, 'RAM 종류를 확인해야 합니다.')
+  const only = summarizePlanCompatibility(linked, plan, done(linked, [gap]))
+  assert.equal(only.byIndex[2]?.status, 'INFO')
+  assert.equal(only.guide.references.length, 1)
+  const mixed = summarizePlanCompatibility(linked, plan, done(linked, [gap, action]))
+  assert.equal(mixed.byIndex[2]?.status, 'NEEDS_CHECK')
+  assert.deepEqual(mixed.guide.actions.map(item => item.message), [action.message])
+})
+
+test('실제 BIOS·보드 리비전·장착 RAM 확인은 제조사 자료 부재와 구분한다', () => {
+  const checks = [
+    check('CPU_BIOS', 'NEEDS_CHECK', ['cpuProductId', 'motherboardProductId'], '현재 BIOS를 확인해 주세요.',
+      ['currentBiosVersion', 'manufacturerBiosVersionHistory']),
+    check('CPU_MANUFACTURER_SUPPORT', 'NEEDS_CHECK', ['cpuProductId', 'motherboardProductId'], '메인보드 리비전을 확인해 주세요.',
+      ['motherboardRevision', 'manufacturerCpuSupport']),
+    check('RAM_MODULE_FEATURES_0', 'NEEDS_CHECK', ['ram[0].catalogProductId'], 'ECC·레지스터 메모리 지원 조건을 확인해 주세요.',
+      ['ram[0]', 'manufacturerMemoryModuleSupport']),
+    check('CPU_RAM_CAPACITY', 'NEEDS_CHECK', ['cpuProductId', 'ram'], '총 RAM 용량을 확인해 주세요.',
+      ['ram[0]', 'cpuMemorySupport.maxMemoryBytes']),
+    check('MOTHERBOARD_RAM_CAPACITY', 'NEEDS_CHECK', ['motherboardProductId', 'ram'], '메인보드 최대 용량 자료 없음.',
+      ['motherboardSpecification.maxMemoryBytes']),
+  ]
+  const { guide } = summarizePlanCompatibility(linked, plan, done(linked, checks))
+  assert.deepEqual(guide.actions.flatMap(item => item.checks), checks.slice(0, 4))
+  assert.deepEqual(guide.references.flatMap(item => item.checks), [checks[4]])
+  assert.equal(guide.summary.detail, checks[0].message)
+})
 
 function assess(drafts: PartDraft[], state: CompatibilityState) {
   const base = compatibilityAssessment(summarizePlanCompatibility(drafts, plan, state))
@@ -224,8 +245,8 @@ test('공통 호환 요약은 제조사 자료 부족을 호환 통과로 표시
   const gap = { ...check('CPU_RAM_CAPACITY', 'NEEDS_CHECK', ['cpuProductId', 'ram']),
     requiredInformation: ['cpuMemorySupport.maxMemoryBytes'] }
   const assessment = assess(linked, done(linked, [...passed, gap]))
-  assert.equal(assessment.tone, 'caution')
-  assert.equal(assessment.title, '자료 부족 1건')
+  assert.equal(assessment.tone, 'neutral')
+  assert.equal(assessment.title, '일부 미확인')
   assert.match(assessment.detail, /CPU.*최대 메모리/)
   const mixed = assess(linked, done(linked, [gap, check('CPU_BIOS', 'NEEDS_CHECK', [], 'BIOS 확인 필요')]))
   assert.equal(mixed.title, '확인 필요 1건')
@@ -242,7 +263,7 @@ test('공통 호환 요약은 미연결·미입력·검사 누락을 구분하�
   assert.deepEqual(summary.missing, ['PSU', 'CASE'])
   assert.equal(summary.byIndex.at(-1), null)
   const missing = assess(empty, summary.state)
-  assert.equal(missing.tone, 'caution')
+  assert.equal(missing.tone, 'neutral')
   assert.match(missing.detail, /파워.*입력/)
   assert.equal(assess(linked, done(linked, passed.slice(0, -1))).title, '일부 검사 제외')
   assert.equal(assess(linked, done(linked, passed.slice(1))).title, '소켓 확인 필요')
@@ -265,7 +286,9 @@ test('공통 호환 요약은 검사 전·진행·오류·빈 결과를 호환�
 })
 
 test('파워 요구 출력 이상이라는 안내에는 전체 시스템 전력 여유까지 일치한다는 표현을 붙이지 않는다', () => {
-  const notice = '공표 요구 출력 이상입니다. 전체 PC 전력 여유는 별도 확인이 필요합니다.'
-  const pairs = compatibilityPairs(result([['GPU_PSU_WATTAGE', 'COMPATIBLE', '정격 750 W: ' + notice]]), [], true)
-  assert.equal(pairs[0].reason, notice)
+  const notice = '정격 750 W: 공표 요구 출력 이상입니다. 전체 PC 전력 여유는 별도 확인이 필요합니다.'
+  const power = check('GPU_PSU_WATTAGE', 'COMPATIBLE', ['gpuProductId', 'psuProductId'], notice)
+  const { guide } = summarizePlanCompatibility(linked, plan, done(linked, [power]))
+  assert.equal(guide.checks[0].message, notice)
+  assert.doesNotMatch(guide.summary.detail, /전력.*일치/)
 })
