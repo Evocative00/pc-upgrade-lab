@@ -842,7 +842,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   realPlanner = false, realCatalog = false, storageValues = new Map(), initialHash = '#/pcs/new',
   searchCatalog = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0, attributions: [] }),
   searchModels = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
-  getCatalog,
+  getCatalog, getPc, onPlannerImport = () => {},
 } = {}) {
   let active = null
   let nextOwnerId = 0
@@ -909,7 +909,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   }
   const stubs = {
     'authStore.ts': { useAuth: () => ({ status: 'signedIn', user: { id: 1 } }), authKey: () => 'user-1' },
-    'pcApi.ts': { pcRepository: { async list(page, size) { calls.push({ page, size }); return list(page, size) } } },
+    'pcApi.ts': { pcRepository: { get: getPc, async list(page, size) { calls.push({ page, size }); return list(page, size) } } },
     'catalogClient.ts': { catalogClient: { get: getCatalog, async search(type, keyword, options) {
       calls.push({ type, keyword, page: options.page })
       return searchCatalog(type, keyword, options)
@@ -957,6 +957,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
       if (specifier === 'react') return react
       if (specifier === 'react/jsx-runtime') return jsx
       if (specifier.endsWith('.css')) return {}
+      if (path.basename(specifier) === 'UpgradePlanner.tsx') onPlannerImport()
       return load(path.resolve(path.dirname(filename), specifier))
     }
     new Function('require', 'exports', 'module', 'globalThis', 'window', 'document', code)(
@@ -1069,7 +1070,68 @@ test('다음 페이지 요청이 실패해도 이전 페이지를 다시 조회�
   assert.match(text(h.paint(UpgradeEntryPage)), /남아 있는 PC/)
 })
 
-test('계획 진입은 잘못된 RAM 수량·용량을 표시하고 이름 없는 유효 구성은 허용한다', () => {
+test('플랜은 첫 진입에만 가져오고 실패해도 PC 초안과 검사 패널을 유지한 채 다시 시도한다', async () => {
+  let imports = 0
+  const h = harness({ onPlannerImport() {
+    if (++imports === 1) throw new Error('network error')
+  } })
+  const { PcForm } = h.load('features/pc/components/PcForm.tsx')
+  const props = { initial: { name: 'PC A', parts: [part('GPU', 'GeForce RTX 3060')] },
+    submitLabel: '저장', onCancel() {}, onSubmit() { assert.fail('플랜 로딩 중 저장 금지') } }
+  const paint = () => h.paint(PcForm, props)
+  const form = paint()
+  await settle()
+  assert.equal(imports, 0)
+  button(form, '업그레이드 계획 살펴보기').props.onClick()
+  assert.match(text(paint()), /플랜을 불러오는 중/)
+  await settle()
+  const failed = paint()
+  assert.match(text(find(failed, node => node.props?.role === 'alert')), /플랜을 불러오지 못했습니다/)
+  const retry = button(failed, '다시 시도')
+  assert.equal(retry.props.type, 'button')
+  retry.props.onClick()
+  assert.match(text(paint()), /플랜을 불러오는 중/)
+  await settle()
+  const ready = paint()
+  assert.ok(elements(ready).some(node => node.props?.['data-planner']))
+  assert.equal(imports, 2)
+  button(ready, '내 PC 수정').props.onClick()
+  const restored = paint()
+  assert.ok(elements(restored).some(node => node.type === 'input' && node.props.value === 'GeForce RTX 3060'))
+  button(restored, '업그레이드 계획 살펴보기').props.onClick()
+  assert.ok(elements(paint()).some(node => node.props?.['data-planner']))
+  await settle()
+  assert.equal(imports, 2)
+  assert.deepEqual(h.scanCounts(), { mounts: 1, unmounts: 0 })
+})
+
+test('저장한 PC 상세를 불러온 뒤 플랜을 요청하며 재시도할 때 PC를 다시 조회하지 않는다', async () => {
+  let reads = 0, imports = 0
+  const h = harness({
+    async getPc(id) {
+      reads++
+      return { id, name: 'PC B', parts: [part('CPU', 'Ryzen 5 5600')] }
+    },
+    onPlannerImport() { if (++imports === 1) throw new Error('network error') },
+  })
+  const { UpgradeSavedPcPage } = h.load('features/planner/UpgradeEntryPages.tsx')
+  const paint = () => h.paint(UpgradeSavedPcPage, { id: 1 })
+  assert.match(text(paint()), /PC 구성을 불러오는 중/)
+  await settle()
+  assert.equal(imports, 0)
+  assert.match(text(paint()), /플랜을 불러오는 중/)
+  await settle()
+  const error = paint()
+  assert.equal(find(error, node => node.type === 'a' && text(node).includes('다른 PC 선택')).props.href, '#/upgrade')
+  button(error, '다시 시도').props.onClick()
+  paint()
+  await settle()
+  assert.ok(elements(paint()).some(node => node.props?.['data-planner']))
+  assert.equal(reads, 1)
+  assert.equal(imports, 2)
+})
+
+test('계획 진입은 잘못된 RAM 수량·용량을 표시하고 이름 없는 유효 구성은 허용한다', async () => {
   for (const invalid of [
     part('RAM', '8GiB RAM', { capacityBytes: 8 * GIB }, 1.5),
     part('RAM', '8GiB RAM', { capacityBytes: 8 * GIB }, 0),
@@ -1100,6 +1162,8 @@ test('계획 진입은 잘못된 RAM 수량·용량을 표시하고 이름 없�
   find(row, (node) => node.type === 'input' && node.props.max === 64).props.onChange({ target: { value: '2' } })
   tree = h.paint(PcForm, props)
   button(tree, '업그레이드 계획 살펴보기').props.onClick()
+  assert.match(text(h.paint(PcForm, props)), /플랜을 불러오는 중/)
+  await settle()
   const accepted = h.paint(PcForm, props)
   assert.ok(elements(accepted).some((node) => node.props?.['data-planner']))
   assert.equal(elements(accepted).some((node) => node.props?.role === 'alert'), false)
@@ -1123,6 +1187,9 @@ test('계획 왕복은 자동 인식 결과와 부품 초안을 유지하고 Ent
   const hidden = find(tree, (node) => node.type === 'fieldset' && node.props.hidden === true)
   assert.equal(hidden.props.inert, true)
   assert.match(text(hidden), /입력란에 반영했습니다/)
+  await settle()
+  tree = h.paint(PcForm, props)
+  assert.ok(elements(tree).some((node) => node.props?.['data-planner']))
   button(tree, '내 PC 수정').props.onClick()
   tree = h.paint(PcForm, props)
   assert.match(text(tree), /수집한 CPU/)
@@ -1155,13 +1222,15 @@ test('자동 인식 부품 교체를 취소하면 수집 완료만 표시하고 
   assert.deepEqual(bridge.loadDraft().request.parts, [original])
 })
 
-test('플랜 조건은 브라우저 뒤로가기·앞으로가기·다른 화면 왕복·새로고침 후 복원된다', () => {
+test('플랜 조건은 브라우저 뒤로가기·앞으로가기·다른 화면 왕복·새로고침 후 복원된다', async () => {
   const h = harness({ realPlanner: true })
   const { PcForm } = h.load('features/pc/components/PcForm.tsx')
   const props = { initial: { name: 'PC A', parts: [part('GPU', 'GeForce RTX 3060')] },
     submitLabel: '저장', onCancel() {}, onSubmit() { assert.fail('복원 중 서버 저장 금지') } }
   let tree = h.paint(PcForm, props)
   button(tree, '업그레이드 계획 살펴보기').props.onClick()
+  assert.match(text(h.paint(PcForm, props)), /플랜을 불러오는 중/)
+  await settle()
   tree = h.paint(PcForm, props)
   button(tree, '게임').props.onClick()
   tree = h.paint(PcForm, props)
@@ -1184,6 +1253,8 @@ test('플랜 조건은 브라우저 뒤로가기·앞으로가기·다른 화면
   const reloaded = harness({ realPlanner: true, storageValues: h.storageValues, initialHash: h.window.location.hash })
   const ReloadedForm = reloaded.load('features/pc/components/PcForm.tsx').PcForm
   const empty = { ...props, initial: { name: '', parts: [] } }
+  assert.match(text(reloaded.paint(ReloadedForm, empty)), /플랜을 불러오는 중/)
+  await settle()
   assert.match(text(reloaded.paint(ReloadedForm, empty)), /현재 구성 진단/)
   reloaded.window.location.hash = '#/pcs/new?step=2'
   tree = reloaded.paint(ReloadedForm, empty)

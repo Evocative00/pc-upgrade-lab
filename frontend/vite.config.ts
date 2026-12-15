@@ -8,6 +8,20 @@ const devUserId = process.env.DEV_USER_ID
 // https://vite.dev/config/
 export default defineConfig({
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            // WebGL도 코어를 참조하므로 공통 수학·장면 코드를 먼저 분리한다.
+            // 두 파일은 3D 보기를 열 때만 요청하며 뷰어 코드와 독립적으로 캐시된다.
+            groups: [
+              { name: 'three-core', test: /\/three\/build\/three\.core\.js$/, priority: 1 },
+              { name: 'three-webgl', test: /\/three\/build\/three\.module\.js$/ },
+            ],
+          },
+        },
+      },
+    },
     // 개발 화면은 5173에서 실행하고 /api 요청을 같은 PC의 Spring Boot(8080)로 전달한다.
     // strictPort가 true이므로 5173이 사용 중이면 다른 포트로 자동 변경하지 않고 실행을 중단한다.
     server: {

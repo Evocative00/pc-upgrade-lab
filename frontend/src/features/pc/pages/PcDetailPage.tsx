@@ -15,6 +15,7 @@ import { pcRepository } from '../pcApi.ts'
 import { PcApiError } from '../pcRepository.ts'
 import { usePcQuery } from '../usePcQuery.ts'
 import { resolveVram } from '../gpuVram.ts'
+import { PcViewerButton } from '../../pc-viewer/PcViewerButton.tsx'
 
 // 계정에 저장된 PC 삭제. 작성 중인 구성 초기화(폼)와 다른 동작임을 문구로 구분한다.
 // 재훈 님의 삭제 확인 모달이 준비되면 window.confirm 대신 연결한다.
@@ -121,6 +122,7 @@ export function PcDetailPage({ id }: { id: number }) {
       <section className="panel">
         <div className="panel__head">
           <h2>부품 구성</h2>
+          <PcViewerButton parts={pc.parts} />
         </div>
         <PartStatusLegend />
 

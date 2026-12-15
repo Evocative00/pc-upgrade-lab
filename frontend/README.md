@@ -2,6 +2,58 @@
 
 React 19·TypeScript·Vite 기반 화면이다. 의존성·명령은 `package.json`과 `package-lock.json`, 전체 실행 환경은 [프로젝트 실행 안내](../docs/week1-setup.md)를 기준으로 한다.
 
+## 데스크톱 PC 3D 보기
+
+PC 구성의 **부품 배치도** 또는 저장된 PC 상세의 **부품 구성**에서 **3D 보기**를 연다. 드래그로 회전하고 휠로 확대한다. 부품을 클릭하거나 오른쪽 목록에서 선택하면 해당 부품만 보인다. 캔버스에 포커스가 있으면 방향키, `+`·`-`, `Home`으로 조작한다. `Esc`로 닫는다. 입력한 내부 부품이 없으면 예시 PC로 시작한다. 예시 선택은 입력값과 저장 상태에 영향을 주지 않는다.
+
+- 기존 체크아웃에서는 `frontend`에서 `npm.cmd ci`로 Three.js 의존성을 맞춘다. WebGL 2가 필요하며 뷰어를 열 때만 렌더러와 모델을 요청한다. 3D 로드가 실패해도 기본 배치도와 부품 입력은 계속 사용할 수 있다.
+- [viewerModel.ts](src/features/pc-viewer/viewerModel.ts)는 입력 부품과 카탈로그 상세를 읽어 표시 목록을 만든다. 사용자 구성에서 전용 외형은 상품 연결 상태, 제품 분류, 로컬 상품 ID, 공통 식별자, 품번이 모두 맞을 때 적용한다. 메인보드는 모델까지 확인한 경우에만 별도로 **모델 참고**를 지원한다. 이름만 일치하거나 상세 조회에 실패한 부품은 공통 외형으로 표시한다.
+- [MSI RTX 5060 VENTUS 2X OC](https://www.msi.com/Graphics-Card/GeForce-RTX-5060-8G-VENTUS-2X-OC/Specification), [SAPPHIRE PULSE RX 9060 XT OC 16GB](https://www.sapphiretech.com/en/consumer/pulse-radeon-rx-9060-xt-16g-gddr6), [MSI MAG A650BN](https://www.msi.com/Power-Supply/MAG-A650BN/Specification), [Samsung 990 PRO 1TB](https://www.samsung.com/sec/memory-storage/990-pro-nvme-ssd-d2c2/MZ-V9P1T0BW/)의 공표 제원과 사진을 참고해 형상을 직접 제작했다. 세부 곡면, 표기, 케이블 경로와 장착 위치는 근사치다. 제조사 CAD나 실측 조립 검증에 해당하지 않는다.
+- 모니터는 제외한다. 케이스와 메인보드를 입력하지 않으면 위치를 보여 주는 예시를 추가한다. RAM은 보드 외형에 따라 최대 2개 또는 4개, 다른 종류는 첫 장치 1개를 표시한다. 공통 저장장치는 M.2 형태다. 수량이나 외형은 호환성 판정, 가격 계산, PC 저장에 사용하지 않는다.
+
+### 제품 외형 비교
+
+상단 구성 메뉴에서 **ATX · Pop Air**, **Micro-ATX · AP201**, **Mini-ITX · NR200**을 선택한다. 오른쪽 목록에서 케이스, 메인보드, 쿨러를 누르면 상단 **외형 비교**에서 같은 종류의 다른 제품도 회전해 볼 수 있다. **전체 보기**를 누르면 비교 전 구성으로 돌아온다. 전용 케이스의 측면 패널은 처음에는 열려 있다.
+
+| 종류 | 제조사 사진과 제원 | 표시 기준 |
+| --- | --- | --- |
+| 케이스 | [Fractal Pop Air Black Solid](https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-black-solid/), [ASUS Prime AP201 Mesh](https://www.asus.com/sg/motherboards-components/cases/prime/asus-prime-ap201-microatx-case/techspec/), [Cooler Master NR200](https://www.coolermaster.com/en-us/products/masterbox-nr200.html) | 승인 목록의 검은색 3종을 품번까지 대조한다. 강판과 타공망, 후면 슬롯 수와 팬 위치를 구분한다. |
+| 메인보드 | [TUF B860-PLUS WIFI](https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b860-plus-wifi/techspec/), [B650M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B650M-MORTAR-WIFI/Specification), [B860M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B860M-MORTAR-WIFI/Specification), [B850M Pro RS](https://www.asrock.com/mb/AMD/B850M%20Pro%20RS/index.asp#Specification), [B650I EDGE WIFI](https://www.msi.com/Motherboard/MPG-B650I-EDGE-WIFI/Specification) | TUF 판매 상품과 참조 행을 구분한다. 모델 참조 4종과 EDGE의 기존 미분류 행은 모델 참고로만 표시한다. |
+| CPU 쿨러 | [Noctua NH-U12S](https://www.noctua.at/en/products/nh-u12s/specifications), [DeepCool AK400 ZERO DARK](https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml), [Noctua NH-L9a-AM5](https://www.noctua.at/en/products/nh-l9a-am5/specifications) | 승인 목록에 쿨러가 없어 예시와 단독 미리보기에서만 고른다. 사용자 PC의 쿨러 이름은 자동 연결에 쓰지 않는다. |
+
+[외형 등록부](src/features/pc-viewer/catalogDesigns.ts)에서는 [승인 상품 목록](../workers/catalog-prices/generated/catalog-power-case-approved.json)의 상품 공통 ID와 [모델 검토 목록](../data/catalog-review/pilot-import-preview-2026-10-10.json)의 모델 공통 ID를 따로 검증한다. 예시의 SFX 파워는 특정 상품과 연결되지 않은 공통 모델이다. 전용 케이스와 메인보드의 장착점이 맞지 않거나 NR200에 전용 ATX 파워가 선택되면 분해 상태로 표시한다. 이는 뷰어에 구현된 장착 위치의 제약이다. 구매 전 실제 규격과 호환성 검사 결과를 별도로 확인한다.
+
+### 조명과 냉각 장치
+
+조립 상태에서 **팬 회전**을 켜면 케이스별 기본 팬과 쿨러의 날개가 각 장착 축을 따라 돈다. 전용 그래픽카드 2종도 허브와 날개가 함께 회전한다. 실제 RPM과 냉각 성능은 재현하지 않는다. 처음에는 꺼져 있고, 분해 화면이나 팬이 없는 부품을 볼 때 또는 탭이 숨겨질 때는 회전을 멈춘다. 팬이 꺼진 정지 화면에서는 연속 렌더링을 하지 않는다.
+
+- [Pop Air 실조립 사진](https://www.comptoir-hardware.com/actus/boitiers-alimentations/46238-test-fractal-pop-air-pop-silent-a-pop-mini.html?start=3)과 [The Big Box 조립 사례](https://builds.gg/builds/the-big-box-33761)를 참고해 타워형 쿨러 방향, 히트파이프 마감, 확장 슬롯과 전원선 배치를 조정했다. [cooling.ts](src/features/pc-viewer/cooling.ts)와 [powerRouting.ts](src/features/pc-viewer/powerRouting.ts)는 공통 모델을 불러올 때 한 번 실행한다. 팬은 회전축 중심에 별도 노드를 두고 `userData.fanAxis`에 로컬 축을 지정한다.
+- [studio.ts](src/features/pc-viewer/studio.ts)에서 반사용 면광원과 본체 안쪽의 빛, 고무발 접지 그림자를 설정한다. [finishes.ts](src/features/pc-viewer/finishes.ts)는 라벨용 UV를 유지하면서 두 번째 UV 채널에 금속과 플라스틱의 표면결을 투영한다. [contactShadows.ts](src/features/pc-viewer/contactShadows.ts)는 부품 유무와 그래픽카드 범위에 따라 조립 상태의 접촉 음영을 근사한다. 유리와 타공망, 공통 I/O 패널도 시각화용이다.
+- [AP201 조립 사례](https://www.microcenter.com/product/651914/asus-prime-ap201-microatx-mini-tower-computer-case-black)와 [NR200 조립 사진](https://aphnetworks.com/reviews/cooler-master-masterbox-nr200/4)에서 금속 모서리의 좁은 반사와 케이블이 묶인 뒤 휘는 모양을 비교했다. [Pop Air 조립 사진](https://pcper.com/2022/06/fractal-pop-series-air-and-mini-air-case-review/)은 색상과 팬이 다른 모델이므로 덮개 주변 명암만 참고했다.
+- [interiorOcclusion.ts](src/features/pc-viewer/interiorOcclusion.ts)는 케이스 안쪽 깊이와 그래픽카드·쿨러·파워·메모리의 경계 상자로 주변광이 가려지는 정도를 근사한다. 분해하거나 부품 하나만 볼 때는 이 효과를 끈다. Three.js를 변경할 때는 [조명 테스트](tests/viewerLighting.test.ts)와 브라우저에서 표준 재질 셰이더가 정상적으로 컴파일되는지 확인한다.
+- [mountLeads.ts](src/features/pc-viewer/mountLeads.ts)는 전용 케이스마다 CPU 보조전원 8가닥, 보드 주전원 24가닥, 그래픽카드 보조전원 8가닥을 묶어 배치한다. [배선 테스트](tests/mountLeads.test.ts)는 전용 예시 3종에서 각 가닥의 양 끝과 경로를 따라 잡은 표본 지점의 피복 반경을 검사한다. 모든 조합의 물리적 간섭이나 실제 배선 가능성을 보장하지 않는다.
+- 배포 전에는 다섯 예시 PC를 조립·분해하고, 옆면·후면·단일 부품을 번갈아 보며 유리 반사와 포트 표시, 팬의 회전축, 분해 후 잔여 그림자를 확인한다. `npm.cmd run build` 결과에서 3D 렌더러가 별도 파일로 유지되는지도 확인한다.
+
+### 모델 관리
+
+[assembly.ts](src/features/pc-viewer/assembly.ts)는 케이스 내부의 부품 위치와 분해 시점을 관리한다. 전용 부품은 mm 기준으로 제작하고 100 mm를 1단위로 환산한다. +Y는 위, +Z는 케이스 전면, -X는 측면 유리 방향이다. [graphicsCards.ts](src/features/pc-viewer/graphicsCards.ts)와 [productModels.ts](src/features/pc-viewer/productModels.ts)에 그래픽카드와 전원공급장치, 저장장치 형상이 있다. [caseModels.ts](src/features/pc-viewer/caseModels.ts)의 케이스 장착점과 [boardModels.ts](src/features/pc-viewer/boardModels.ts)의 소켓·슬롯 위치로 [mountAssembly.ts](src/features/pc-viewer/mountAssembly.ts)에서 부품을 배치한다. [coolerModels.ts](src/features/pc-viewer/coolerModels.ts)의 원점은 CPU 접촉면이다. 제품 외곽은 공표 치수를 따르고 기판 인쇄, 방열판, 나사, 커넥터 위치와 배선은 사진을 참고한 근사치다. 새 제품을 추가할 때는 식별 근거와 제조사 링크, 장착 위치, 치수 및 식별 실패 시 공통 외형으로 돌아가는 테스트를 함께 추가한다.
+
+공통 모델은 저장소 루트에서 Blender 4.5 LTS로 재생성할 수 있다. 원본 장면과 홈 화면의 이미지 시퀀스는 유지한다.
+
+```powershell
+blender --background --factory-startup --disable-autoexec art/pc-assembly/pc-assembly-v4.blend --python-exit-code 1 --python art/pc-assembly/export_viewer.py
+```
+
+`frontend/public/pc-viewer/assembly-v2.glb`는 2.75 MiB, gzip 800 KiB, 75,000개 삼각형, 100개 메시 이내로 관리한다. 런타임에서 만드는 전면 팬과 CPU 쿨러는 조립 기준점만 저장하고 후면 팬은 공용 날개와 확산판을 함께 저장한다. 이 수치는 GLB에 담긴 형상에만 적용한다. 실제 화면에는 선택한 제품의 형상과 배선이 추가된다. 모델 구조를 바꾸면 파일명 버전과 [로더](src/features/pc-viewer/viewerAssets.ts)를 함께 갱신한다.
+
+### 뷰어 성능 확인
+
+- `frontend`에서 `npm.cmd test`를 실행하면 [배포 파일 검사](tests/bundleBudget.test.mjs)가 Vite로 메모리에 빌드한다. 각 JS 파일과 초기 화면에서 정적으로 불러오는 JS 합계는 각각 500 kB 이내로 유지한다. Three.js와 추천 화면이 초기 파일에 포함되어도 실패한다. `npm.cmd run build`에서 표시되는 크기는 원본과 gzip을 구분해 비교한다.
+- [Vite 설정](vite.config.ts)은 Three.js의 코어와 WebGL을 별도 파일로 분리한다. 3D 보기를 열면 이 두 파일과 전용 렌더러가 모두 필요하다. 첫 사용 비용은 세 파일의 합계와 GLB로 비교한다. 추천 화면과 성능표는 사용자가 플랜을 열 때 불러온다.
+- [공통 부품](src/features/pc-viewer/assembly.ts)은 첫 사용 시 준비하고 뷰어를 닫을 때 해제한다. 전용 케이스에서 공통 케이스로 전환하는 경로도 검사한다. [형상 병합](src/features/pc-viewer/geometryBatches.ts)은 기존 인덱스를 유지한다. 같은 위치에서도 법선이나 UV가 다른 정점은 각각 보존한다.
+- `frontend`에서 `npm.cmd run bench:viewer`로 실행한 뒤 [로컬 측정 페이지](http://127.0.0.1:41996/)를 연다. 배포 설정으로 측정 화면만 메모리에 빌드하며 DB와 로그인은 필요 없다. 창을 앞에 두고 같은 구성에서 5회 새로고침해 중앙값을 비교한다. 브라우저, 표시 배율, 화면 주사율을 동일하게 유지한다. 종료는 `Ctrl+C`다.
+- 첫 렌더 제출 시간은 코드와 GLB 로드 시작부터 첫 WebGL 렌더 호출이 반환될 때까지다. GPU 표시 완료 시간과는 차이가 있다. 카메라와 팬을 각각 50프레임 구동해 마지막 40개 프레임 간격의 중앙값과 95백분위수, 그리기 호출과 삼각형 수를 기록한다. 첫 표시와 팬 정지 후의 추가 렌더도 별도로 확인한다. 기기별 측정 시간에는 자동 테스트의 고정 상한을 두지 않는다.
+
 ## 뒤로가기와 임시 입력 복원
 
 같은 탭에서 화면 이동·브라우저 뒤로가기·앞으로가기·새로고침을 해도 작성 상태를 이어 간다. `sessionStorage`를 사용하는 탭 단위 보관이며, 서버에 PC를 저장하는 기능과는 별개다. 새 의존성·환경변수·DB 마이그레이션은 필요 없다.

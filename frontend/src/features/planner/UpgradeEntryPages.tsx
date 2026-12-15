@@ -4,7 +4,7 @@ import { pcRepository } from '../pc/pcApi.ts'
 import { usePcQuery } from '../pc/usePcQuery.ts'
 import { navigate, paths } from '../../lib/router.ts'
 import { pcStateKey } from '../../lib/pageState.ts'
-import { UpgradePlanner } from './UpgradePlanner.tsx'
+import { DeferredPlanner } from './DeferredPlanner.tsx'
 import './planner.css'
 
 export function UpgradeEntryPage() {
@@ -23,7 +23,7 @@ function SavedPcPlanner({ id, onRetry }: { id: number; onRetry: () => void }) {
   if (query.data === null) return <div className="empty"><p>PC를 찾을 수 없습니다.</p>
     <a href={paths.upgrade()}>다른 PC 선택하기</a></div>
 
-  return <UpgradePlanner stateKey={pcStateKey(id)} pcName={query.data.name} parts={query.data.parts}
+  return <DeferredPlanner stateKey={pcStateKey(id)} pcName={query.data.name} parts={query.data.parts}
     choosePcHref={paths.upgrade()} onBackToPc={() => navigate(paths.edit(id))} />
 }
 
