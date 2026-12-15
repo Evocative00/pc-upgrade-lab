@@ -447,15 +447,45 @@ for (const status of ['loading', 'error']) {
   })
 }
 
+test('호환성 보고서는 조치를 한 번만 보여 주고 검사 원문과 범위는 닫힌 상세에 둔다', () => {
+  const h = harness()
+  const { CompatibilityReport } = h.load('features/builder/CompatibilityReport.tsx')
+  const { buildCompatibilityGuide } = h.load('features/builder/compatibilityGuide.ts')
+  const checks = [
+    { code: 'CPU_BIOS', status: 'NEEDS_CHECK', message: '현재 BIOS를 확인하세요.', affectedFields: ['motherboardProductId'] },
+    { code: 'RAM_SELECTION', status: 'NEEDS_CHECK', message: '실제 장착할 RAM을 지정해 주세요.', affectedFields: ['ram'] },
+    { code: 'CPU_RAM_CAPACITY', status: 'NEEDS_CHECK', message: '총 RAM 용량 정보가 부족합니다.', affectedFields: ['cpuProductId', 'ram'] },
+    { code: 'CPU_SOCKET', status: 'COMPATIBLE', message: '소켓이 일치합니다.', affectedFields: ['cpuProductId', 'motherboardProductId'] },
+  ]
+  let edits = 0
+  const render = state => h.paint(CompatibilityReport, {
+    guide: buildCompatibilityGuide(state, { missing: ['RAM'], unlinked: [] }), onLinkParts: () => edits++,
+  })
+  const report = render({ status: 'done', result: { status: 'NEEDS_CHECK', checks } })
+  const details = find(report, node => node.type === 'details')
+  assert.ok(!details.props.open)
+  assert.equal(elements(details).filter(node => node.type === 'li').length, checks.length)
+  for (const check of checks) assert.ok(text(details).includes(check.message))
+  const visible = text(report.props.children.filter(node => node !== details))
+  assert.match(visible, /확인 필요 1건.*현재 BIOS.*RAM.*입력/)
+  assert.doesNotMatch(visible, /부족합니다|소켓이 일치|지정해 주세요|0건/)
+  assert.equal(visible.match(/현재 BIOS/g).length, 1)
+  button(report, '내 PC에서 부품 정보 보완하기').props.onClick()
+  button(render({ status: 'idle' }), '내 PC에서 부품 정보 보완하기').props.onClick()
+  assert.equal(edits, 2)
+  assert.doesNotMatch(text(render({ status: 'loading' })), /현재 BIOS|검사 내역/)
+})
+
 test('혼합 가격의 재확인 금액은 현재가를 빼고, 펼치면 전체 합계의 근거가 표시된다', () => {
   const h = harness()
   const { PlanSummary } = h.load('features/planner/PlanSummary.tsx')
+  const { summarizeReplacementCompatibility } = h.load('features/planner/planCompatibility.ts')
   const props = {
     label: '기본안', costLabel: '교체 비용', budgetWon: 1200000, totalKrw: 1188860,
     products: [{ priceKind: 'STALE', priceKrw: 668860 }, { priceKind: 'CURRENT', priceKrw: 120000 },
       { priceKind: 'PAST', priceKrw: 400000 }],
     performance: { tone: 'good', title: '사양 기준 충족', detail: '제원 충족' },
-    compat: { state: { status: 'idle' }, unlinked: [], missing: ['CASE'], result: null, byIndex: [] },
+    compat: summarizeReplacementCompatibility([], [], { status: 'idle' }),
   }
   const paint = () => h.paint(PlanSummary, props)
   let tree = paint()

@@ -44,7 +44,7 @@ export function PlanSummary({ label, costLabel, products, totalKrw, budgetWon, p
   </>
   return <section className="planner-plan-summary" aria-label={label} tabIndex={summaryRef ? -1 : undefined} ref={summaryRef}>
     <span className="visually-hidden" role="status" aria-atomic="true">
-      {costLabel} {products.length ? won(totalKrw) : '교체 없음'} · {verdict} · {compatibility.title}
+      {costLabel} {products.length ? won(totalKrw) : '교체 없음'} · {verdict}
     </span>
     <div>
       <span>{costLabel}</span>
@@ -74,11 +74,13 @@ export function PlanSummary({ label, costLabel, products, totalKrw, budgetWon, p
     <div>
       <span>호환성</span>
       <strong className={`plan-verdict is-${compatibility.tone}`}>{compatibility.title}</strong>
-      <small>{compatibility.detail}</small>
+      {(onReview || blocked || compatibility.tone === 'caution') && <small>{compatibility.detail}</small>}
       {compat.state.status === 'error' && onRetry
         ? <button type="button" className="link-button" onClick={onRetry}>호환성 다시 검사</button>
-        : (blocked || compatibility.tone === 'caution') && onReview &&
-          <button type="button" className="link-button" onClick={onReview}>{blocked ? '맞지 않는 부품 보기' : '확인할 항목 보기'}</button>}
+        : onReview && compat.state.status !== 'loading' && compatibility.tone !== 'good' &&
+          <button type="button" className="link-button" onClick={onReview}>
+            {blocked ? '맞지 않는 부품 보기' : compatibility.tone === 'caution' ? '확인할 항목 보기' : '호환성 자세히 보기'}
+          </button>}
     </div>
     {!current && <aside className="plan-price-basis" id={breakdownId} hidden={!open} aria-label="가격 근거별 합계">
       <ul>{groups.map(({ kind, count, amount }) =>

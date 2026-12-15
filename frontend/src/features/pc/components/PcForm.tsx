@@ -82,10 +82,10 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
     // 초안이 없는 예전 진단 주소는 입력 화면으로 정리한다. 첫 부품을 적는 중 갑자기 플랜이 열리지 않는다.
     if (plannerStep > 1 && parts.length === 0) replacePlannerStep(1)
   }, [plannerStep, parts.length])
-  // 구성 화면에서만 CPU·메인보드·RAM 호환성을 검사한다. 불가 판정 부품은 행에 경고를 표시한다.
-  const compatibility = useCompatibility(drafts, visual)
-  const warnings = compatibility.status === 'done'
-    ? incompatibleByDraft(drafts, compatibility.result) : new Map<string, string[]>()
+  const compatibilityId = useId()
+  const [retryKey, setRetryKey] = useState(0)
+  const compatibility = useCompatibility(drafts, visual, { retryKey })
+  const incompatible = compatibility.status === 'done' ? incompatibleByDraft(drafts, compatibility.result) : undefined
 
   function updateDrafts(update: (current: PartDraft[]) => PartDraft[]) {
     if (!savingRef.current) setDrafts(update)
@@ -264,7 +264,7 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
                 index={index}
                 count={rows.length}
                 onChange={updateDraft}
-                warnings={warnings.get(draft.key)}
+                conflictReportId={incompatible?.has(draft.key) ? compatibilityId : undefined}
                 onSearch={visual
                   ? () => setPickTarget({ slot: slotOfDraft(drafts, draft), draftKey: draft.key })
                   : undefined}
@@ -343,7 +343,7 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
 
         {visual ? (
           <PcBuilder stateKey={stateKey} drafts={drafts} updateDrafts={updateDrafts} target={pickTarget} onTarget={setPickTarget}
-            compatibility={compatibility} warnings={warnings}
+            compatibility={compatibility} compatibilityId={compatibilityId} onRetry={() => setRetryKey(key => key + 1)}
             nextStep={<>
               {plannerButton}
               {parts.length === 0 && <p className="muted">부품을 하나 이상 입력하면 진단을 시작할 수 있습니다.</p>}

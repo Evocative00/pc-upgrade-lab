@@ -61,7 +61,9 @@
 .plan-build-table .is-replaced { background: var(--accent-bg); }
 .plan-build-table .is-replaced th { box-shadow: inset 3px 0 0 var(--accent); }
 .plan-build-table .is-bad { background: color-mix(in srgb, var(--danger) 5%, transparent); }
-.plan-build-table .plan-part-warning, .plan-part-warning { color: var(--danger); }
+.plan-part-warning { margin-top: 12px; color: var(--text); font-size: 14px; }
+.plan-checks { margin-top: 20px; scroll-margin-top: 94px; }
+.plan-checks:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
 .plan-part-quantity { display: inline-block; margin-left: 8px; font-size: 13px; }
 .plan-build-table .planner-price-line { max-width: 100%; }
 .plan-build-table .planner-price-line a { display: inline-block; max-width: 100%; }

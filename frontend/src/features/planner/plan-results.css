@@ -34,7 +34,6 @@
 .plan-price-basis { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--accent-border); font-size: 14px; }
 .plan-price-basis ul { display: flex; flex-wrap: wrap; gap: 8px 32px; list-style: none; padding: 0; margin: 0 0 7px; }
 .plan-price-basis b { margin-left: 6px; color: var(--text-h); font-variant-numeric: tabular-nums; }
-.plan-scope-action { list-style: none; }
 .planner-plan-summary small { font-size: 13px; color: var(--text); }
 .planner-plan-summary .link-button { font-size: 14px; padding: 4px 0; }
 .plan-goal { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; }

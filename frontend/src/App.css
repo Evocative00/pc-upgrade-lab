@@ -389,17 +389,11 @@
 }
 .part-row__action--remove:hover { background: var(--code-bg); color: var(--danger); }
 
-/* 호환성 불가 판정을 받은 부품 */
-.part-row--invalid {
-  padding: 8px 10px;
-  border: 2px solid var(--danger);
-  border-radius: 6px;
-}
-
-.part-row__warnings {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 14px;
+.part-row__conflict {
+  color: var(--danger);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .part-row__fields {

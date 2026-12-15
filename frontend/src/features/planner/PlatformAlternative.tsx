@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CompatibilityReport } from '../builder/CompatibilityReport.tsx'
 import { formatValue } from '../catalog/catalogPresentation.ts'
 import { catalogClient } from '../catalog/catalogClient.ts'
 import type { PartInput } from '../pc-scan/types.ts'
@@ -8,7 +9,6 @@ import { buildPlatformOptions, type PlatformOption } from './platformRecommendat
 import { checkPlatformBatch, type CheckedPlatform, type PlatformBatch } from './platformCompatibility.ts'
 import { installedMemory } from './platformMemory.ts'
 import { summarizeReplacementCompatibility } from './planCompatibility.ts'
-import { CompatibilityFooter, CompatibilitySummary } from './UpgradeCompatibilityPanel.tsx'
 import type { PricedProduct, UpgradePartKind } from './upgradeRecommendation.ts'
 import { priceBasis } from './planPricing.ts'
 import { assessPerformance } from './planPerformance.ts'
@@ -91,7 +91,7 @@ function PlatformResults({ parts, goal, catalog, excludedIds, includeEstimates, 
         예산을 넘는 조합은 호환성을 검사하지 않았습니다.
       </p>
       : <PlatformBrowser candidates={options.candidates} goal={goal} onLinkParts={onLinkParts} />}
-    <p className="planner-caveat">{!options.reason && <>구매 전 판매가를 확인하세요. 공임·배송비와 추가 쿨러·파워·케이스 비용은 포함하지 않습니다. </>}
+    <p className="planner-caveat">{!options.reason && <>공임·배송비와 추가 쿨러·파워·케이스 비용은 포함하지 않습니다. </>}
       현재 PC와 기존 추천은 그대로 유지됩니다.</p>
   </>
 }
@@ -169,9 +169,7 @@ function PlatformDetails({ checked, goal, onLinkParts }: {
         <dd><strong>{product?.name ?? description}</strong><small>{info}</small></dd>
         <dd>{product ? <PriceLine product={product} /> : <span>추가 비용 없음</span>}</dd>
       </div>)}</dl>
-    <p className="planner-caveat">구매 전 메인보드의 CPU 지원 목록과 BIOS 버전, 케이스 크기, 쿨러 장착 규격을 확인하세요.</p>
-    <CompatibilitySummary compat={compat} hasGpu={drafts.some((part) => part.type === 'GPU')} />
-    <CompatibilityFooter compat={compat} onLinkParts={onLinkParts} />
+    <CompatibilityReport guide={compat.guide} onLinkParts={onLinkParts} />
     {attributions.map((a) => <p className="planner-source" key={a.url}>{a.notice}{' '}
       <a href={a.url} target="_blank" rel="noreferrer">{a.name}</a> · <a href={a.licenseUrl} target="_blank" rel="noreferrer">{a.license}</a></p>)}
   </div>

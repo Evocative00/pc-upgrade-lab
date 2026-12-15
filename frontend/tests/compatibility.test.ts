@@ -298,6 +298,28 @@ test('같은 구성을 다시 선택할 때 지난 성공·오류는 새 검사�
   }
 })
 
+test('검사 실패 후 같은 구성을 다시 검사하면 오류를 지우고 기존 요청을 한 번만 재전송한다', async () => {
+  const h = hookHarness()
+  const drafts = [...selection(), named('RAM', 'invalid', { quantity: NaN })]
+  h.render(drafts)
+  h.fireTimers()
+  h.requests[0].reject(new Error('연결 실패'))
+  await tick()
+  assert.equal(h.render(drafts).status, 'error')
+  const retry = { retryKey: 1 }
+  assert.equal(h.render(drafts, true, retry).status, 'loading')
+  h.fireTimers()
+  h.render(drafts, true, retry)
+  h.fireTimers()
+  assert.equal(h.requests.length, 2)
+  assert.deepEqual(h.requests[1].request, buildCompatibilityRequest(drafts))
+  h.requests[1].resolve(result('COMPATIBLE'))
+  await tick()
+  const checked = h.render(drafts, true, retry)
+  assert.equal(checked.status, 'done')
+  if (checked.status === 'done') assert.equal(checked.result.status, 'NEEDS_CHECK')
+})
+
 test('GPU·파워·케이스 재선택은 재검사하며 취소된 응답을 적용하지 않는다', async () => {
   for (const type of ['GPU', 'PSU', 'CASE'] as const) {
     const h = hookHarness()
