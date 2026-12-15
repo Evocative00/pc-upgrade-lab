@@ -13,7 +13,12 @@ from mathutils import Matrix
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "frontend/public/pc-viewer/assembly-v1.glb"
+OUTPUT = ROOT / "frontend/public/pc-viewer/assembly-v2.glb"
+
+# cooling.ts builds these parts at the original pivots. Only the rear rotor
+# and diffuser are shared by all of the procedurally assembled case fans.
+PIVOTS_ONLY = {"RIG_CASE_FRONT_FANS", "RIG_CPU_COOLER", "RIG_CPU_COOLER_FAN"}
+REAR_SURFACES = {"Dark swept fan blades", "Ice-blue fan diffuser"}
 
 
 def lightweight_geometry(objects):
@@ -28,12 +33,6 @@ def lightweight_geometry(objects):
         curve = obj.data
         curve.resolution_u = min(curve.resolution_u, 6)
         curve.bevel_resolution = min(curve.bevel_resolution, 1)
-        if obj.name.startswith("Cooler.notched-perforated-fin."):
-            # Only the hidden interior pipe bores on the 49 stacked fins.
-            # The notched perimeter and perforated top plate remain intact.
-            curve.bevel_depth = 0
-            for hole in list(curve.splines)[1:]:
-                curve.splines.remove(hole)
 
 
 def web_material(mat):
@@ -55,6 +54,13 @@ def web_material(mat):
 
 def bake_rig(name, pivot, objects, graph):
     """Merge evaluated curves and meshes at the rig pivot, retaining split normals."""
+    if name in PIVOTS_ONLY:
+        empty = bpy.data.objects.new(name, None)
+        bpy.context.scene.collection.objects.link(empty)
+        empty.location = pivot
+        empty.select_set(True)
+        return name
+
     vertices, faces, normals, material_indices = [], [], [], []
     materials = {}
     for source in sorted(objects, key=lambda o: o.name):
@@ -106,8 +112,14 @@ def check_export(expected_names):
     if any(gltf.get(k) for k in ("animations", "cameras", "images", "extensionsRequired")):
         raise ValueError("Expected a static, self-contained glTF with core materials")
     roots = gltf["scenes"][gltf["scene"]]["nodes"]
-    if {gltf["nodes"][i]["name"] for i in roots} != expected_names:
+    nodes = {gltf["nodes"][i]["name"]: gltf["nodes"][i] for i in roots}
+    if set(nodes) != expected_names:
         raise ValueError("Missing viewer part or unexpected root")
+    if {name for name, node in nodes.items() if "mesh" not in node} != PIVOTS_ONLY:
+        raise ValueError("Unexpected empty pivot or redundant cooling geometry")
+    rear = gltf["meshes"][nodes["RIG_CASE_REAR_FAN"]["mesh"]]["primitives"]
+    if len(rear) != 2 or {gltf["materials"][p["material"]]["name"] for p in rear} != REAR_SURFACES:
+        raise ValueError("Rear fan must contain the shared rotor and diffuser")
     primitives = [p for mesh in gltf["meshes"] for p in mesh["primitives"]]
     if any("NORMAL" not in p["attributes"] or "material" not in p for p in primitives):
         raise ValueError("Missing surface normals or material")
@@ -126,6 +138,10 @@ def main():
         raise ValueError("Expected all 22 assemblies of v4")
     parts = {rig.name: list(rig.children) for rig in rigs}
     pivots = {rig.name: rig.matrix_world.translation.copy() for rig in rigs}
+    for name in PIVOTS_ONLY:
+        parts[name] = []
+    parts["RIG_CASE_REAR_FAN"] = [obj for obj in parts["RIG_CASE_REAR_FAN"]
+                                  if obj.active_material.name in REAR_SURFACES]
     for rig in rigs:
         rig.name = "Source_" + rig.name
     # Keep the case shroud visible when swapping the PSU or viewing it separately.

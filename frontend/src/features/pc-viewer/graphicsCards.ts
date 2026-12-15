@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 import { sleeveMaterial, sleeveTube } from './powerRouting.ts'
 
 type Style = 'ventus' | 'pulse'
@@ -33,16 +34,8 @@ type Finish = keyof typeof finishes
 
 // 재질마다 한 번만 그린다. 조립에 사용한 개별 객체와 GPU 업로드용 지오메트리를 공유하지 않는다.
 function metalwork(style: Style) {
-  const batches = new Map<Finish, THREE.BufferGeometry[]>()
+  const { add, merge } = geometryBatches<Finish>({ discardUv: true })
   const materials = new Map<Finish, THREE.MeshStandardMaterial>()
-  function add(finish: Finish, geometry: THREE.BufferGeometry) {
-    const triangles = geometry.index ? geometry.toNonIndexed() : geometry
-    if (geometry !== triangles) geometry.dispose()
-    triangles.deleteAttribute('uv')
-    const batch = batches.get(finish) ?? []
-    batch.push(triangles)
-    batches.set(finish, batch)
-  }
   function box(finish: Finish, x: number, y: number, z: number, dx: number, dy: number, dz: number, tilt = 0) {
     add(finish, new THREE.BoxGeometry(dx, dy, dz).rotateZ(tilt).translate(x, y, z))
   }
@@ -68,9 +61,8 @@ function metalwork(style: Style) {
   function assemble(name: string) {
     const group = new THREE.Group()
     group.name = name
-    for (const [finish, source] of batches) {
-      const geometry = mergeGeometries(source).applyMatrix4(intoCase)
-      for (const part of source) part.dispose()
+    for (const [finish, geometry] of merge()) {
+      geometry.applyMatrix4(intoCase)
       let material = materials.get(finish)
       if (!material) {
         const [color, metalness, roughness] = finishes[finish]
@@ -83,7 +75,6 @@ function metalwork(style: Style) {
       mesh.name = name + '-' + finish
       group.add(mesh)
     }
-    batches.clear()
     return group
   }
   return { add, box, cylinder, ring, press, screw, assemble }

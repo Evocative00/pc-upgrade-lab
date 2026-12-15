@@ -5,7 +5,7 @@ import { Box3, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { installCooling } from '../src/features/pc-viewer/cooling.ts'
 
-const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
 const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 const asset = scene.clone()
 installCooling(asset)

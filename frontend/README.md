@@ -44,7 +44,15 @@ PC 구성의 **부품 배치도** 또는 저장된 PC 상세의 **부품 구성*
 blender --background --factory-startup --disable-autoexec art/pc-assembly/pc-assembly-v4.blend --python-exit-code 1 --python art/pc-assembly/export_viewer.py
 ```
 
-`frontend/public/pc-viewer/assembly-v1.glb`는 5 MiB, 15만 삼각형, 128개 메시 이내로 관리한다. `frontend`에서 `npm.cmd test`로 실제 파일의 그룹 이름, 조립 기준점, 부품별 크기, 카메라와 분해 배치를 확인한다. 모델 파일과 로더 구조를 함께 바꾸면 파일명 버전도 올려 이전 배포본의 캐시와 구분한다.
+`frontend/public/pc-viewer/assembly-v2.glb`는 2.75 MiB, gzip 800 KiB, 75,000개 삼각형, 100개 메시 이내로 관리한다. 런타임에서 만드는 전면 팬과 CPU 쿨러는 조립 기준점만 저장하고 후면 팬은 공용 날개와 확산판을 함께 저장한다. 이 수치는 GLB에 담긴 형상에만 적용한다. 실제 화면에는 선택한 제품의 형상과 배선이 추가된다. 모델 구조를 바꾸면 파일명 버전과 [로더](src/features/pc-viewer/viewerAssets.ts)를 함께 갱신한다.
+
+### 뷰어 성능 확인
+
+- `frontend`에서 `npm.cmd test`를 실행하면 [배포 파일 검사](tests/bundleBudget.test.mjs)가 Vite로 메모리에 빌드한다. 각 JS 파일과 초기 화면에서 정적으로 불러오는 JS 합계는 각각 500 kB 이내로 유지한다. Three.js와 추천 화면이 초기 파일에 포함되어도 실패한다. `npm.cmd run build`에서 표시되는 크기는 원본과 gzip을 구분해 비교한다.
+- [Vite 설정](vite.config.ts)은 Three.js의 코어와 WebGL을 별도 파일로 분리한다. 3D 보기를 열면 이 두 파일과 전용 렌더러가 모두 필요하다. 첫 사용 비용은 세 파일의 합계와 GLB로 비교한다. 추천 화면과 성능표는 사용자가 플랜을 열 때 불러온다.
+- [공통 부품](src/features/pc-viewer/assembly.ts)은 첫 사용 시 준비하고 뷰어를 닫을 때 해제한다. 전용 케이스에서 공통 케이스로 전환하는 경로도 검사한다. [형상 병합](src/features/pc-viewer/geometryBatches.ts)은 기존 인덱스를 유지한다. 같은 위치에서도 법선이나 UV가 다른 정점은 각각 보존한다.
+- `frontend`에서 `npm.cmd run bench:viewer`로 실행한 뒤 [로컬 측정 페이지](http://127.0.0.1:41996/)를 연다. 배포 설정으로 측정 화면만 메모리에 빌드하며 DB와 로그인은 필요 없다. 창을 앞에 두고 같은 구성에서 5회 새로고침해 중앙값을 비교한다. 브라우저, 표시 배율, 화면 주사율을 동일하게 유지한다. 종료는 `Ctrl+C`다.
+- 첫 렌더 제출 시간은 코드와 GLB 로드 시작부터 첫 WebGL 렌더 호출이 반환될 때까지다. GPU 표시 완료 시간과는 차이가 있다. 카메라와 팬을 각각 50프레임 구동해 마지막 40개 프레임 간격의 중앙값과 95백분위수, 그리기 호출과 삼각형 수를 기록한다. 첫 표시와 팬 정지 후의 추가 렌더도 별도로 확인한다. 기기별 측정 시간에는 자동 테스트의 고정 상한을 두지 않는다.
 
 ## 뒤로가기와 임시 입력 복원
 

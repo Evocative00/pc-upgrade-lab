@@ -9,7 +9,7 @@ import { incompatibleByDraft } from '../../builder/compatibility.ts'
 import { useCompatibility } from '../../builder/useCompatibility.ts'
 import { PcScanPanel } from '../../pc-scan/PcScanPanel.tsx'
 import type { ScanResult } from '../../pc-scan/types.ts'
-import { UpgradePlanner } from '../../planner/UpgradePlanner.tsx'
+import { DeferredPlanner } from '../../planner/DeferredPlanner.tsx'
 import { PART_TYPES } from '../partCategories.ts'
 import {
   createManualDraft,
@@ -298,7 +298,7 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
 
   return (
     <form className={visual && !plannerOpen ? 'pc-form pc-form--builder' : 'pc-form'} onSubmit={handleSubmit} noValidate aria-busy={saving}>
-      {plannerOpen && <UpgradePlanner stateKey={stateKey} pcName={name} parts={parts}
+      {plannerOpen && <DeferredPlanner stateKey={stateKey} pcName={name} parts={parts}
         onBackToPc={() => setPlannerStep(1)} />}
       {/* 검사 패널을 유지해 계획 화면을 다녀와도 진행 중 검사와 미반영 결과를 잃지 않는다. */}
       {/* disabled는 입력·버튼을, inert는 수집기 실행 링크 등 나머지 조작도 잠근다. */}

@@ -18,10 +18,11 @@ function probe(node: Object3D, y: number, z: number) {
 function checkClearance(mesh: Mesh, volume: Box3) {
   const triangle = new Triangle()
   const positions = mesh.geometry.getAttribute('position')
-  for (let i = 0; i < positions.count; i += 3) {
-    triangle.a.fromBufferAttribute(positions, i)
-    triangle.b.fromBufferAttribute(positions, i + 1)
-    triangle.c.fromBufferAttribute(positions, i + 2)
+  const index = mesh.geometry.index
+  for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
+    triangle.a.fromBufferAttribute(positions, index?.getX(i) ?? i)
+    triangle.b.fromBufferAttribute(positions, index?.getX(i + 1) ?? i + 1)
+    triangle.c.fromBufferAttribute(positions, index?.getX(i + 2) ?? i + 2)
     assert.ok(!volume.intersectsTriangle(triangle), mesh.name + ' 간섭')
   }
 }
@@ -72,17 +73,22 @@ for (const key of Object.keys(sizes) as Board[]) {
     const l9a = new Box3().setFromCenterAndSize(new Vector3(-.3, cy, cz), new Vector3(.37, 1.14, .92))
     let meshes = 0
     let triangles = 0
+    let vertices = 0
     board.traverse(node => {
       if (!(node instanceof Mesh)) return
       meshes++
       assert.ok(node.material instanceof MeshStandardMaterial && node.material.name)
-      assert.equal(node.geometry.index, null)
-      triangles += node.geometry.attributes.position.count / 3
+      const { index, attributes } = node.geometry
+      const count = attributes.position.count
+      if (index) assert.ok(index.array.every((v: number) => v >= 0 && v < count))
+      vertices += count
+      triangles += (index?.count ?? count) / 3
       for (const attr of ['normal', 'position', 'uv']) assert.ok(node.geometry.attributes[attr].array.every(Number.isFinite))
       checkClearance(node, cpu)
       if (am5) checkClearance(node, l9a)
     })
     assert.ok(meshes <= 18)
     assert.ok(triangles < 20000)
+    assert.ok(vertices < triangles * 2, `${vertices} vertices / ${triangles} triangles`)
   })
 }

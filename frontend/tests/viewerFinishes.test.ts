@@ -14,7 +14,7 @@ import { createGraphicsCard } from '../src/features/pc-viewer/graphicsCards.ts'
 import { createDrive, createPowerSupply } from '../src/features/pc-viewer/productModels.ts'
 
 test('배포 GLB와 전용 제품의 공통 표면결을 공유하고 라벨, 유리, LED 및 케이블 피복은 보존한다', async () => {
-  const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+  const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
   const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
   const { apply } = createFinishes()
   scene.add(createDrive(), createPowerSupply(), createGraphicsCard('pulse'))

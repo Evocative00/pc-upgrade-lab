@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type Group,
+  CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type Object3D,
 } from 'three'
 
 type Brush = CanvasRenderingContext2D
@@ -110,10 +110,9 @@ function motherboard(ctx: Brush) {
   silk('SATA', 130, 216, 14)
 }
 
-export function addSurfaceDetail(asset: Group) {
-  function print(name: string, size: number, width: number, height: number, x: number, draw: (ctx: Brush) => void) {
-    const rig = asset.getObjectByName('RIG_' + name)
-    if (!rig) return
+export function addSurfaceDetail(rig: Object3D, name: 'CPU' | 'MOTHERBOARD') {
+  if (typeof document === 'undefined') return
+  function print(size: number, width: number, height: number, x: number, draw: (ctx: Brush) => void) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
     const ctx = canvas.getContext('2d')
@@ -134,6 +133,6 @@ export function addSurfaceDetail(asset: Group) {
     decal.renderOrder = -1
     rig.add(decal)
   }
-  print('CPU', 1024, .58, .58, .5166, processor)
-  print('MOTHERBOARD', 2048, 3.28, 3.26, .7406, motherboard)
+  if (name === 'CPU') print(1024, .58, .58, .5166, processor)
+  else print(2048, 3.28, 3.26, .7406, motherboard)
 }

@@ -19,7 +19,7 @@ const catalog = read('workers/catalog-prices/generated/catalog-power-case-approv
   .map(({ identity }: { identity: Partial<CatalogProduct> }) => identity) as Partial<CatalogProduct>[]
 const models = read('data/catalog-review/pilot-import-preview-2026-10-10.json').models
   .map(({ registration }: { registration: Partial<CatalogModel> }) => registration) as Partial<CatalogModel>[]
-const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
 const asset = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 const assembly = createAssembly(asset.scene)
 const get = (items: ViewItem[], type: ViewPart) => items.find(item => item.type === type)!

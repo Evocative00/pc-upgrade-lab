@@ -24,7 +24,7 @@ for (const [style, mm] of [['ventus', [120, 41, 197]], ['pulse', [111.25, 46.08,
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i)
       assert.ok(!rotors.some(box => box.containsPoint(p)))
-      // assembly-v1에서 덮개 아래까지 연장된 선은 케이블 홀 내부에 머문다.
+      // 공통 모델에서 덮개 아래까지 연장된 선은 케이블 홀 내부에 머문다.
       if (p.y <= 1.138) {
         assert.ok(p.x > .21 && p.x < .69 && p.z > .585 && p.z < 1.18)
         below = true

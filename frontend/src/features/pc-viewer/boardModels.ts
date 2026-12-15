@@ -1,9 +1,8 @@
 import {
   BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group, Matrix4, Mesh,
   MeshStandardMaterial, Path, PlaneGeometry, RingGeometry, Shape, SRGBColorSpace,
-  type BufferGeometry,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 type Board = 'tuf' | 'b650m' | 'b860m' | 'proRS' | 'edge'
 type Point = [number, number]
@@ -82,13 +81,7 @@ function workshop(key: Board, generic: boolean) {
   const transform = new Matrix4().set(
     0, 0, -.01, 0, 0, .01, 0, height / 2, .01, 0, 0, -depth / 2, 0, 0, 0, 1,
   )
-  const batches = new Map<MeshStandardMaterial, BufferGeometry[]>()
-  function add(mat: MeshStandardMaterial, geometry: BufferGeometry) {
-    const parts = batches.get(mat) ?? []
-    parts.push(geometry.index ? geometry.toNonIndexed() : geometry)
-    if (geometry.index) geometry.dispose()
-    batches.set(mat, parts)
-  }
+  const { add, merge } = geometryBatches<MeshStandardMaterial>()
   // z는 PCB 중앙에서 측면 유리 쪽으로의 돌출 높이다.
   function box(mat: MeshStandardMaterial, x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0) {
     add(mat, new BoxGeometry(w, h, d).rotateZ(tilt).translate(x, -y, z))
@@ -135,14 +128,12 @@ function workshop(key: Board, generic: boolean) {
   function build(name: string) {
     const group = new Group()
     group.name = name
-    for (const [material, parts] of batches) {
-      const geometry = mergeGeometries(parts).applyMatrix4(transform)
-      for (const part of parts) part.dispose()
+    for (const [material, geometry] of merge()) {
+      geometry.applyMatrix4(transform)
       const mesh = new Mesh(geometry, material)
       mesh.name = material.name
       group.add(mesh)
     }
-    batches.clear()
     return group
   }
   const mm = ([y, z]: Point): Point => [(z + depth / 2) * 100, (height / 2 - y) * 100]

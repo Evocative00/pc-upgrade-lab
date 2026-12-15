@@ -1,9 +1,9 @@
 import {
   BoxGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial,
-  Path, PlaneGeometry, RingGeometry, Shape, SRGBColorSpace, TorusGeometry, type BufferGeometry,
+  Path, PlaneGeometry, RingGeometry, Shape, SRGBColorSpace, TorusGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 const halfPi = Math.PI / 2
 const turn = Math.PI * 2
@@ -17,12 +17,7 @@ function finish(name: string, color: number, metalness = 0.25, roughness = 0.52)
 // 형상은 mm로 작성한다. 완성된 부품의 원점과 축은 뷰어의 공통 모델과 동일하다.
 // 작은 핀·나사·날개도 재질별 한 번만 그린다. 서로 다른 부품 인스턴스는 GPU 자원을 공유하지 않는다.
 function model() {
-  const pieces = new Map<MeshStandardMaterial, BufferGeometry[]>()
-  function add(material: MeshStandardMaterial, geometry: BufferGeometry) {
-    const list = pieces.get(material) ?? []
-    list.push(geometry.index ? geometry.toNonIndexed() : geometry)
-    pieces.set(material, list)
-  }
+  const { add, merge } = geometryBatches<MeshStandardMaterial>()
   function box(mat: MeshStandardMaterial, w: number, h: number, d: number, x: number, y: number, z: number, radius = 0) {
     const geometry = radius ? new RoundedBoxGeometry(w, h, d, 1, radius) : new BoxGeometry(w, h, d)
     add(mat, geometry.translate(x, y, z))
@@ -30,8 +25,8 @@ function model() {
   function build(name: string, rotation = 0) {
     const group = new Group()
     group.name = name
-    for (const [material, shapes] of pieces) {
-      const geometry = mergeGeometries(shapes).rotateY(rotation).scale(0.01, 0.01, 0.01)
+    for (const [material, geometry] of merge()) {
+      geometry.rotateY(rotation).scale(0.01, 0.01, 0.01)
       const mesh = new Mesh(geometry, material)
       mesh.name = material.name
       group.add(mesh)

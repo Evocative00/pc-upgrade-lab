@@ -3,7 +3,7 @@ import {
   Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SRGBColorSpace,
   TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 type Cooler = 'u12s' | 'ak400' | 'l9a'
 type Point = [number, number, number]
@@ -29,15 +29,7 @@ type Surface = keyof typeof surfaces
 
 // 설계 좌표는 mm. 프레임과 회전부를 나눠 재질별로 한 번씩만 그린다.
 function batch() {
-  const bins = new Map<Surface, BufferGeometry[]>()
-  function add(surface: Surface, shape: BufferGeometry) {
-    const flat = shape.index ? shape.toNonIndexed() : shape
-    if (flat !== shape) shape.dispose()
-    flat.deleteAttribute('uv')
-    const pieces = bins.get(surface) ?? []
-    pieces.push(flat)
-    bins.set(surface, pieces)
-  }
+  const { add, merge } = geometryBatches<Surface>({ discardUv: true })
   function box(surface: Surface, at: Point, size: Point) {
     add(surface, new BoxGeometry(...size).translate(...at))
   }
@@ -52,16 +44,14 @@ function batch() {
     add(surface, new TubeGeometry(curve, segments, radius, radius < 1 ? 6 : 12))
   }
   function finish(target: Group, frontX = false) {
-    for (const [name, pieces] of bins) {
-      const geometry = mergeGeometries(pieces).scale(.01, .01, .01)
+    for (const [name, geometry] of merge()) {
+      geometry.scale(.01, .01, .01)
       if (frontX) geometry.rotateY(-quarter)
-      pieces.forEach(part => part.dispose())
       const [color, metalness, roughness] = surfaces[name]
       const mesh = new Mesh(geometry, new MeshStandardMaterial({ name, color, metalness, roughness }))
       mesh.name = name
       target.add(mesh)
     }
-    bins.clear()
   }
   return { add, box, cylinder, wire, finish }
 }

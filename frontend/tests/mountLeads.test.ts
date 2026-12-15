@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createAssembly } from '../src/features/pc-viewer/assembly.ts'
 import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
 
-const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
 const model = createAssembly((await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')).scene)
 
 // 단위는 mm. 보드와 GPU 플러그 끝, 회전시킨 MAG 부싱 내부 또는 SFX 소켓 단면의 중심.

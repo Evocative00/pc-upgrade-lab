@@ -11,7 +11,7 @@ import { interiorOcclusion } from '../src/features/pc-viewer/interiorOcclusion.t
 import { shadowExtent } from '../src/features/pc-viewer/studio.ts'
 import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
 
-const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
 const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 const assembly = createAssembly(scene)
 

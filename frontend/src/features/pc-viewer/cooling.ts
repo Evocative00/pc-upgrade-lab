@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Group,
+  BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Group,
   Mesh, MeshStandardMaterial, Path, Shape, TubeGeometry, Vector2, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 const finishes = {
   'Satin tower cap': [0x25282e, .54, .39],
@@ -21,15 +21,7 @@ const sides = [-1, 1]
 
 // 정지 부품은 재질별로 묶고, 회전하는 날개만 별도의 그리기 단위로 둔다.
 function fabrication() {
-  const batches = new Map<Finish, BufferGeometry[]>()
-  function add(name: Finish, geometry: BufferGeometry) {
-    const parts = batches.get(name) ?? []
-    const flat = geometry.index ? geometry.toNonIndexed() : geometry
-    if (flat !== geometry) geometry.dispose()
-    flat.deleteAttribute('uv')
-    parts.push(flat)
-    batches.set(name, parts)
-  }
+  const { add, merge } = geometryBatches<Finish>({ discardUv: true })
   function box(name: Finish, center: Point, size: Point) {
     add(name, new BoxGeometry(...size).translate(...center))
   }
@@ -44,15 +36,13 @@ function fabrication() {
     add(name, new TubeGeometry(curve, segments, radius, 10))
   }
   function finish(target: Object3D) {
-    for (const [name, parts] of batches) {
+    for (const [name, geometry] of merge()) {
       const [color, metalness, roughness] = finishes[name]
       const material = new MeshStandardMaterial({ name, color, metalness, roughness })
-      const mesh = new Mesh(mergeGeometries(parts), material)
+      const mesh = new Mesh(geometry, material)
       mesh.name = name
       target.add(mesh)
-      for (const part of parts) part.dispose()
     }
-    batches.clear()
   }
   return { add, box, stud, wire, finish }
 }

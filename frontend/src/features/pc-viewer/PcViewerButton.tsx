@@ -6,6 +6,7 @@ import { catalogModelClient } from '../catalog/catalogModelClient.ts'
 import type { CatalogModel } from '../catalog/catalogTypes.ts'
 import { previews, type PreviewKey } from './catalogDesigns.ts'
 import type { ViewerControls } from './renderer.ts'
+import { loadViewer } from './viewerAssets.ts'
 import {
   assemblyLimit, availableParts, previewItem, showFanControl, viewerItems,
   type ViewItem, type ViewPart, type ViewSource, type ViewState,
@@ -169,9 +170,9 @@ function ViewerStage({ items, view, setView, active, original, onPreview, limit,
       controls.current?.dispose()
       controls.current = null
     }
-    import('./renderer.ts').then(async ({ openViewer }) => {
+    loadViewer(signal).then(async ({ openViewer, bytes }) => {
       if (signal.aborted) return
-      const viewer = await openViewer(host.current!, signal, part => pick.current(part), fail)
+      const viewer = await openViewer(host.current!, bytes, signal, part => pick.current(part), fail)
       if (signal.aborted) return viewer.dispose()
       controls.current = viewer
       setStatus('ready')

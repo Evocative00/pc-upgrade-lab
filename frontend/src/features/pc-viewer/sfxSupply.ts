@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group,
+  BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group,
   Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SRGBColorSpace, TorusGeometry, Vector2,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 const surfaces = {
   'Powder-coated steel': [0x30343a, .46, .45],
@@ -24,15 +24,7 @@ const chrome = 'Chrome hardware', grille = 'Steel grille'
 
 // 부품 내부는 mm로 설계하고 재질별로 합친 뒤 뷰어 단위로 변환한다.
 function batch() {
-  const pieces = new Map<Finish, BufferGeometry[]>()
-  function add(surface: Finish, part: BufferGeometry) {
-    const list = pieces.get(surface) ?? []
-    const flat = part.index ? part.toNonIndexed() : part
-    if (flat !== part) part.dispose()
-    flat.deleteAttribute('uv')
-    list.push(flat)
-    pieces.set(surface, list)
-  }
+  const { add, merge } = geometryBatches<Finish>({ discardUv: true })
   function box(surface: Finish, at: Point, size: Point, radius = 0) {
     const part = radius ? new RoundedBoxGeometry(...size, 1, radius) : new BoxGeometry(...size)
     add(surface, part.translate(...at))
@@ -49,13 +41,12 @@ function batch() {
   function build(name: string) {
     const root = new Group()
     root.name = name
-    for (const [name, shapes] of pieces) {
+    for (const [name, geometry] of merge()) {
       const [color, metalness, roughness] = surfaces[name]
-      const geometry = mergeGeometries(shapes).scale(.01, .01, .01)
+      geometry.scale(.01, .01, .01)
       const mesh = new Mesh(geometry, new MeshStandardMaterial({ name, color, metalness, roughness }))
       mesh.name = name
       root.add(mesh)
-      shapes.forEach(shape => shape.dispose())
     }
     return root
   }

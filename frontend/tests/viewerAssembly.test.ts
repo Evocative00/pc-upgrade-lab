@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { Box2, Box3, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector2, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { PartInput } from '../src/features/pc-scan/types.ts'
@@ -11,7 +12,7 @@ import { contactShadows } from '../src/features/pc-viewer/contactShadows.ts'
 import { showFanControl, viewerItems, type ViewPart, type ViewState } from '../src/features/pc-viewer/viewerModel.ts'
 
 // 실제 배포 파일을 브라우저와 같은 로더로 읽는다. WebGL 컨텍스트는 필요하지 않다.
-const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v1.glb', import.meta.url))
+const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
 const asset = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 const assembled: ViewState = { mode: 'assembled', focus: null, glass: true }
 const exploded: ViewState = { ...assembled, mode: 'exploded' }
@@ -129,7 +130,26 @@ test('배포 GLB는 조립 상태의 리그와 Y축 기준 피벗을 유지한�
   near(bounds.max, 1.14, 4.9255, 2.291)
 })
 
-test('웹용 GLB는 5MiB·15만 삼각형·128개 메시 이내이며 재질과 유리판을 보존한다', () => {
+test('런타임에서 제작하는 냉각 장치는 피벗과 공유할 후면 날개·확산판만 내보낸다', () => {
+  const pivot = (name: string) => {
+    const rig = asset.scene.getObjectByName('RIG_' + name)!
+    assert.ok(!(rig instanceof Mesh))
+    assert.equal(rig.children.length, 0)
+    return rig.position
+  }
+  near(pivot('CASE_FRONT_FANS'), 0, 2.90, 1.92)
+  near(pivot('CPU_COOLER'), -.11, 3.56, -.4)
+  near(pivot('CPU_COOLER_FAN'), -.635, 3.56, -.4)
+  const rear = asset.scene.getObjectByName('RIG_CASE_REAR_FAN')!
+  near(rear.position, .16, 3.70, -1.97)
+  const surfaces = rear.children.map(mesh => {
+    assert.ok(mesh instanceof Mesh && mesh.material instanceof MeshStandardMaterial)
+    return mesh.material.name
+  })
+  assert.deepEqual(surfaces.sort(), ['Dark swept fan blades', 'Ice-blue fan diffuser'])
+})
+
+test('웹용 GLB는 원본·압축 크기와 기하 예산을 지키며 재질과 유리판을 보존한다', () => {
   let triangles = 0
   let meshes = 0
   const panes = new Set<string>()
@@ -146,9 +166,10 @@ test('웹용 GLB는 5MiB·15만 삼각형·128개 메시 이내이며 재질과 
     assert.ok(geometry.index.array.every((i: number) => i < vertices))
   })
   assert.deepEqual(panes, new Set(['Light smoked front glass', 'Light smoked side glass']))
-  assert.ok(bytes.byteLength <= 5 * 1024 * 1024)
-  assert.ok(triangles > 0 && triangles <= 150_000)
-  assert.ok(meshes <= 128)
+  assert.ok(bytes.byteLength <= 2.75 * 1024 * 1024)
+  assert.ok(gzipSync(bytes).byteLength <= 800 * 1024)
+  assert.ok(triangles > 0 && triangles <= 75_000)
+  assert.ok(meshes <= 100)
 })
 
 test('일반 구성은 부품별 리그를 묶고 기준점 이동 후에도 부품 사이의 위치를 보존한다', () => {

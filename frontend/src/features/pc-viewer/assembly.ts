@@ -12,6 +12,7 @@ import { createDrive, createPowerSupply } from './productModels.ts'
 import { installCooling } from './cooling.ts'
 import { installEnclosure } from './enclosure.ts'
 import { routePower } from './powerRouting.ts'
+import { addSurfaceDetail } from './surfaceDetail.ts'
 
 // GLB는 Y가 위, -X가 측면, +Z가 전면이다. 원본 리그의 공통 피벗 공간을 유지한다.
 const rigs: Record<ViewPart, string[]> = {
@@ -75,13 +76,13 @@ function productNode(key: DesignKey) {
 
 export function createAssembly(asset: Group) {
   // 서로 다른 버전의 GLB와 클라이언트가 섞여도 첫 로딩에서 오류를 처리한다.
+  const templates = new Map<string, Object3D>()
   for (const name of [...Object.values(rigs).flat(), 'CABLE_GPU', 'CABLE_ATX', 'CABLE_EPS']) {
-    if (!asset.getObjectByName('RIG_' + name)) throw new Error(`3D 부품 누락 · ${name}`)
+    const node = asset.getObjectByName('RIG_' + name)
+    if (!node) throw new Error(`3D 부품 누락 · ${name}`)
+    templates.set(name, node)
   }
   // 하나의 창에서 구성을 전환할 때 기하와 재질을 재사용한다.
-  installCooling(asset)
-  installEnclosure(asset)
-  routePower(asset)
   const designs = new Map<DesignKey | 'sfx', Group>()
   const commonBoards = new Map<BoardKey, Group>()
   function commonBoard(key: BoardKey) {
@@ -93,8 +94,20 @@ export function createAssembly(asset: Group) {
     if (!designs.has(key)) designs.set(key, key === 'sfx' ? createSfxSupply() : productNode(key))
     return designs.get(key)!.clone()
   }
+  // 전용 케이스 예시는 보통 CPU와 RAM만 GLB에서 가져온다. 공통 모델은
+  // 해당 부품을 처음 복제하기 직전에만 채운다. 팬과 쿨러는 같은 회전축 재질을 공유한다.
+  const prepared = new Set<string>()
   function rig(name: string) {
-    return asset.getObjectByName('RIG_' + name)!.clone()
+    const node = templates.get(name)!
+    if (!prepared.has(name)) {
+      if (name === 'CHASSIS') installEnclosure(asset)
+      if (name === 'CASE_FRONT_FANS' || name === 'CASE_REAR_FAN' ||
+          name === 'CPU_COOLER' || name === 'CPU_COOLER_FAN') installCooling(asset)
+      if (name === 'MOTHERBOARD' || name === 'CABLE_ATX' || name === 'CABLE_EPS') routePower(asset)
+      if (name === 'CPU' || name === 'MOTHERBOARD') addSurfaceDetail(node, name)
+      prepared.add(name)
+    }
+    return node.clone()
   }
   asset.traverse(child => {
     if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial)) return

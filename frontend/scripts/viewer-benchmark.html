@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>3D 뷰어 성능 측정</title>
+<style>
+  body { margin: 12px; color: #eef2f8; background: #20252d; font: 14px/1.5 system-ui }
+  nav, pre { margin: 0 0 8px }
+  a { color: #a4d9ff; margin-right: 12px }
+  #stage { width: 900px; height: 600px }
+  canvas { width: 100%; height: 100% }
+</style>
+<nav>
+  <a href="?pop">Pop Air</a><a href="?ap201">AP201</a><a href="?nr200">NR200</a>
+  <a href="?ventus">RTX 5060</a><a href="?pulse">RX 9060 XT</a>
+</nav>
+<pre id="report"></pre>
+<div id="stage"></div>
+<script type="module">
+  import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
+  import { loadViewer } from '../src/features/pc-viewer/viewerAssets.ts'
+
+  const report = document.getElementById('report')
+  const controller = new AbortController()
+  const next = () => new Promise(requestAnimationFrame)
+  const frames = []
+  const selected = location.search.slice(1)
+  const key = ['pop', 'ap201', 'nr200', 'ventus', 'pulse'].includes(selected) ? selected : 'pop'
+  const items = viewerItems([], {}, key)
+  const state = { mode: 'assembled', focus: null, glass: false }
+  const record = (calls, triangles) => frames.push({ time: performance.now(), calls, triangles })
+  const log = text => { report.textContent += text + '\n' }
+  function summary(label, start) {
+    // 최초 9회는 상태 전환 및 그림자 재계산 구간이다. 남은 41회로 간격 40개를 구한다.
+    const samples = frames.slice(start + 9, start + 50)
+    if (samples.length !== 41) throw new Error(label + ' 프레임 수가 부족합니다.')
+    const gaps = samples.slice(1).map((sample, i) => sample.time - samples[i].time).sort((a, b) => a - b)
+    const last = samples.at(-1)
+    log(`${label} · p50 ${gaps[19].toFixed(1)} ms · p95 ${gaps[37].toFixed(1)} ms · 그리기 ${last.calls}회 · 삼각형 ${last.triangles}개`)
+  }
+
+  async function run() {
+    const host = document.getElementById('stage')
+    await next()
+    const start = performance.now()
+    const { openViewer, bytes } = await loadViewer(controller.signal)
+    const lost = () => controller.abort()
+    const viewer = await openViewer(host, bytes, controller.signal, () => {}, lost, record)
+    viewer.update(items, state)
+    await next()
+    await next()
+    controller.signal.throwIfAborted()
+    const canvas = host.querySelector('canvas')
+    log(`${key} · ${canvas.width}×${canvas.height} · 첫 렌더 제출 ${(frames[0].time - start).toFixed(1)} ms`)
+    for (let i = 0; i < 8; i++) await next()
+    log('첫 화면 정지 중 추가 렌더 ' + (frames.length - 1) + '회')
+    const orbit = frames.length
+    for (let i = 0; i < 50; i++) {
+      viewer.command('ArrowRight')
+      await next()
+    }
+    summary('카메라', orbit)
+    viewer.command('Home')
+    await next()
+    const spin = frames.length
+    viewer.update(items, { ...state, spin: true })
+    for (let i = 0; i < 50; i++) await next()
+    viewer.update(items, state)
+    summary('팬 회전', spin)
+    await next()
+    await next()
+    const idle = frames.length
+    for (let i = 0; i < 8; i++) await next()
+    log('팬 정지 후 추가 렌더 ' + (frames.length - idle) + '회')
+  }
+  run().catch(error => log('측정 실패 · ' + error.message))
+</script>
+</html>

@@ -4,7 +4,7 @@ import {
   RepeatWrapping, RingGeometry, Shape, SRGBColorSpace, TorusGeometry, type BufferGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometryBatches } from './geometryBatches.ts'
 
 // 제작 좌표는 mm, 원점은 발을 포함한 외곽의 중심. 장착 좌표는 뷰어용 근사치다.
 export const caseDimensions = {
@@ -76,17 +76,11 @@ function factory() {
   const silk = finish('Matte black rotor', 0x2b2e33, .18, .46)
   const round = perforations(false)
   const hex = perforations(true)
-  const batches = new Map<Group, Map<MeshStandardMaterial, BufferGeometry[]>>()
+  const batches = new Map<Group, ReturnType<typeof geometryBatches<MeshStandardMaterial>>>()
   function parts(parent: Group) {
-    const buckets = batches.get(parent) ?? new Map<MeshStandardMaterial, BufferGeometry[]>()
+    const buckets = batches.get(parent) ?? geometryBatches<MeshStandardMaterial>()
     batches.set(parent, buckets)
-    function add(mat: MeshStandardMaterial, geometry: BufferGeometry) {
-      const group = buckets.get(mat) ?? []
-      const triangles = geometry.index ? geometry.toNonIndexed() : geometry
-      if (geometry !== triangles) geometry.dispose()
-      group.push(triangles)
-      buckets.set(mat, group)
-    }
+    const { add } = buckets
     function box(mat: MeshStandardMaterial, center: Position, size: Position, radius = 0) {
       const geometry = radius ? new RoundedBoxGeometry(...size, 1, radius) : new BoxGeometry(...size)
       add(mat, geometry.translate(...center))
@@ -133,12 +127,11 @@ function factory() {
   }
   function build() {
     for (const [parent, materials] of batches) {
-      for (const [mat, pieces] of materials) {
-        const merged = mergeGeometries(pieces).scale(.01, .01, .01)
+      for (const [mat, merged] of materials.merge()) {
+        merged.scale(.01, .01, .01)
         const mesh = new Mesh(merged, mat)
         mesh.name = mat.name
         parent.add(mesh)
-        for (const piece of pieces) piece.dispose()
       }
     }
   }

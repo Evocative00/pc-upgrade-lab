@@ -8,7 +8,6 @@ import { createStudio } from './studio.ts'
 import { createFinishes } from './finishes.ts'
 import { fanMotion } from './fans.ts'
 import { createAssembly, pose } from './assembly.ts'
-import { addSurfaceDetail } from './surfaceDetail.ts'
 import { framing, orbitBetween, viewDirection } from './camera.ts'
 import { showFanControl, type ViewItem, type ViewPart, type ViewState } from './viewerModel.ts'
 
@@ -35,8 +34,9 @@ function release(objects: Object3D[]) {
   textures.forEach(texture => texture.dispose())
 }
 
-export async function openViewer(host: HTMLElement, signal: AbortSignal,
-  onPick: (part: ViewPart) => void, onLost: () => void): Promise<ViewerControls> {
+export async function openViewer(host: HTMLElement, bytes: ArrayBuffer, signal: AbortSignal,
+  onPick: (part: ViewPart) => void, onLost: () => void,
+  onFrame?: (calls: number, triangles: number) => void): Promise<ViewerControls> {
   const canvas = document.createElement('canvas')
   canvas.tabIndex = 0
   canvas.setAttribute('aria-label', '3D 모델. 방향키로 회전, 더하기와 빼기로 확대와 축소, Home으로 시점 초기화')
@@ -79,6 +79,7 @@ export async function openViewer(host: HTMLElement, signal: AbortSignal,
       if (running) fans?.tick(time)
       else fans?.pause()
       renderer.render(scene, camera)
+      onFrame?.(renderer.info.render.calls, renderer.info.render.triangles)
       if (tween || running) render()
     })
   }
@@ -103,11 +104,15 @@ export async function openViewer(host: HTMLElement, signal: AbortSignal,
     render()
   }
 
+  const size = new Vector2()
   function resize() {
     const { clientWidth: width, clientHeight: height } = host
     if (!width || !height || closed) return
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75, 2100 / width))
-    renderer.setSize(width, height, false)
+    const ratio = Math.min(devicePixelRatio, 1.75, 2100 / width)
+    // 최초 observe 통지는 보통 초기 레이아웃과 같다. 같은 크기로 버퍼를 다시 비우지 않는다.
+    if (size.x === width && size.y === height && renderer.getPixelRatio() === ratio) return
+    size.set(width, height)
+    renderer.setDrawingBufferSize(width, height, ratio)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
     finishTween()
@@ -136,7 +141,14 @@ export async function openViewer(host: HTMLElement, signal: AbortSignal,
     finishTween()
     if (change || !current) {
       current?.root.removeFromParent()
-      current = models.configure(items)
+      // 공통 부품은 뒤늦게 생성될 수 있다. 생성에 실패해도 다시 열 수 있도록 로딩 실패와 같은 경로로 정리한다.
+      try {
+        current = models.configure(items)
+      } catch (error) {
+        console.error('3D 부품을 준비할 수 없습니다.', error)
+        onLost()
+        return
+      }
       room.configure(current.root, current.groups, items)
       finishes.apply(current.root)
       scene.add(current.root)
@@ -268,17 +280,14 @@ export async function openViewer(host: HTMLElement, signal: AbortSignal,
   }
 
   try {
-    const response = await fetch('/pc-viewer/assembly-v1.glb', { signal })
-    if (!response.ok) throw new Error('3D 모델을 불러오지 못했습니다.')
-    const asset = await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')
+    const asset = await new GLTFLoader().parseAsync(bytes, '')
     try {
+      signal.throwIfAborted()
       models = createAssembly(asset.scene)
     } catch (error) {
       release([asset.scene])
       throw error
     }
-    signal.throwIfAborted()
-    addSurfaceDetail(asset.scene)
     room = createStudio(scene, renderer)
     host.append(canvas)
     resize()

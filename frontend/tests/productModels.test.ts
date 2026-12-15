@@ -1,9 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Box3, Mesh, Raycaster, Vector3, type Group } from 'three'
+import { Box3, Mesh, MeshStandardMaterial, PlaneGeometry, Raycaster, Vector3, type Group } from 'three'
+import { createFinishes } from '../src/features/pc-viewer/finishes.ts'
+import { geometryBatches } from '../src/features/pc-viewer/geometryBatches.ts'
 import { createDrive, createPowerSupply } from '../src/features/pc-viewer/productModels.ts'
 
 type XYZ = [number, number, number]
+
+test('인덱스 유무가 섞인 부품은 모서리의 법선·인쇄 좌표·표면결을 보존하며 원래 정점만 공유한다', () => {
+  const indexed = new PlaneGeometry()
+  const folded = new PlaneGeometry().rotateY(Math.PI / 2).toNonIndexed()
+  folded.getAttribute('uv').setX(0, .25)
+  const { add, merge } = geometryBatches<string>()
+  const reference = [folded.clone(), indexed.toNonIndexed()]
+  add('edge', folded)
+  add('edge', indexed)
+  const [[, geometry]] = merge()
+  assert.equal(geometry.getAttribute('position').count, 10)
+  assert.equal(geometry.index?.count, 12)
+  const metal = new MeshStandardMaterial({ metalness: .7 })
+  const finishes = createFinishes()
+  for (const part of [...reference, geometry]) finishes.apply(new Mesh(part, metal))
+  const expanded = geometry.toNonIndexed()
+  for (const name of ['position', 'normal', 'uv', 'uv1']) {
+    const expected = reference.flatMap(part => Array.from(part.getAttribute(name).array))
+    assert.deepEqual(Array.from(expanded.getAttribute(name).array), expected)
+  }
+  assert.deepEqual(merge(), [])
+})
 
 function checkProduct(create: () => Group, dimensions: XYZ) {
   const part = create()

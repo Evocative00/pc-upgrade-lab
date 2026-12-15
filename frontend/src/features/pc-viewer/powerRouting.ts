@@ -55,7 +55,7 @@ export function sleeveMaterial(name: string): MeshStandardMaterial {
   })
 }
 
-// assembly-v1에서 EPS와 ATX는 각각 2열이다. 선마다 꺾임의 안팎 반경을 달리한다.
+// 공통 모델의 EPS와 ATX는 각각 2열이다. 선마다 꺾임의 안팎 반경을 달리한다.
 // x=.93은 메인보드와 우측 판 사이, y=4.66은 보드 상단의 배선 통로다.
 function epsPath(pin: number, row: number): Point[] {
   const x = .93 - row, z = -1.14 + pin
