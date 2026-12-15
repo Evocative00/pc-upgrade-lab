@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { advanceProgress, desktopFramePlan, frameAtProgress, FrameCache, parseAnimationManifest, poseWindow, anchorPoseIndexes, readyFrame } from '../src/features/landing/landingAnimation.ts'
+import test, { type TestContext } from 'node:test'
+import { setImmediate as flush } from 'node:timers/promises'
+import { createAssemblyFrames } from '../src/features/landing/assemblyFrames.ts'
+import { advanceProgress, desktopFramePlan, frameAtProgress, FrameCache, parseAnimationManifest, poseWindow, anchorPoseIndexes, readyFrame, playbackPosition, playbackDuration } from '../src/features/landing/landingAnimation.ts'
 
 const manifest = () => ({
   version: 4, frameCount: 4,
@@ -48,8 +50,29 @@ test('60Hz와 120Hz에서 같은 시간이 지나면 scrub 응답이 같다', ()
 
 test('큰 스크롤 이동도 한 번에 목표로 점프하지 않고 양방향으로 이어진다', () => {
   const forward = advanceProgress(0, 1, 1000 / 60)
-  assert.ok(forward > 0 && forward < .15)
+  assert.ok(forward > 0 && frameAtProgress(forward, 240) <= 7)
   assert.ok(Math.abs(advanceProgress(1, 0, 1000 / 60) - (1 - forward)) < 1e-10)
+})
+
+test('조립 버튼으로 약 4초 동안 240개 포즈를 일정하게 지나고 처음과 끝에 정확히 멈춘다', () => {
+  const duration = playbackDuration(0, 1)
+  assert.equal(duration, playbackDuration(1, 0))
+  assert.equal(playbackDuration(.5, 1), duration / 2)
+  const poses = Array.from({ length: Math.ceil(duration / 1000 * 60) + 1 },
+    (_, i) => frameAtProgress(playbackPosition(i * 1000 / 60, duration) * 1.2, 240))
+  assert.equal(poses[0], 0)
+  assert.equal(poses.at(-1), 239)
+  assert.ok(poses.findIndex(pose => pose === 239) >= 230)
+  assert.ok(new Set(poses).size >= 225)
+  assert.ok(poses.every((value, i) => !i || (value >= poses[i - 1] && value - poses[i - 1] <= 2)))
+})
+
+test('방향이 바뀌어도 마지막 표시와 목표 사이에서만 대체 자세를 찾는다', () => {
+  const frames = Array.from({ length: 240 }, (_, i) => i)
+  const ready = (i: number) => i % 60 === 0
+  assert.equal(readyFrame(frames, 98, ready, 60, -1), 60)
+  assert.equal(readyFrame(frames, 99, ready, 120, 1), 120)
+  assert.equal(readyFrame(frames, 98, i => i === 120, 60, -1), null)
 })
 
 test('기준 포즈는 부분 로딩에서도 양 끝과 중앙을 덮고 포즈 간격을 제한한다', () => {
@@ -75,12 +98,14 @@ test('실제 그림 영역의 픽셀을 확보하고 큰 letterbox에서도 DPR�
   assert.equal(desktopFramePlan(1047, 1180, 1, 1600, 1200).width, normal.width)
 })
 
-test('큰 화면에서는 원본 크기와 디코딩 메모리 예산 안에서 기준 포즈 수를 줄인다', () => {
+test('이동용 포즈와 정지 HD를 함께 보관해도 픽셀 예산 안에 머문다', () => {
   for (const source of [[1600, 1200], [2560, 1920], [4096, 4096]]) {
     const plan = desktopFramePlan(3840, 2160, 3, source[0], source[1])
     assert.ok(plan.width <= source[0] && plan.height <= source[1])
-    assert.ok(plan.width * plan.height * 4 * (plan.anchorLimit + plan.nearbyLimit) <= 320 * 1024 * 1024)
-    assert.ok(plan.anchorLimit >= 2 && plan.anchorLimit < 64)
+    assert.ok(plan.motionWidth * plan.motionHeight * 4 * (plan.anchorLimit + plan.nearbyLimit)
+      + plan.width * plan.height * 4 <= 320 * 1024 * 1024)
+    assert.equal(plan.anchorLimit, 64)
+    assert.ok(plan.nearbyLimit >= 24)
     assert.equal(anchorPoseIndexes(240, plan.anchorLimit).length, plan.anchorLimit)
   }
 })
@@ -88,6 +113,7 @@ test('큰 화면에서는 원본 크기와 디코딩 메모리 예산 안에서 
 test('넓은 고밀도 화면에서 2560px 조립 원본을 디코딩한다', () => {
   const plan = desktopFramePlan(1333, 1000, 2, 2560, 1920)
   assert.deepEqual([plan.width, plan.height], [2560, 1920])
+  assert.deepEqual([plan.motionWidth, plan.motionHeight], [960, 720])
 })
 
 test('목표 이미지가 로딩 중이면 준비된 포즈로 진행하고 이전 표시보다 후퇴하지 않는다', () => {
@@ -118,6 +144,8 @@ test('역방향 scrub은 넘치지 않고 정지 위치로 수렴하며 긴 paus
 test('왕복 경계에서 같은 포즈를 중복 decode하지 않고 양방향 가까운 포즈를 우선한다', () => {
   assert.deepEqual(poseWindow([0, 1, 2, 2, 1, 0], 2, 3), [2, 1, 0])
   assert.deepEqual(poseWindow([0, 1, 2, 3, 4], 2, 3, -1), [2, 1, 3])
+  assert.deepEqual(poseWindow([0, 1, 2, 3, 4, 5, 6], 2, 5, 1), [2, 3, 1, 4, 5])
+  assert.deepEqual(poseWindow([0, 1, 2, 3, 4, 5, 6], 4, 5, -1), [4, 3, 5, 2, 1])
 })
 
 test('LRU는 현재 읽은 포즈를 남기고 오래된 bitmap을 즉시 해제한다', () => {
@@ -132,4 +160,73 @@ test('동일 포즈 cache 교체와 invalid 한도에서도 bitmap을 누적하�
   const closed: number[] = [], cache = new FrameCache<number>(Number.NaN, value => closed.push(value))
   cache.set('a', 1); cache.set('a', 2); cache.set('b', 3)
   assert.equal(cache.size, 1); assert.deepEqual(closed, [1, 2])
+})
+
+function frameStore(t: TestContext) {
+  const data = manifest()
+  const invalidate = t.mock.fn()
+  const pending: { signal: AbortSignal; closeCount: () => number; finish: () => void }[] = []
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(globalThis, 'fetch', async (_url: string, { signal }: RequestInit) => ({
+    ok: true, blob: async () => signal,
+  }))
+  // 디코딩이 시작되면 요청 취소 뒤에도 비트맵이 도착할 수 있다.
+  const decode = (signal: AbortSignal, { resizeWidth: width, resizeHeight: height }: ImageBitmapOptions) => {
+    const close = t.mock.fn()
+    return new Promise(resolve => pending.push({
+      signal, closeCount: () => close.mock.callCount(), finish: () => resolve({ width, height, close }),
+    }))
+  }
+  const store = createAssemblyFrames(data, data.frames, desktopFramePlan(1600, 1200, 1, 1600, 1200), invalidate)
+  t.after(() => store.clear())
+  for (const [name, value] of Object.entries({ window: globalThis, createImageBitmap: decode })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous)
+      else Reflect.deleteProperty(globalThis, name)
+    })
+  }
+  return { store, pending, invalidate }
+}
+
+test('정지한 포즈만 HD로 교체하고 이동을 재개하면 같은 포즈의 경량 이미지를 재사용한다', async t => {
+  const { store, pending } = frameStore(t)
+  const select = (stopped: boolean) => store.select(1, 1, -1, 1, stopped)
+  assert.equal(select(false), null)
+  await flush()
+  for (const job of pending) job.finish()
+  await flush()
+  const moving = select(true)
+  assert.equal(moving?.quality, 'motion')
+  t.mock.timers.tick(159)
+  await flush()
+  assert.equal(pending.length, 2)
+  t.mock.timers.tick(1)
+  await flush()
+  pending[2].finish()
+  await flush()
+  const hd = select(true)
+  assert.equal(hd?.quality, 'high')
+  assert.equal(hd?.frame, moving?.frame)
+  assert.equal(hd?.bitmap.width, 1600)
+  assert.equal(select(false)?.bitmap, moving?.bitmap)
+  assert.equal(pending[2].closeCount(), 1)
+  assert.equal(store.count, 2)
+})
+
+test('이동 중 HD 요청을 취소하고 캐시 해제 후 도착한 비트맵은 닫고 다시 그리지 않는다', async t => {
+  const { store, pending, invalidate } = frameStore(t)
+  store.select(1, 1, -1, 1, true)
+  await flush()
+  t.mock.timers.tick(160)
+  await flush()
+  store.select(0, 0, -1, -1, false)
+  assert.equal(pending[2].signal.aborted, true)
+  store.clear()
+  for (const job of pending) job.finish()
+  await flush()
+  assert.deepEqual(pending.map(job => job.closeCount()), [1, 1, 1])
+  assert.equal(store.bytes, 0)
+  assert.equal(invalidate.mock.callCount(), 0)
 })

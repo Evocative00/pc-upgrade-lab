@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 import {
-  applyCatalogSelection, assignSlots, chipLabel, shortPartName, priceTotal, referencePriceTotal, ramLabel, ramModuleViews, slotInfo, slotOfDraft,
+  applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
+  chipLabel, shortPartName, priceTotal, referencePriceTotal, ramLabel, ramModuleViews, slotInfo, slotOfDraft,
 } from '../src/features/builder/buildSlots.ts'
 import { createManualDraft, toPartInputs, withEmptyRows } from '../src/features/pc/partDraft.ts'
+import { isPickTarget } from '../src/features/pc/pcFormState.ts'
 import type { CatalogDetail, CatalogPriceStatus, CatalogProduct, ReferenceEstimate } from '../src/features/catalog/catalogTypes.ts'
 import type { PartDraft } from '../src/features/pc/types.ts'
 import type { DetailEntry } from '../src/features/builder/useCatalogDetails.ts'
@@ -240,6 +242,102 @@ test('검색 대상 행을 지우거나 재스캔하면 이전 검색 결과로 
   const current = withEmptyRows([named('RAM', 'new scan')])
   assert.equal(applyCatalogSelection(current, { slot: 'RAM', draftKey: removed.key }, product('RAM')), current)
   assert.equal(applyCatalogSelection(current, { slot: 'CPU', draftKey: null }, product('RAM')), current)
+})
+
+test('구버전 배치도 검색창도 현재 표시한 입력 행에만 적용한다', () => {
+  const rows = [named('CPU', '기존 CPU'), named('RAM', 'A'), named('RAM', 'B')]
+  for (const slot of ['CPU', 'RAM'] as const) {
+    const legacy = { slot, draftKey: null }
+    assert.equal(isPickTarget(legacy), true)
+    const restored = resolvePickTarget(rows, legacy)
+    assert.equal(restored.draftKey, rows.find(row => row.type === slot)?.key)
+    assert.equal(isPickTarget(restored), true)
+    assert.equal(isPickTarget({ ...restored, diagramIndex: 2 }), false)
+    assert.deepEqual(applyManualSelection(rows, legacy, '교체'), applyManualSelection(rows, restored, '교체'))
+    assert.equal(applyManualSelection(rows.slice(2), restored, '교체')[0], rows[2])
+  }
+})
+
+test('두 RAM 모듈의 위치를 원래 입력 행에 연결하고 같은 행의 수량 2개도 구분한다', () => {
+  const first = named('RAM', 'A')
+  const second = named('RAM', 'B', { specs: { capacityBytes: 16 * gib } })
+  const rows = [first, second]
+  const target = diagramTarget(rows, 'RAM', 1)
+  assert.equal(target.draftKey, second.key)
+  const next = applyCatalogSelection(rows, target, product('RAM'))
+  assert.equal(next[0], first)
+  assert.equal(next[1].key, second.key)
+  assert.equal(next[1].specs.capacityBytes, 16 * gib)
+  assert.equal(next[1].catalogProductId, 'catalog-1')
+  const pair = [{ ...first, quantity: 2 }]
+  const pairView = ramModuleViews(pair, () => null)
+  assert.deepEqual(pairView.modules.map(module => module.draftKey), [first.key, first.key])
+  assert.notEqual(pairView.modules[0].key, pairView.modules[1].key)
+  const changed = applyManualSelection(pair, diagramTarget(pair, 'RAM', 1), '새 메모리')
+  assert.equal(changed.length, 1)
+  assert.equal(changed[0].quantity, 2)
+  assert.equal(changed[0].displayName, '새 메모리')
+})
+
+test('비어 있는 RAM 자리는 첫 장치를 보존하고 별도 행을 쓰거나 만든다', () => {
+  const first = named('RAM', 'A')
+  const empty = named('RAM', '', { specs: { capacityBytes: 8 * gib } })
+  assert.equal(diagramTarget([createManualDraft('RAM'), empty], 'RAM', 1).draftKey, empty.key)
+  for (const rows of [[first], [first, empty]]) {
+    const target = diagramTarget(rows, 'RAM', 1)
+    const next = applyCatalogModelSelection(rows, target, {
+      type: 'RAM', id: 'spec', canonicalId: 'ram-spec', modelName: 'DDR4', manufacturer: 'Test',
+      role: 'UNASSIGNED', kind: 'RAM_SPEC_GROUP', verificationStatus: 'PARTIAL',
+      family: null, series: null, createdAt: '', updatedAt: '',
+    }).filter(draft => draft.type === 'RAM')
+    assert.equal(next.length, 2)
+    assert.equal(next[0], first)
+    assert.equal(next[1].catalogModelId, 'spec')
+    assert.equal(next[1].recognitionLevel, 'SPEC_GROUP')
+    assert.equal(next[1].catalogProductId, null)
+    if (rows.length === 2) {
+      assert.equal(next[1].key, empty.key)
+      assert.equal(next[1].specs.capacityBytes, 8 * gib)
+    }
+  }
+})
+
+test('배치도에서 연 저장장치도 검색 시작 시점의 키와 위치를 지킨다', () => {
+  const empty = createManualDraft('STORAGE')
+  const target = diagramTarget([empty], 'HDD')
+  assert.equal(target.draftKey, empty.key)
+  const first = applyManualSelection([empty], target, '디스크 A')
+  assert.equal(assignSlots(first).HDD?.key, empty.key)
+  const edit = diagramTarget(first, 'HDD')
+  assert.equal(edit.draftKey, first[0].key)
+  const replaced = [named('STORAGE', '디스크 B', { visualSlot: 'HDD' })]
+  assert.equal(applyCatalogSelection(replaced, edit, product('STORAGE')), replaced)
+  assert.equal(applyManualSelection(replaced, edit, '새 디스크'), replaced)
+  const wrongType = [{ ...first[0], type: 'RAM' as const }]
+  assert.equal(applyManualSelection(wrongType, edit, '새 디스크'), wrongType)
+  assert.equal('visualSlot' in toPartInputs(first)[0], false)
+})
+
+test('직접 입력 확정은 잘못된 이름을 거부하고 검출 원문·수량을 보존하며 이전 연결과 충돌 VRAM을 지운다', () => {
+  const gpu = named('GPU', 'RTX 3060 12GB', {
+    source: 'AUTO', rawName: 'NVIDIA RTX 3060', matchStatus: 'MATCHED', catalogProductId: 'old',
+    recognitionLevel: 'PHYSICAL_VARIANT', catalogModelId: 'old-model', specs: { vramBytes: 12 * gib },
+  })
+  const rows = [gpu]
+  const target = diagramTarget(rows, 'GPU')
+  assert.equal(applyManualSelection(rows, target, '  '), rows)
+  assert.equal(applyManualSelection(rows, target, 'a'.repeat(256)), rows)
+  assert.equal(applyManualSelection(rows, target, 'a'.repeat(255))[0].displayName.length, 255)
+  const [next] = applyManualSelection(rows, target, ' RTX 3060 8GB ')
+  assert.equal(next.displayName, 'RTX 3060 8GB')
+  assert.equal(next.source, gpu.source)
+  assert.equal(next.rawName, gpu.rawName)
+  assert.equal(next.quantity, gpu.quantity)
+  assert.equal(next.catalogProductId, null)
+  assert.equal(next.catalogModelId, null)
+  assert.equal(next.recognitionLevel, null)
+  assert.equal(next.matchStatus, 'UNMATCHED')
+  assert.equal(next.specs.vramBytes, null)
 })
 
 test('빈 자리는 기존 빈 행을 사용하고 다음 선택은 같은 행을 교체한다', () => {

@@ -21,54 +21,24 @@ export function assemblyStepAt(progress: number): number {
 // 첫 화면 진행도는 조립 완료를 100으로 두고 120까지 간다. 100 이후는 전원 문구와 캐치프레이즈 구간이다.
 export const heroEnd = 120
 
-// 진행도 아래에 5%마다 바뀌는 문구. 조립 순서를 따른다.
-export const heroQuips = [
-  '부품 상자 뜯는 중',
-  '설명서는 일단 옆에 두는 중',
-  '정전기 방지 손목띠 찾는 중',
-  '메인보드 꺼내는 중',
-  'CPU 방향 세 번 확인하는 중',
-  'CPU 조립 중',
-  '서멀 구리스 얼마나 짤지 고민하는 중',
-  'CPU 쿨러 올리는 중',
-  '램 몇 개 꽂을지 고민하는 중',
-  '램 딸깍 소리 기다리는 중',
-  '메인보드 케이스에 넣는 중',
-  '나사 하나 어디 갔는지 찾는 중',
-  'SSD 끼우는 중',
-  '그래픽카드 찾는 중',
-  '그래픽카드 길이 재는 중',
-  '파워 용량 다시 계산하는 중',
-  '파워 케이블 연결하는 중',
-  '선 정리 포기할지 고민하는 중',
-  '케이스 팬 방향 확인하는 중',
-  '옆 패널 닫는 중',
+// Blender 장면에서 주요 부품이 자리를 잡는 순서로 표시한다. 실제 PC 조립 절차와는 구분한다.
+export const assemblyChapters = [
+  '메인보드', 'CPU · RAM · SSD', '쿨러 · 그래픽카드', '전원 케이블 · 팬', '케이스 패널',
 ]
 
-const ramp = (value: number, from: number, to: number) => Math.min(1, Math.max(0, (value - from) / (to - from)))
-
 export type HeroCopy = {
-  // 화면에 적는 진행도(0–100)
   percent: number
-  quip: number
-  // 각 문구 묶음의 불투명도(0–1)
-  intro: number
-  progress: number
-  power: number
-  final: number
+  chapter: number
+  phase: 'intro' | 'progress' | 'power' | 'final'
 }
 
-// 0–2 인트로에서 진행도로 전환, 100–103 진행도 퇴장, 103–110 전원, 111–120 캐치프레이즈.
+// 사용자가 전환 경계에 멈추더라도 항상 한 문구만 보인다.
 export function heroCopyAt(percent: number): HeroCopy {
   const value = Number.isFinite(percent) ? Math.min(heroEnd, Math.max(0, percent)) : 0
-  const start = ramp(value, 0, 2)
   return {
     percent: Math.min(100, Math.floor(value)),
-    quip: Math.min(heroQuips.length - 1, Math.floor(value / 5)),
-    intro: 1 - start,
-    progress: Math.min(start, 1 - ramp(value, 100, 103)),
-    power: Math.min(ramp(value, 103, 105), 1 - ramp(value, 108, 110)),
-    final: ramp(value, 111, 114),
+    chapter: Math.min(assemblyChapters.length - 1, Math.floor(value / 20)),
+    phase: value < 2 ? 'intro' : value < 103 ? 'progress' : value < 111 ? 'power' : 'final',
   }
 }
 
@@ -77,26 +47,25 @@ export type VirtualBuildSlot = {
   part: string
   note: string
   status: 'checked' | 'needs-check' | 'outside-scope'
-  kept?: boolean
+  action: '유지' | '교체' | '재검토'
 }
 
 export const virtualBuildSlots: VirtualBuildSlot[] = [
-  { slot: 'CPU', part: '8코어 데스크톱 CPU', note: '메인보드 소켓과 일치', status: 'checked' },
-  { slot: 'CPU 쿨러', part: '타워형 공랭 쿨러', note: '장착 높이는 별도 확인', status: 'outside-scope' },
-  { slot: '메인보드', part: 'ATX 메인보드', note: 'RAM 규격과 일치', status: 'checked' },
-  { slot: 'RAM', part: '32GB (16GB × 2)', note: '슬롯 4개 중 2개 사용', status: 'checked' },
-  { slot: '그래픽카드', part: '3팬 그래픽카드', note: '케이스 장착 길이 안쪽', status: 'checked' },
-  { slot: '파워', part: '650W', note: '새 그래픽카드 권장 용량보다 낮음', status: 'needs-check', kept: true },
-  { slot: 'SSD', part: '1TB NVMe', note: '저장장치 규격은 별도 확인', status: 'outside-scope', kept: true },
-  { slot: '케이스', part: '미들타워 · 강화유리', note: 'ATX 메인보드 장착 규격 일치', status: 'checked' },
+  { slot: 'CPU', part: '8코어 데스크톱 CPU', note: '메인보드 소켓과 일치', status: 'checked', action: '유지' },
+  { slot: 'CPU 쿨러', part: '타워형 공랭 쿨러', note: '장착 높이는 별도 확인', status: 'outside-scope', action: '유지' },
+  { slot: '메인보드', part: 'ATX 메인보드', note: 'RAM 규격과 일치', status: 'checked', action: '유지' },
+  { slot: 'RAM', part: '32GB (16GB × 2)', note: '슬롯 4개 중 2개 사용', status: 'checked', action: '유지' },
+  { slot: '그래픽카드', part: '3팬 · 길이 320mm', note: '케이스에 최대 340mm까지 장착 가능', status: 'checked', action: '교체' },
+  { slot: '파워', part: '650W', note: '새 그래픽카드의 권장 용량 750W 미만', status: 'needs-check', action: '재검토' },
+  { slot: 'SSD', part: '1TB NVMe', note: '저장장치 규격은 별도 확인', status: 'outside-scope', action: '유지' },
+  { slot: '케이스', part: '미들타워 · 강화유리', note: 'ATX 메인보드 장착 규격 일치', status: 'checked', action: '유지' },
 ]
 
 export const landingDetails = [
-  { n: '01', title: '사양을 받아 적을 필요가 없습니다', body: 'Windows PC의 CPU, 그래픽카드, RAM, 메인보드, 저장장치를 자동으로 읽어 옵니다. 장치 관리자를 열어 모델명을 찾아볼 일이 없어집니다.' },
-  { n: '02', title: '부품 조합의 호환성을 미리 확인합니다', body: 'CPU와 메인보드 소켓, 메인보드와 RAM 규격, 그래픽카드 전력과 파워 용량, 그래픽카드 길이와 케이스 공간. 사고 나서 알게 되는 문제들을 미리 확인합니다.' },
-  { n: '03', title: '가격은 지금 기준으로 더합니다', body: '확인된 국내 현재 상품가로 합계를 계산하고, 참고가와 가격 미확인 항목은 구분해 보여 줍니다. 구매 전에 가격의 출처와 확인 시각도 살펴보세요.' },
-  { n: '04', title: '전부 새로 살 필요는 없습니다', body: '쓰던 부품은 그대로 두고 바꿀 것만 골라 넣습니다. 그래픽카드만 바꿀 때 파워도 같이 바꿔야 하는지 같은 질문에 바로 답이 나옵니다.' },
-  { n: '05', title: '로그인은 저장할 때만', body: '구성은 바로 시작합니다. 나중에 다시 보고 싶을 때 로그인하고 저장을 누르면 내 PC에서 구성을 확인할 수 있습니다.' },
+  { title: '내 PC 사양을 모르면 어떻게 하나요?', body: 'PC 구성하기에서 Windows 자동 인식을 선택하세요. CPU, 그래픽카드, 메모리, 메인보드와 저장장치를 불러옵니다. 인식되지 않은 부품은 직접 입력할 수 있습니다.' },
+  { title: '메인보드는 그대로 쓸 수 있나요?', body: '현재 보드의 소켓과 메모리 규격에 맞는 부품부터 찾습니다. CPU 성능이 부족하고 같은 소켓으로 해결하기 어려우면 보드 교체 비용과 메모리 재사용 여부도 비교할 수 있습니다.' },
+  { title: '표시된 비용은 어떻게 계산하나요?', body: '기존에 쓰던 부품을 제외하고 교체할 제품의 가격만 더합니다. 지난 판매가나 참고 추정가가 포함된 추천에는 가격 근거를 따로 표시합니다.' },
+  { title: '로그인하지 않아도 진단할 수 있나요?', body: '부품 입력과 진단은 바로 시작할 수 있습니다. 구성을 다시 보려면 로그인한 뒤 내 PC에 저장을 눌러 주세요.' },
 ]
 
 const providerNames: Record<string, string> = { google: 'Google', kakao: '카카오', naver: '네이버' }

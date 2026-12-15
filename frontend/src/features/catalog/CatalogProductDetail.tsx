@@ -1,5 +1,6 @@
-import { useId } from 'react'
-import { ramKitLabel, specificationRows } from './catalogPresentation.ts'
+import { useId, useState } from 'react'
+import type { PartDraft } from '../pc/types.ts'
+import { formatValue, ramKitLabel, specificationRows } from './catalogPresentation.ts'
 import { CatalogPrice, CatalogPriceSource } from './CatalogPrice.tsx'
 import { MotherboardStorageDetail } from './MotherboardStorageDetail.tsx'
 import { CatalogLinkedModel } from './CatalogLinkedModel.tsx'
@@ -20,65 +21,90 @@ export function CatalogAttributions({ items }: { items: CatalogAttribution[] }) 
   )
 }
 
-export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectModel }: {
+export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectModel, current }: {
+  current?: PartDraft
   detail: CatalogDetail
   onSelect: (product: CatalogProduct) => void
   onRefresh: () => void
   onSelectModel?: (model: CatalogModel) => void
 }) {
   const headingId = useId()
+  const [showTrend, setShowTrend] = useState(false)
   const { product, specification, sources } = detail
+  const installed = current?.specs.capacityBytes
+  const capacityMismatch = product.type === 'RAM' && typeof installed === 'number' && installed > 0 &&
+    typeof specification.moduleCapacityBytes === 'number' && specification.moduleCapacityBytes > 0 &&
+    installed !== specification.moduleCapacityBytes
   const specs = specificationRows(product.type, specification)
+  const known = specs.filter(([, value]) => value !== '미확인' && value !== '해당 없음')
+  const remaining = specs.filter(([, value]) => value === '미확인' || value === '해당 없음')
   const sourceNames = { BUILDCORES: 'BuildCores 원본', MANUFACTURER: '제조사 자료', MANUAL: '확인 자료' }
 
   return (
     <section className="catalog-detail" aria-labelledby={headingId}>
-      <div className="catalog-detail__identity">
-        <p className="muted">{product.manufacturer}</p>
-        <h3 id={headingId}>{product.modelName}</h3>
-        <p className="muted">부품번호 {product.partNumber ?? '미확인'}</p>
-      </div>
-      <div className="catalog-detail__price">
-        <CatalogPrice product={product} />
-        <CatalogPriceSource product={product} />
-      </div>
-      <div className="catalog-picker__bar">
-        <button type="button" className="button button--primary" onClick={() => onSelect(product)}>이 부품 연결</button>
-        <button type="button" className="button button--ghost" onClick={onRefresh}>가격·제원 새로고침</button>
-      </div>
-      <p className="muted">연결해도 입력한 장착 수량과 제원, 자동 인식 원문은 유지됩니다.</p>
+      <div className="catalog-detail__body">
+        <div className="catalog-detail__identity">
+          <p className="muted">{product.manufacturer}</p>
+          <h3 id={headingId}>{product.modelName}</h3>
+          <p className="muted">부품번호 {product.partNumber ?? '미확인'}</p>
+        </div>
+        <div className="catalog-detail__price">
+          <CatalogPrice product={product} />
+          <CatalogPriceSource product={product} />
+        </div>
 
-      {product.type === 'RAM' && (
-        <p className="notice">
-          제품 구성 {ramKitLabel(specification)}. 내 PC에 실제 장착한 모듈 수와 개당 용량을 입력해 주세요.
-        </p>
-      )}
-      <PriceInsightSection key={product.id} productId={product.id} />
-      <CatalogLinkedModel key={`${product.id}:${product.modelId ?? ''}`} product={product} onSelectModel={onSelectModel} />
-      {specs.length > 0 && <>
-        <h4>주요 제원</h4>
-        <dl className="catalog-specs">
-          {specs.map(([label, value]) => (
-            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        {product.type === 'RAM' && (
+          <p className="notice">
+            판매 단위 · {ramKitLabel(specification)}. 입력한 장착 수량과 개당 용량은 그대로 유지됩니다.
+          </p>
+        )}
+        {known.length > 0 && <>
+          <h4>주요 제원</h4>
+          <dl className="catalog-specs">
+            {known.map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+            ))}
+          </dl>
+        </>}
+        {remaining.length > 0 && <details className="catalog-extra">
+          <summary>미확인·해당 없는 제원 {remaining.length}개</summary>
+          <dl className="catalog-specs">
+            {remaining.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+        </details>}
+        {product.type === 'CPU' && (
+          <p className="muted">TDP·기본 전력(PBP)·최대 터보 전력(MTP)은 서로 다른 공표값이며 실제 사용 전력과 다를 수 있습니다. 최대 부스트는 모든 코어의 동시 동작 클럭을 뜻하지 않습니다.</p>
+        )}
+        {product.type === 'GPU' && (
+          <p className="muted">카드 공표 전력·권장 파워 용량은 실제 사용 전력과 다를 수 있습니다.</p>
+        )}
+        {product.type === 'STORAGE' && <p className="muted">판매 용량은 십진 GB 기준이며 Windows 표시 용량과 다를 수 있습니다. M.2는 장착 형태입니다. SATA·PCIe 인터페이스와 NVMe 프로토콜을 각각 확인해 주세요.</p>}
+        {product.type === 'MOTHERBOARD' && <MotherboardStorageDetail key={product.id} productId={product.id} />}
+
+        <details className="catalog-trend" onToggle={event => setShowTrend(event.currentTarget.open)}>
+          <summary>가격 판단 및 이력</summary>
+          {showTrend && <PriceInsightSection productId={product.id} />}
+        </details>
+        <CatalogLinkedModel key={`${product.id}:${product.modelId ?? ''}`} product={product} onSelectModel={onSelectModel} />
+        <div className="catalog-sources">
+          <span className="muted">제원 출처</span>
+          {sources.map((source, index) => (
+            <a key={`${source.sourceUrl}-${index}`} href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
+              {sourceNames[source.sourceName]} {index + 1}
+            </a>
           ))}
-        </dl>
-      </>}
-      {product.type === 'CPU' && (
-        <p className="muted">TDP·기본 전력(PBP)·최대 터보 전력(MTP)은 서로 다른 공표값이며 실제 사용 전력과 다를 수 있습니다. 최대 부스트는 모든 코어의 동시 동작 클럭을 뜻하지 않습니다.</p>
-      )}
-      {product.type === 'GPU' && (
-        <p className="muted">카드 공표 전력·권장 파워 용량은 실제 사용 전력과 다를 수 있습니다.</p>
-      )}
-      {product.type === 'STORAGE' && <p className="muted">판매 용량은 십진 GB 기준이며 Windows 표시 용량과 다를 수 있습니다. M.2는 장착 형태입니다. SATA·PCIe 인터페이스와 NVMe 프로토콜을 각각 확인해 주세요.</p>}
-      {product.type === 'MOTHERBOARD' && <MotherboardStorageDetail key={product.id} productId={product.id} />}
-
-      <div className="catalog-sources">
-        <span className="muted">제원 출처</span>
-        {sources.map((source, index) => (
-          <a key={`${source.sourceUrl}-${index}`} href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {sourceNames[source.sourceName]} {index + 1}
-          </a>
-        ))}
+        </div>
+        <CatalogAttributions items={detail.attributions} />
+      </div>
+      <div className="catalog-commit">
+        {capacityMismatch && <p className="catalog-effect catalog-effect--warning" role="status">
+          개당 용량이 다릅니다. 입력한 {formatValue(installed, 'GiB')}와 제품의 {formatValue(specification.moduleCapacityBytes, 'GiB')}를 확인하세요.
+        </p>}
+        {current && current.quantity > 1 && <p className="catalog-effect">이 항목의 {current.quantity}개 모두 같은 제품으로 연결합니다.</p>}
+        <div className="catalog-picker__bar">
+          <button type="button" className="button button--ghost" onClick={onRefresh}>가격·제원 새로고침</button>
+          <button type="button" className="button button--primary" onClick={() => onSelect(product)}>이 부품 연결</button>
+        </div>
       </div>
     </section>
   )

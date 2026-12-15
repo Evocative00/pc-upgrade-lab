@@ -7,7 +7,7 @@ import { LoginDialog, LoginFailurePage, LoginSuccessPage } from './features/auth
 import { BootScreen } from './features/landing/BootScreen.tsx'
 import { hasSeenBoot, markBootSeen } from './features/landing/bootScript.ts'
 import { readLandingTheme, saveLandingTheme } from './features/landing/landingContent.ts'
-import { LandingPage, LandingTabs } from './features/landing/LandingPage.tsx'
+import { LandingPage, LandingTabs, ThemeControl } from './features/landing/LandingPage.tsx'
 import { PcDetailPage } from './features/pc/pages/PcDetailPage.tsx'
 import { PcEditPage, PcNewPage } from './features/pc/pages/PcFormPages.tsx'
 import { PcListPage } from './features/pc/pages/PcListPage.tsx'
@@ -182,15 +182,7 @@ function App() {
       <>
         <div className="app-side-nav">
           <LandingTabs current={sideTab}>
-            <button type="button" className="app-theme" onClick={toggleTheme}>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"
-                stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                {theme === 'dark'
-                  ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>
-                  : <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />}
-              </svg>
-              {theme === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환'}
-            </button>
+            <ThemeControl theme={theme} onClick={toggleTheme} className="app-theme" />
           </LandingTabs>
         </div>
         <main className="app-main">

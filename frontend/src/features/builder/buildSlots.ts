@@ -2,12 +2,12 @@ import type { CatalogDetail, CatalogModel, CatalogProduct, CatalogSpecification 
 import { hasObservedReferencePrice, isCurrentPriceIncluded } from '../catalog/catalogPresentation.ts'
 import type { PartType } from '../pc-scan/types.ts'
 import { clearStaleVram } from '../pc/gpuVram.ts'
-import { createManualDraft, getPartStatus, linkCatalog, linkCatalogModel, withEmptyRows } from '../pc/partDraft.ts'
+import { createManualDraft, getPartStatus, linkCatalog, linkCatalogModel, renameDraft, withEmptyRows } from '../pc/partDraft.ts'
 import type { PartDraft } from '../pc/types.ts'
 
 // SSD·HDD는 기존 화면 위치 ID다. 저장장치의 실제 종류를 뜻하지 않는다.
 export type SlotId = 'CPU' | 'COOLER' | 'MOTHERBOARD' | 'RAM' | 'GPU' | 'SSD' | 'HDD' | 'PSU' | 'CASE' | 'MONITOR'
-export type PickTarget = { slot: SlotId; draftKey: string | null }
+export type PickTarget = { slot: SlotId; draftKey: string | null; diagramIndex?: number }
 
 export const SLOTS: readonly { id: SlotId; type: PartType; label: string }[] = [
   { id: 'CPU', type: 'CPU', label: 'CPU' },
@@ -96,7 +96,7 @@ export function ramLabel(specs: Specs | null, catalog: Specs | null = null): [st
 
 const validQuantity = (quantity: number) => Number.isInteger(quantity) && quantity >= 1 && quantity <= 64
 
-export type RamModuleView = { key: string; name: string; label: [string, string] }
+export type RamModuleView = { key: string; draftKey: string; quantity: number; name: string; label: [string, string] }
 
 // 그림은 첫 두 모듈만 그린다. 실제 장착 수량과 메인보드 슬롯 수는 별개다.
 export function ramModuleViews(drafts: PartDraft[], specificationOf: (draft: PartDraft) => Specs | null) {
@@ -106,11 +106,28 @@ export function ramModuleViews(drafts: PartDraft[], specificationOf: (draft: Par
     if (draft.type !== 'RAM' || getPartStatus(draft) === 'empty' || !validQuantity(draft.quantity)) continue
     installedCount += draft.quantity
     for (let index = 0; index < draft.quantity && modules.length < 2; index += 1) {
-      modules.push({ key: `${draft.key}:${index}`, name: draft.displayName,
+      modules.push({ key: `${draft.key}:${index}`, draftKey: draft.key, quantity: draft.quantity, name: draft.displayName,
         label: ramLabel(draft.specs, specificationOf(draft)) })
     }
   }
   return { modules, installedCount }
+}
+
+// 검색을 열 때 대상을 고정한다. RAM은 그림에 표시된 모듈의 원래 입력 행을 따른다.
+export function diagramTarget(drafts: PartDraft[], slot: SlotId, index = 0): PickTarget {
+  const type = slotInfo(slot).type
+  const diagramIndex = slot === 'HDD' ? 1 : index
+  const candidates = drafts.filter(row => row.type === type)
+  const placedKey = slot === 'RAM' ? ramModuleViews(candidates, () => null).modules[index]?.draftKey : assignSlots(drafts)[slot]?.key
+  const available = candidates.filter(row => getPartStatus(row) === 'empty')
+  const preferred = candidates[diagramIndex]
+  const draftKey = placedKey ?? (available.includes(preferred) ? preferred.key : available[0]?.key ?? null)
+  return { slot, draftKey, diagramIndex }
+}
+
+// 이전 버전은 배치도에서 연 창에 슬롯 이름만 보관했다. 표시와 적용에 같은 행을 사용한다.
+export function resolvePickTarget(drafts: PartDraft[], target: PickTarget): PickTarget {
+  return target.draftKey === null && target.diagramIndex === undefined ? diagramTarget(drafts, target.slot) : target
 }
 
 export type PriceLine = { draft: PartDraft; detail: CatalogDetail | null }
@@ -183,17 +200,29 @@ export function applyCatalogModelSelection(drafts: PartDraft[], target: PickTarg
   return applySelection(drafts, target, model.type, (base) => clearStaleVram(base, linkCatalogModel(base, model)))
 }
 
-function applySelection(drafts: PartDraft[], target: PickTarget, type: PartType,
-  link: (base: PartDraft) => PartDraft): PartDraft[] {
+export function manualDraftSelection(draft: PartDraft, input: string) {
+  const name = input.trim()
+  if (!name || name.length > 255) return null
+  return clearStaleVram(draft, renameDraft(draft, name))
+}
+
+export function applyManualSelection(drafts: PartDraft[], target: PickTarget, input: string): PartDraft[] {
+  return applySelection(drafts, target, slotInfo(target.slot).type, base => manualDraftSelection(base, input))
+}
+
+function applySelection(drafts: PartDraft[], savedTarget: PickTarget, type: PartType,
+  link: (base: PartDraft) => PartDraft | null): PartDraft[] {
+  const target = resolvePickTarget(drafts, savedTarget)
   if (slotInfo(target.slot).type !== type) return drafts
-  const key = target.draftKey ?? assignSlots(drafts)[target.slot]?.key
-  const existing = drafts.find((draft) => draft.key === key && draft.type === type)
+  const existing = drafts.find((draft) => draft.key === target.draftKey && draft.type === type)
   if (target.draftKey !== null && !existing) return drafts
   const empty = drafts.find((draft) => draft.type === type && getPartStatus(draft) === 'empty')
   const base = existing ?? empty ?? createManualDraft(type)
-  const visualSlot = target.draftKey === null && (target.slot === 'SSD' || target.slot === 'HDD')
+  const selected = link(base)
+  if (!selected) return drafts
+  const visualSlot = target.diagramIndex !== undefined && (target.slot === 'SSD' || target.slot === 'HDD')
     ? target.slot : base.visualSlot
-  const linked = { ...link(base), visualSlot }
+  const linked = { ...selected, visualSlot }
   return drafts.some((draft) => draft.key === base.key)
     ? drafts.map((draft) => draft.key === base.key ? linked : draft)
     : withEmptyRows([...drafts, linked])

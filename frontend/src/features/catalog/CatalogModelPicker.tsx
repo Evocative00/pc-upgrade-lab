@@ -1,72 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
-import { isString } from '../../lib/pageState.ts'
-import { usePageState } from '../../lib/usePageState.ts'
-import { isSearchRequest } from './catalogSearchState.ts'
-import type { PartType } from '../pc-scan/types.ts'
-import { catalogModelClient } from './catalogModelClient.ts'
-import { CatalogPagination, CatalogSearchBar, CatalogSearchError } from './CatalogSearchControls.tsx'
-import { CatalogSearchHelp } from './CatalogSearchHelp.tsx'
-import type { CatalogModel, CatalogModelPage } from './catalogTypes.ts'
+import { useState } from 'react'
+import type { PartDraft } from '../pc/types.ts'
+import type { CatalogModel } from './catalogTypes.ts'
 
-export function CatalogModelPicker({ stateKey, type, initialQuery, onSelect, onClose }: {
-  stateKey: string; type: PartType; initialQuery: string; onSelect: (model: CatalogModel) => void; onClose: () => void
+function UnlinkedNotice({ current }: { current?: PartDraft }) {
+  return <p className="catalog-effect">{current?.catalogProductId
+    ? '현재 제품 연결이 해제되고 이 부품의 가격은 합계에 포함되지 않습니다.'
+    : '판매 제품과 가격은 연결되지 않습니다.'}</p>
+}
+
+export function CatalogModelPreview({ model, current, onSelect }: {
+  model: CatalogModel; current?: PartDraft; onSelect: (model: CatalogModel) => void
 }) {
-  const [query, setQuery] = usePageState(`${stateKey}modelQuery`, initialQuery.slice(0, 100), isString)
-  const [request, setRequest] = usePageState(`${stateKey}modelRequest`, null, isSearchRequest)
-  const [result, setResult] = useState<CatalogModelPage | null>(null)
-  const [keyword, setKeyword] = useState('')
-  const [loading, setLoading] = useState(request !== null)
-  const [error, setError] = useState<string | null>(null)
-  const controllerRef = useRef<AbortController | null>(null)
-  useEffect(() => () => controllerRef.current?.abort(), [])
+  const group = model.kind === 'RAM_SPEC_GROUP'
+  return <section className="catalog-detail" aria-label="모델 정보">
+    <div className="catalog-detail__body">
+      <p className="muted">{model.manufacturer} · {group ? 'RAM 규격군' : model.kind === 'GPU_CHIP_MODEL' ? '그래픽 칩' : '부품 모델'}</p>
+      <h3>{model.modelName}</h3>
+      {model.family && <p>{model.family} {model.series}</p>}
+      <p>{group ? '같은 규격의 메모리를 묶은 정보입니다. 장착한 모듈 수와 개당 용량은 부품 입력란에서 확인하세요.'
+        : model.kind === 'GPU_CHIP_MODEL' ? '그래픽 칩만 기록합니다. 카드 길이와 전원 규격은 판매 제품에 따라 달라집니다.'
+        : '세부 제품 번호를 모를 때 모델명만 기록할 수 있습니다.'}</p>
+    </div>
+    <div className="catalog-commit">
+      <UnlinkedNotice current={current} />
+      <button className="button button--primary" type="button" onClick={() => onSelect(model)}>
+        {group ? '이 규격군만 기록' : '이 모델만 기록'}
+      </button>
+    </div>
+  </section>
+}
 
-  function search(page = 0, term = query.trim()) {
-    controllerRef.current?.abort()
-    setLoading(true); setError(null); setResult(null)
-    setRequest({ page, keyword: term })
-  }
-
-  useEffect(() => {
-    if (request === null) return
-    const controller = new AbortController()
-    controllerRef.current = controller
-    catalogModelClient.search(type, request.keyword, { page: request.page, signal: controller.signal }).then((response) => {
-      if (!controller.signal.aborted) { setResult(response); setKeyword(request.keyword); setLoading(false) }
-    }, (failure: unknown) => {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '모델 조회 실패')
-      if (!controller.signal.aborted) setLoading(false)
-    })
-    return () => controller.abort()
-  }, [request, type])
-  function changeQuery(value: string) {
-    controllerRef.current?.abort()
-    setQuery(value)
-    setRequest(null)
-    setResult(null)
-    setError(null)
-    setLoading(false)
-  }
-
-  return <section className="catalog-model-picker" aria-label="부품 모델 확인">
-    <p className="muted">선택하면 {type === 'RAM' ? '모델명이나 RAM 규격' : '모델명'}만 기록하고 기존 제품과 가격 연결을 해제합니다.</p>
-    <CatalogSearchBar mode="model" query={query} onChange={changeQuery} onSearch={search} onClose={onClose} />
-    {!loading && !result && !error && <p className="catalog-search-hint muted">검색어를 입력하거나 ‘전체 보기’로 등록된 모델을 살펴보세요.</p>}
-    {loading && <p className="catalog-loading muted" role="status">모델을 찾는 중…</p>}
-    {error && <CatalogSearchError message={error} onRetry={request ? () => search(request.page, request.keyword) : undefined} />}
-    {result && <>
-      <p className="catalog-count muted" role="status">
-        {keyword ? `‘${keyword}’ 검색 결과` : '등록 모델'} <strong>{result.totalElements}개</strong>
-      </p>
-      {result.items.length === 0 ? <CatalogSearchHelp type={type} mode="model" /> :
-      <ul className="catalog-picker__results">{result.items.map((model) => <li key={model.id}>
-        <button type="button" onClick={() => onSelect(model)}>
-          <span className="catalog-result__title"><span className="muted">{model.manufacturer}</span> {model.modelName}</span>
-          <span className="catalog-result__action">
-            {model.kind === 'RAM_SPEC_GROUP' ? '규격군으로 기록' : '모델로 기록'} <span aria-hidden="true">→</span>
-          </span>
-        </button>
-      </li>)}</ul>}
-      <CatalogPagination page={result.page} totalPages={result.totalPages} onChange={(page) => search(page, keyword)} />
-    </>}
+export function ManualEntry({ initial, current, onManual }: {
+  initial: string; current?: PartDraft; onManual: (name: string) => void
+}) {
+  const [value, setValue] = useState(initial)
+  const name = value.trim()
+  return <section className="catalog-detail" aria-label="부품 이름 직접 입력">
+    <div className="catalog-detail__body">
+      <h3>부품 이름 직접 입력</h3>
+      <label className="catalog-name">부품 이름
+        <input autoFocus type="text" value={value} maxLength={255} placeholder="제조사와 모델명"
+          onChange={event => setValue(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+          }} />
+      </label>
+      <p>입력한 이름으로 기록합니다. 카탈로그에서 제품을 찾으면 나중에 연결할 수 있습니다.</p>
+    </div>
+    <div className="catalog-commit">
+      <UnlinkedNotice current={current} />
+      <button className="button button--primary" type="button" disabled={!name || name.length > 255}
+        onClick={() => onManual(name)}>이 이름으로 입력</button>
+    </div>
   </section>
 }

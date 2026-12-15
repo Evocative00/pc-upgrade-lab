@@ -5,7 +5,8 @@ import { SLOTS, type PickTarget } from '../builder/buildSlots.ts'
 
 export function isPickTarget(value: unknown): value is PickTarget | null {
   return value === null || isRecord(value) && SLOTS.some((slot) => slot.id === value.slot) &&
-    (value.draftKey === null || isString(value.draftKey))
+    (value.draftKey === null || isString(value.draftKey)) &&
+    (value.diagramIndex === undefined || value.diagramIndex === 0 || value.diagramIndex === 1)
 }
 
 // API 검증과 달리 작성 도중의 잘못된 수량·용량도 복원해야 한다.

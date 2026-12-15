@@ -110,6 +110,34 @@ export function formatValue(value: CatalogSpecification[string] | undefined, uni
   return typeof value === 'string' ? labels[value] ?? value : '미확인'
 }
 
+// 검색 목록은 확인된 제원만 짧게 나열한다. 누락된 값은 상세 화면에서 따로 안내한다.
+export function catalogSpecSummary(type: PartType, spec?: CatalogSpecification): string {
+  if (!spec) return ''
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  const measure = (value: unknown, unit: string) => typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? formatValue(value, unit) : ''
+  const join = (...parts: string[]) => parts.filter(Boolean).join(' · ')
+
+  switch (type) {
+    case 'CPU':
+      return join(text(spec.socketCode), count(spec.coreCount) ? `${spec.coreCount}코어` : '',
+        count(spec.threadCount) ? `${spec.threadCount}스레드` : '')
+    case 'GPU':
+      return join(count(spec.vramBytes) ? `VRAM ${formatValue(spec.vramBytes, 'GiB')}` : '',
+        measure(spec.lengthMm, 'mm'), measure(spec.cardPowerW, 'W'))
+    case 'MOTHERBOARD':
+      return join(text(spec.socketCode), text(spec.chipset), text(spec.memoryType))
+    case 'RAM': {
+      const capacity = count(spec.moduleCapacityBytes) ? formatValue(spec.moduleCapacityBytes, 'GiB') : ''
+      const kit = !capacity ? '' : count(spec.moduleCount) ? `${capacity} × ${spec.moduleCount}개` : `개당 ${capacity}`
+      return join(text(spec.memoryType), kit, count(spec.dataRateMts) ? formatValue(spec.dataRateMts, 'MT/s') : '')
+    }
+    default:
+      return ''
+  }
+}
+
 export function ramKitLabel(specs: CatalogSpecification): string {
   const capacity = specs.moduleCapacityBytes
   const count = specs.moduleCount

@@ -8,7 +8,8 @@ import { getPartTypeInfo } from '../pc/partCategories.ts'
 import { getPartStatus } from '../pc/partDraft.ts'
 import type { PartDraft } from '../pc/types.ts'
 import {
-  applyCatalogSelection, applyCatalogModelSelection, assignSlots, shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, type PickTarget, type SlotId,
+  applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
+  shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, type PickTarget, type SlotId,
 } from './buildSlots.ts'
 import { CaseView, type SlotView } from './CaseView.tsx'
 import type { CompatibilityStatus } from './compatibility.ts'
@@ -16,7 +17,7 @@ import { useCatalogDetails, type DetailEntry } from './useCatalogDetails.ts'
 import type { CompatibilityState } from './useCompatibility.ts'
 import './pc-builder.css'
 
-// 자리에서 열었으면 draftKey는 null이고, 부품 행의 '부품 검색'에서 열었으면 그 행의 key다.
+// 배치도와 부품 행 모두 같은 입력 항목의 키를 사용한다.
 export type { PickTarget } from './buildSlots.ts'
 
 type Props = {
@@ -117,7 +118,7 @@ function BoardPorts({ productId, entry, onRetry }: {
 }
 
 // 2D 구성 화면: 부품 구성 입력 | 케이스 그림 | 요약·상태·현재 상품가. 내용은 PC 입력 폼의 부품 항목과 같은 데이터다.
-export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, compatibility, warnings, children, nextStep }: Props) {
+export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget, onTarget, compatibility, warnings, children, nextStep }: Props) {
   const slots = assignSlots(drafts)
   const named = drafts.filter((draft) => getPartStatus(draft) !== 'empty')
   const catalogIds = named.flatMap((draft) => draft.catalogProductId ?? [])
@@ -136,8 +137,14 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
   }
   const ram = ramModuleViews(named, (draft) => productOf(draft)?.specification ?? null)
   // 검색 대상 행을 지우거나 재스캔한 뒤에는 이전 검색 결과를 다른 행에 적용하지 않는다.
-  const activeTarget = target?.draftKey && !drafts.some((draft) => draft.key === target.draftKey)
-    ? null : target
+  const target = savedTarget && resolvePickTarget(drafts, savedTarget)
+  const targetType = target && slotInfo(target.slot).type
+  const rows = drafts.filter(draft => draft.type === targetType)
+  const current = rows.find(draft => draft.key === target?.draftKey)
+  const activeTarget = target && (target.draftKey === null || current) ? target : null
+  const rowNumber = current ? rows.indexOf(current) + 1 : rows.length + 1
+  const numbered = rows.length > 1 || rowNumber > 1
+  const activeLabel = targetType && `${getPartTypeInfo(targetType).label}${numbered ? ` ${rowNumber}` : ''}`
 
   function choose(product: CatalogProduct) {
     if (!activeTarget) return
@@ -151,11 +158,14 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
     onTarget(null)
   }
 
+  function chooseManual(name: string) {
+    if (!activeTarget) return
+    updateDrafts(drafts => applyManualSelection(drafts, activeTarget, name))
+    onTarget(null)
+  }
+
   const total = priceTotal(named.map((draft) => ({ draft, detail: productOf(draft) })))
   const referenceTotal = referencePriceTotal(named.map((draft) => ({ draft, detail: productOf(draft) })))
-  const pickSlot = (slot: SlotId) => onTarget(target?.slot === slot && target.draftKey === null ? null : { slot, draftKey: null })
-  const activeLabel = activeTarget && (activeTarget.draftKey
-    ? getPartTypeInfo(slotInfo(activeTarget.slot).type).label : slotInfo(activeTarget.slot).label)
 
   return (
     <section className="builder" aria-label="PC 구성">
@@ -168,9 +178,9 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
           </div>
           <div className="builder__view">
             <CaseView slots={views} ramModules={ram.modules}
-              active={activeTarget?.slot ?? null} onPick={pickSlot} />
+              active={activeTarget} onPick={(slot, index) => onTarget(diagramTarget(drafts, slot, index))} />
           </div>
-          <p className="muted">자리를 누르면 부품을 검색할 수 있어요. 실제 크기와 위치, 장착 가능 수는 다를 수 있습니다.
+          <p className="muted">슬롯을 눌러 부품을 검색하세요. 실제 부품의 크기와 위치, 장착 가능 수는 다를 수 있습니다.
             {ram.installedCount > 0 && ` RAM 장착 ${ram.installedCount}개 중 첫 ${ram.modules.length}개를 표시합니다.`}</p>
           <BoardPorts productId={boardProductId} entry={boardProductId ? details[boardProductId] : undefined} onRetry={retry} />
         </div>
@@ -181,7 +191,6 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
               <h2>구성 요약</h2>
               <span className="builder-card__tag">{named.length}개 항목</span>
             </div>
-            {nextStep}
             <div className="builder__totals">
               <div className="builder__total">
                 <span>현재 상품가 합계</span>
@@ -216,6 +225,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
                 가격 새로고침
               </button>
             </div>
+            {nextStep}
           </div>
           <CompatibilityPanel state={compatibility} />
           {named.length > 0 && <details className="builder-card builder__items">
@@ -256,12 +266,11 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target, onTarget, co
         </aside>
       </div>
 
-      {activeTarget && (
-        <CatalogPickerDialog key={`${activeTarget.slot}-${activeTarget.draftKey}`} label={activeLabel!}
+      {activeTarget && activeLabel && targetType && (
+        <CatalogPickerDialog key={`${activeTarget.slot}-${activeTarget.draftKey}`} label={activeLabel}
           stateKey={`${stateKey}catalog:${activeTarget.draftKey ?? activeTarget.slot}:`}
-          type={slotInfo(activeTarget.slot).type}
-          initialQuery={drafts.find((draft) => draft.key === activeTarget.draftKey)?.displayName ?? ''}
-          onClose={() => onTarget(null)} onSelect={choose} onSelectModel={chooseModel} />
+          type={targetType} current={current} initialQuery={current?.displayName ?? ''}
+          onClose={() => onTarget(null)} onSelect={choose} onSelectModel={chooseModel} onManual={chooseManual} />
       )}
     </section>
   )

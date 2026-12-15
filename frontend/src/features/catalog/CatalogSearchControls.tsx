@@ -4,23 +4,30 @@ type SearchBarProps = {
   mode: 'product' | 'model'
   query: string
   onChange: (value: string) => void
+  onComposing: (active: boolean) => void
+  onResults: () => void
   onSearch: (page?: number, keyword?: string) => void
   onClose: () => void
 }
 
-export function CatalogSearchBar({ mode, query, onChange, onSearch, onClose }: SearchBarProps) {
+export function CatalogSearchBar({ mode, query, onChange, onComposing, onResults, onSearch, onClose }: SearchBarProps) {
   const inputId = useId()
   return <div className="catalog-search">
     <label htmlFor={inputId} className="visually-hidden">{mode === 'product' ? '부품 검색어' : '모델 검색어'}</label>
     <input id={inputId} type="search" autoFocus maxLength={100} value={query}
       placeholder={mode === 'product' ? '제조사·모델명·부품번호' : '제조사·모델명'}
       onChange={(event) => onChange(event.target.value)}
+      onCompositionStart={() => onComposing(true)}
+      onCompositionEnd={() => onComposing(false)}
       onKeyDown={(event) => {
         // 바깥 PC 입력 폼이 제출되지 않도록 한다. 한글 조합을 끝내는 Enter는 검색하지 않는다.
-        if (event.nativeEvent.isComposing) return
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
         if (event.key === 'Enter') {
           event.preventDefault()
           onSearch()
+        } else if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          onResults()
         } else if (event.key === 'Escape') {
           event.preventDefault()
           onClose()
@@ -32,10 +39,7 @@ export function CatalogSearchBar({ mode, query, onChange, onSearch, onClose }: S
       </svg>
       검색
     </button>
-    <button type="button" className="button button--ghost" onClick={() => {
-      onChange('')
-      onSearch(0, '')
-    }}>전체 보기</button>
+    <button type="button" className="button button--ghost" onClick={() => onSearch(0, '')}>전체 보기</button>
   </div>
 }
 

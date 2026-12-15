@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { isBoolean } from '../../../lib/pageState.ts'
 import { usePageState } from '../../../lib/usePageState.ts'
 import { CatalogPickerDialog } from '../../builder/CatalogPickerDialog.tsx'
+import { manualDraftSelection } from '../../builder/buildSlots.ts'
 import { getPartTypeInfo } from '../partCategories.ts'
 import {
   formatOtherSpecs,
@@ -103,6 +104,9 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
         <button
           type="button"
           className="button button--ghost part-row__search"
+          data-pick-key={draft.key}
+          aria-label={`${label} 검색`}
+          aria-haspopup="dialog"
           onClick={() => onSearch ? onSearch() : setPickerOpen((open) => !open)}
           aria-expanded={onSearch ? undefined : pickerOpen}
         >
@@ -199,13 +203,19 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
         </ul>
       )}
 
-      {/* 검색 창은 구성 화면과 같은 오른쪽 패널로 연다. */}
       {pickerOpen && (
         <CatalogPickerDialog
           label={label}
           stateKey={`${stateKey}catalog:${draft.key}:`}
           type={draft.type}
           initialQuery={draft.displayName}
+          current={draft}
+          onManual={(name) => {
+            const next = manualDraftSelection(draft, name)
+            if (!next) return
+            onChange(next)
+            setPickerOpen(false)
+          }}
           onClose={() => setPickerOpen(false)}
           onSelect={(product) => {
             onChange(clearStaleVram(draft, linkCatalog(draft, product)))

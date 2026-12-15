@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bootTimeline, finalBootLines, hasSeenBoot, markBootSeen, progressCells, progressLine } from '../src/features/landing/bootScript.ts'
 import { assembleSequence } from '../src/features/landing/landingAnimation.ts'
-import { assemblyStepAt, heroCopyAt, heroQuips, nameInitial, providerLabel, virtualBuildSlots } from '../src/features/landing/landingContent.ts'
+import { assemblyStepAt, heroCopyAt, assemblyChapters, nameInitial, providerLabel, virtualBuildSlots } from '../src/features/landing/landingContent.ts'
 
 const lineText = (line: { tag: string; text: string; fill: string; empty: string; post: string }) => line.tag + line.text + line.fill + line.empty + line.post
 
@@ -63,25 +63,21 @@ test('스크롤 진행도를 STEP 1~3으로 나눈다', () => {
   assert.equal(assemblyStepAt(Number.NaN), 0)
 })
 
-test('첫 화면 문구는 인트로 → 진행도 → 전원 켜는 중 → 캐치프레이즈 구간을 따른다', () => {
-  assert.equal(heroQuips.length, 20)
-  assert.deepEqual(heroCopyAt(0), { percent: 0, quip: 0, intro: 1, progress: 0, power: 0, final: 0 })
-  assert.deepEqual(heroCopyAt(1), { percent: 1, quip: 0, intro: 0.5, progress: 0.5, power: 0, final: 0 })
-  assert.equal(heroCopyAt(2).intro, 0)
-  assert.equal(heroCopyAt(2).progress, 1)
-  assert.equal(heroCopyAt(4.9).quip, 0)
-  assert.equal(heroCopyAt(5).quip, 1)
-  assert.equal(heroCopyAt(99.9).quip, 19)
-  assert.equal(heroCopyAt(100).quip, 19)
+test('첫 화면 문구는 소개 → 진행도 → 전원 켜는 중 → 조립 완료 순으로 바뀐다', () => {
+  assert.equal(assemblyChapters.length, 5)
+  assert.deepEqual(heroCopyAt(0), { percent: 0, chapter: 0, phase: 'intro' })
+  assert.equal(heroCopyAt(1).phase, 'intro')
+  assert.equal(heroCopyAt(2).phase, 'progress')
+  assert.equal(heroCopyAt(19.9).chapter, 0)
+  assert.equal(heroCopyAt(20).chapter, 1)
+  assert.equal(heroCopyAt(99.9).chapter, 4)
+  assert.equal(heroCopyAt(100).chapter, 4)
   assert.equal(heroCopyAt(57.8).percent, 57)
   assert.equal(heroCopyAt(102).percent, 100)
-  assert.equal(heroCopyAt(100).progress, 1)
-  assert.equal(heroCopyAt(103).progress, 0)
-  assert.equal(heroCopyAt(103).power, 0)
-  assert.equal(heroCopyAt(106).power, 1)
-  assert.equal(heroCopyAt(110).power, 0)
-  assert.equal(heroCopyAt(110.5).final, 0)
-  assert.equal(heroCopyAt(114).final, 1)
+  assert.equal(heroCopyAt(102.9).phase, 'progress')
+  assert.equal(heroCopyAt(103).phase, 'power')
+  assert.equal(heroCopyAt(110.5).phase, 'power')
+  assert.equal(heroCopyAt(111).phase, 'final')
   assert.deepEqual(heroCopyAt(500), heroCopyAt(120))
   assert.deepEqual(heroCopyAt(Number.NaN), heroCopyAt(0))
 })
@@ -93,5 +89,7 @@ test('회원 표시와 가상 조립 예시는 확인이 필요한 규격과 검
   assert.equal(nameInitial(' 김민준'), '김')
   assert.equal(nameInitial(''), '?')
   assert.deepEqual(virtualBuildSlots.filter((row) => row.status === 'needs-check').map((row) => row.slot), ['파워'])
+  assert.deepEqual(virtualBuildSlots.filter((row) => row.action === '교체').map((row) => row.slot), ['그래픽카드'])
+  assert.equal(virtualBuildSlots.find(row => row.slot === '파워')?.action, '재검토')
   assert.deepEqual(virtualBuildSlots.filter((row) => row.status === 'outside-scope').map((row) => row.slot), ['CPU 쿨러', 'SSD'])
 })
