@@ -1,0 +1,167 @@
+import { Box3, Euler, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three'
+import type { Object3D } from 'three'
+import type { DesignKey, ViewItem, ViewPart, ViewState } from './viewerModel.ts'
+import { boards, cases, coolers, type CaseKey, type BoardKey, type CoolerKey } from './catalogDesigns.ts'
+import { createBoardModel } from './boardModels.ts'
+import { createCaseModel } from './caseModels.ts'
+import { createCoolerModel } from './coolerModels.ts'
+import { mountAssembly } from './mountAssembly.ts'
+import { createSfxSupply } from './sfxSupply.ts'
+import { createGraphicsCard, createPowerLead, graphicsMount } from './graphicsCards.ts'
+import { createDrive, createPowerSupply } from './productModels.ts'
+import { installCooling } from './cooling.ts'
+import { installEnclosure } from './enclosure.ts'
+import { routePower } from './powerRouting.ts'
+
+// GLB는 Y가 위, -X가 측면, +Z가 전면이다. 원본 리그의 공통 피벗 공간을 유지한다.
+const rigs: Record<ViewPart, string[]> = {
+  CASE: ['CHASSIS', 'CASE_FRONT_FANS', 'CASE_REAR_FAN', 'FRONT_PANEL', 'GLASS', 'PSU_COVER'],
+  MOTHERBOARD: ['MOTHERBOARD'], CPU: ['CPU'], COOLER: ['CPU_COOLER', 'CPU_COOLER_FAN'],
+  RAM: ['RAM_1', 'RAM_2'], STORAGE: ['STORAGE', 'STORAGE_HEATSINK'],
+  GPU: ['GPU_PCB', 'GPU_BACKPLATE', 'GPU_HEATSINK', 'GPU_SHROUD', 'GPU_FANS'], PSU: ['PSU'],
+}
+const center = new Vector3(0, 2.46, 0)
+const quarter = Math.PI / 2
+
+// 분해 시 같은 부품에 속하는 기판·방열판·나사를 함께 옮긴다.
+const separated: Record<ViewPart, [number, number, number]> = {
+  CASE: [1.10, 0, 3.34], MOTHERBOARD: [-.52, 1.10, -1.42], COOLER: [-1.62, .90, -4.37],
+  CPU: [-1.62, 2.34, -4.37], GPU: [-1.39, -2.22, -3.58], PSU: [-.25, -1.93, -.44],
+  RAM: [-1.62, -.35, -4.37], STORAGE: [-1.62, -1.02, -4.37],
+}
+
+function centered(type: ViewPart, parts: Object3D[], offset = center) {
+  const node = new Group()
+  node.name = type
+  node.add(...parts)
+  const origin = new Box3().setFromObject(node).getCenter(new Vector3())
+  node.children.forEach(child => child.position.sub(origin))
+  const position = origin.sub(offset)
+  node.position.copy(position)
+  return { node, position, type }
+}
+
+export type PartGroup = ReturnType<typeof centered>
+
+export function pose(group: PartGroup, state: ViewState) {
+  const { type } = group
+  const single = state.focus !== null
+  const open = !single && state.mode === 'exploded'
+  const rotation = new Euler()
+  if (single || open) {
+    if (type === 'GPU') rotation.z = single ? -quarter : -1.27
+    if (type === 'COOLER' && !group.node.children[0]?.userData.lowProfile) rotation.y = single ? -.32 : -.39
+    if (type === 'RAM') rotation.set(quarter, 0, -quarter, 'ZYX')
+    if (type === 'CASE' && open) rotation.y = -.38
+    if (type === 'PSU' && open) rotation.z = .35
+  }
+  return {
+    visible: !single || type === state.focus,
+    position: single ? new Vector3() : open ? new Vector3(...separated[type]) : group.position,
+    quaternion: new Quaternion().setFromEuler(rotation),
+  }
+}
+
+function productNode(key: DesignKey) {
+  if (key === 'ventus' || key === 'pulse') return createGraphicsCard(key)
+  if (key === 'mag') return createPowerSupply()
+  if (key === 'pro') return createDrive()
+  if (key in cases) return createCaseModel(key as CaseKey)
+  if (key in boards) return createBoardModel(key as BoardKey)
+  const cooler = createCoolerModel(key as CoolerKey)
+  cooler.userData.lowProfile = key === 'l9a'
+  return cooler
+}
+
+export function createAssembly(asset: Group) {
+  // 서로 다른 버전의 GLB와 클라이언트가 섞여도 첫 로딩에서 오류를 처리한다.
+  for (const name of [...Object.values(rigs).flat(), 'CABLE_GPU', 'CABLE_ATX', 'CABLE_EPS']) {
+    if (!asset.getObjectByName('RIG_' + name)) throw new Error(`3D 부품 누락 · ${name}`)
+  }
+  // 하나의 창에서 구성을 전환할 때 기하와 재질을 재사용한다.
+  installCooling(asset)
+  installEnclosure(asset)
+  routePower(asset)
+  const designs = new Map<DesignKey | 'sfx', Group>()
+  const commonBoards = new Map<BoardKey, Group>()
+  function commonBoard(key: BoardKey) {
+    if (!commonBoards.has(key)) commonBoards.set(key, createBoardModel(key, true))
+    return commonBoards.get(key)!.clone()
+  }
+  const leads = new Map<string, Mesh>()
+  function design(key: DesignKey | 'sfx') {
+    if (!designs.has(key)) designs.set(key, key === 'sfx' ? createSfxSupply() : productNode(key))
+    return designs.get(key)!.clone()
+  }
+  function rig(name: string) {
+    return asset.getObjectByName('RIG_' + name)!.clone()
+  }
+  asset.traverse(child => {
+    if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial)) return
+    const material = child.material
+    if (material.transparent) material.depthWrite = false
+    if (material.name.includes('Ice-blue') || material.name.includes('ice-blue')) material.emissiveIntensity = 2.2
+  })
+  function configure(items: ViewItem[]) {
+    const chassis = items.find(item => item.type === 'CASE')?.design
+    const board = items.find(item => item.type === 'MOTHERBOARD')?.design
+    if (chassis || board) {
+      return mountAssembly(items, chassis as CaseKey | undefined, board as BoardKey | undefined, {
+        rig, rigs, design, commonBoard, leads, centered, center,
+      })
+    }
+    const groups = items.map(item => {
+      let nodes: Object3D[]
+      if (item.design) {
+        const key = item.design
+        const model = design(key)
+        if (key === 'mag') model.position.set(.02, .70, -1.2)
+        else if (key === 'pro') model.position.set(.65, 2.48, -.585)
+        else if (key === 'ventus' || key === 'pulse') model.position.copy(graphicsMount(key).center)
+        else if (key in coolers) model.position.set(.517, 3.53, -.4)
+        nodes = [model]
+      } else if (item.type === 'RAM') {
+        nodes = [.93, 1.39, .7, 1.16].slice(0, item.count).map((z, i) => {
+          const module = rig(i % 2 ? 'RAM_2' : 'RAM_1')
+          module.position.z = z
+          return module
+        })
+      } else nodes = rigs[item.type].map(rig)
+      return centered(item.type, nodes)
+    })
+    const cables = new Group()
+    const hasPower = items.some(item => item.type === 'PSU')
+    const card = items.find(item => item.type === 'GPU')
+    if (hasPower) {
+      cables.add(rig('CABLE_ATX'), rig('CABLE_EPS'))
+      const model = card?.design
+      if (model === 'ventus' || model === 'pulse') {
+        if (!leads.has(model)) leads.set(model, createPowerLead(model))
+        cables.add(leads.get(model)!.clone())
+      } else if (card) cables.add(rig('CABLE_GPU'))
+    }
+    cables.position.copy(center).negate()
+    const root = new Group()
+    root.add(cables, ...groups.map(group => group.node))
+    const rear = root.getObjectByName('Rear panel')!
+    const rearPorts = [
+      { name: 'REAR_IO', present: true },
+      { name: 'REAR_PSU', present: hasPower },
+      { name: 'REAR_VENTUS', present: card?.design === 'ventus' },
+      { name: 'REAR_PULSE', present: card?.design === 'pulse' },
+      { name: 'REAR_GPU', present: !!card && !card.design },
+    ].map(({ name, present }) => ({ node: rear.getObjectByName(name)!, present }))
+    function setAccessories(state: ViewState) {
+      const assembled = !state.focus && state.mode === 'assembled'
+      cables.visible = assembled
+      for (const { node, present } of rearPorts) node.visible = assembled && present
+      const glass = root.getObjectByName('RIG_GLASS')
+      if (glass) glass.visible = state.glass && (assembled || state.focus === 'CASE')
+      const shield = root.getObjectByName('RIG_STORAGE_HEATSINK')
+      if (shield) shield.visible = assembled
+    }
+    setAccessories({ mode: 'assembled', focus: null, glass: false })
+    return { groups, root, setAccessories }
+  }
+  return { configure, resources: () => [asset, ...designs.values(), ...commonBoards.values(), ...leads.values()] }
+}

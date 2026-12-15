@@ -12,6 +12,7 @@ import {
   shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, slotOfDraft, type PickTarget, type SlotId,
 } from './buildSlots.ts'
 import { CaseView, type SlotView } from './CaseView.tsx'
+import { PcViewerButton } from '../pc-viewer/PcViewerButton.tsx'
 import { incompatibleByDraft } from './compatibility.ts'
 import { buildCompatibilityGuide, compatibilityScope, type CompatibilityGuide, type GuideItem } from './compatibilityGuide.ts'
 import { CompatibilityReport } from './CompatibilityReport.tsx'
@@ -198,13 +199,14 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
 
         <div className="builder__visual">
           <div className="builder__view-head">
-            <h2>부품 배치도</h2><span>ATX 예시</span>
+            <h2>부품 배치도</h2>
+            <PcViewerButton parts={named} entries={details} />
           </div>
           <div className="builder__view">
             <CaseView slots={views} ramModules={ram.modules}
               active={activeTarget} onPick={(slot, index) => onTarget(diagramTarget(drafts, slot, index))} />
           </div>
-          <p className="muted">슬롯을 눌러 부품을 검색하세요. 실제 부품의 크기와 위치, 장착 가능 수는 다를 수 있습니다.
+          <p className="muted">슬롯을 눌러 부품을 검색하세요. ATX 예시로, 실제 크기와 위치, 장착 가능 수는 다를 수 있습니다.
             {ram.installedCount > 0 && ` RAM 장착 ${ram.installedCount}개 중 첫 ${ram.modules.length}개를 표시합니다.`}</p>
           <BoardPorts productId={boardProductId} entry={boardProductId ? details[boardProductId] : undefined} onRetry={retry} />
         </div>

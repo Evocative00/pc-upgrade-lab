@@ -1,0 +1,106 @@
+import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+
+// 판매 상품, 모델 참조 행, 독립 모델의 공통 ID는 각각 다른 네임스페이스다.
+// 기하 모듈은 뷰어가 열린 다음에만 로드한다.
+export const cases = {
+  pop: {
+    type: 'CASE', canonicalId: '5ffeb16d-2a45-331f-9630-3de784ef358e', sku: 'FD-C-POA1A-01',
+    name: 'Fractal Design Pop Air Black Solid', size: '215 × 454 × 473.5 mm',
+    source: 'https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-black-solid/',
+  },
+  ap201: {
+    type: 'CASE', canonicalId: '084baffd-2ae4-3ada-b49d-3c1457d0b73c', sku: '90DC00G0-B39000',
+    name: 'ASUS Prime AP201 Mesh Black', size: '205 × 350 × 460 mm',
+    source: 'https://www.asus.com/sg/motherboards-components/cases/prime/asus-prime-ap201-microatx-case/techspec/',
+  },
+  nr200: {
+    type: 'CASE', canonicalId: 'c3306ba5-4f2d-3d66-865b-4650cd4f363d', sku: 'MCB-NR200-KNNN-S00',
+    name: 'Cooler Master MasterBox NR200 Black', size: '185 × 292 × 376 mm',
+    source: 'https://www.coolermaster.com/en-us/products/masterbox-nr200.html',
+  },
+} as const
+
+export const boards = {
+  tuf: {
+    type: 'MOTHERBOARD', canonicalId: 'f5d69333-0ab1-382d-bc72-9434811daccf', sku: null,
+    modelId: '3650ed66-d0bf-3906-9a1c-a77544ce34cf',
+    name: 'ASUS TUF GAMING B860-PLUS WIFI', size: 'ATX · 305 × 244 mm',
+    source: 'https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b860-plus-wifi/techspec/',
+  },
+  b650m: {
+    type: 'MOTHERBOARD', canonicalId: 'cd5cb06e-c2c0-389d-97c2-94c7c53f0020', sku: 'MAG B650M MORTAR WIFI',
+    modelId: '58ede536-a32a-3905-b9ad-2818d6653475',
+    name: 'MSI MAG B650M MORTAR WIFI', size: 'Micro-ATX · 243.84 × 243.84 mm',
+    source: 'https://www.msi.com/Motherboard/MAG-B650M-MORTAR-WIFI/Specification',
+  },
+  b860m: {
+    type: 'MOTHERBOARD', canonicalId: '109952f9-01de-3293-9034-ab93de7f98d0', sku: null,
+    modelId: 'c76cadd1-ceb2-3e7d-8d8b-5d9331a2ca32',
+    name: 'MSI MAG B860M MORTAR WIFI', size: 'Micro-ATX · 243.84 × 243.84 mm',
+    source: 'https://www.msi.com/Motherboard/MAG-B860M-MORTAR-WIFI/Specification',
+  },
+  proRS: {
+    type: 'MOTHERBOARD', canonicalId: '656c192f-dfee-3cb1-893f-f0000cc8f53b', sku: null,
+    modelId: '11350a6b-d7fc-37b6-8b33-5186eb815dda',
+    name: 'ASRock B850M Pro RS', size: 'Micro-ATX · 244 × 244 mm',
+    source: 'https://www.asrock.com/mb/AMD/B850M%20Pro%20RS/index.asp#Specification',
+  },
+  edge: {
+    type: 'MOTHERBOARD', canonicalId: 'ed68f819-73eb-3cac-b2d2-b90ca6865d61', sku: null, modelId: null,
+    name: 'MSI MPG B650I EDGE WIFI', size: 'Mini-ITX · 170 × 170 mm',
+    source: 'https://www.msi.com/Motherboard/MPG-B650I-EDGE-WIFI/Specification',
+  },
+} as const
+
+// 승인 목록에 쿨러 상품이 없으므로 예시와 단독 미리보기에서만 사용한다.
+export const coolers = {
+  u12s: {
+    type: 'COOLER', canonicalId: null, sku: null, name: 'Noctua NH-U12S', size: '125 × 158 × 71 mm',
+    source: 'https://www.noctua.at/en/products/nh-u12s/specifications',
+  },
+  ak400: {
+    type: 'COOLER', canonicalId: null, sku: 'R-AK400-BKNNMN-G-2', name: 'DeepCool AK400 ZERO DARK', size: '127 × 155 × 97 mm',
+    source: 'https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml',
+  },
+  l9a: {
+    type: 'COOLER', canonicalId: null, sku: null, name: 'Noctua NH-L9a-AM5', size: '114 × 37 × 92 mm',
+    source: 'https://www.noctua.at/en/products/nh-l9a-am5/specifications',
+  },
+} as const
+
+export type CaseKey = keyof typeof cases
+export type BoardKey = keyof typeof boards
+export type CoolerKey = keyof typeof coolers
+export const previews = { ...cases, ...boards, ...coolers }
+export type PreviewKey = keyof typeof previews
+
+function sameName(product: CatalogModel | CatalogProduct, name: string) {
+  return product.manufacturer + ' ' + product.modelName === name
+}
+
+export function matchBoardModel(model: CatalogModel): BoardKey | undefined {
+  if (model.type !== 'MOTHERBOARD' || model.kind !== 'BOARD_MODEL') return
+  return (Object.keys(boards) as BoardKey[]).find(key => {
+    const board = boards[key]
+    return board.modelId !== null && model.canonicalId === board.modelId && sameName(model, board.name)
+  })
+}
+
+export function matchCatalogDesign(product: CatalogProduct): CaseKey | BoardKey | undefined {
+  if (product.type === 'CASE' && product.identityKind === 'PHYSICAL_VARIANT') {
+    return (Object.keys(cases) as CaseKey[]).find(key => {
+      const item = cases[key]
+      return product.canonicalId === item.canonicalId && product.partNumber === item.sku && sameName(product, item.name)
+    })
+  }
+  if (product.type !== 'MOTHERBOARD') return
+  return (Object.keys(boards) as BoardKey[]).find(key => {
+    const item = boards[key]
+    if (product.partNumber !== item.sku || !sameName(product, item.name)) return false
+    if (key === 'tuf' && product.identityKind === 'MODEL_REFERENCE') {
+      return product.canonicalId === '688c711d-70d2-39f5-9642-d1c2a87d4bb7'
+    }
+    const kind = key === 'tuf' ? 'PHYSICAL_VARIANT' : key === 'edge' ? 'LEGACY_UNCLASSIFIED' : 'MODEL_REFERENCE'
+    return product.canonicalId === item.canonicalId && product.identityKind === kind
+  })
+}
