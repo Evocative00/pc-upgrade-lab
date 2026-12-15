@@ -79,11 +79,12 @@ export function RecommendationRecovery({ state, parts, goal, includeEstimates, o
   const advice = !blocked && plan && options && !direct
     ? recoveryAdvice(targets, options, plan, goal, board, compareMore) : null
   // 기존 플랜에 예산 안에서 통과하는 조합이 있으면 조건을 바꾸지 않아도 된다.
-  const alternative = useMemo(() => advice?.preview && options && plan
-    ? [options.plans.BALANCED, options.plans.VALUE, options.plans.BEST].find(other =>
+  const displayed = state.displayedPlans ?? options?.plans
+  const alternative = useMemo(() => advice?.preview && displayed && plan
+    ? [displayed.BALANCED, displayed.VALUE, displayed.BEST].find(other =>
       other.option !== plan.option && other.totalKrw <= goal.budgetWon && other.totalKrw > 0 &&
       assessPerformance(applyPlan(parts, other), goal).tone === 'good')
-    : undefined, [advice?.preview, options, plan, parts, goal])
+    : undefined, [advice?.preview, displayed, plan, parts, goal])
   const canPreview = !!advice?.preview && !alternative
   const previews = useMemo(() => canPreview && options && plan && load.status === 'ready'
     ? previewRecovery({ parts, goal, products: load.products, selected, options, selectedPlan: plan, includeEstimates, excludedIds })
@@ -113,6 +114,8 @@ export function RecommendationRecovery({ state, parts, goal, includeEstimates, o
           {action === 'RETRY' && <button className="button button--primary" type="button" onClick={state.retry}>다시 조회</button>}
         </>}
       </div>
+      {displayed?.BALANCED.custom && previews.some(item => item.kind === 'GPU') &&
+        <p>이 그래픽카드를 적용하면 추천 플랜에서 직접 고른 부품이 아래 구성으로 바뀝니다.</p>}
       {previews.map(proposal => <Suggestion key={proposal.kind} proposal={proposal} goal={goal} apply={onApplyRecovery} />)}
     </section>}
     {children}

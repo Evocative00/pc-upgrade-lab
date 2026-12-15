@@ -1,3 +1,6 @@
+@import './plan-results.css';
+@import './plan-build.css';
+
 .planner-shell {
   container-type: inline-size;
   width: 100%;
@@ -182,28 +185,7 @@
 /* 추천 플랜: 우선순위 탭 · 부품 선택 · 추천 제품 */
 .planner-price-line small { color: var(--text); font-size: 13px; }
 .planner-price-line { display: inline-grid; max-width: 320px; justify-items: end; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.planner-frame-change { margin-top: 18px; }
-.planner-frame-change table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.planner-frame-change th, .planner-frame-change td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-.planner-frame-change th { color: var(--text); font-weight: 400; font-size: 12px; }
-.planner-frame-change td:not(:first-child) { font-family: var(--mono); }
-.planner-frame-change td.is-meets { color: var(--linked); font-weight: 700; }
-.planner-final-head h2 { margin: 0; }
-.planner-final-head h2 small { font-size: 14px; font-weight: 500; color: var(--text); margin-left: 8px; }
-.planner-final > ul { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
-.planner-final > ul > li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--border); }
-.planner-final > ul > li.is-replaced { background: var(--accent-bg); box-shadow: inset 3px 0 0 var(--accent); }
-.planner-final-type { font: 12px var(--mono); color: var(--text); }
-.planner-final-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
-.planner-final-name strong { overflow-wrap: anywhere; }
-.planner-final-name small { font-size: 12px; color: var(--text); }
-.planner-final > ul > li.is-replaced .planner-final-name small { color: var(--text-h); }
-@container (max-width: 720px) {
-  .planner-final > ul > li { grid-template-columns: 1fr; }
-}
-
 /* 호환성 상세: 최종 구성 부품별 검사 상태 */
-.planner-compat-warning { color: var(--danger) !important; }
 .planner-compat-action { display: grid; gap: 10px; justify-items: start; margin: 8px 0 16px; padding: 14px 16px; border-left: 3px solid var(--danger); }
 .planner-compat-action p { margin: 0; color: var(--text-h); }
 
@@ -294,145 +276,7 @@
 .platform-products small { display: block; font-size: 13px; }
 .platform-controls { justify-content: flex-end; }
 .platform-controls:empty { display: none; }
-.planner-plan-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 20px;
-  padding: 20px 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-}
-.planner-plan-summary > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-  word-break: keep-all;
-  gap: 4px;
-  justify-items: start;
-  align-content: start;
-  line-height: 1.45;
-}
-.planner-plan-summary > div + div { border-left: 1px solid var(--border); padding-left: 22px; }
-.planner-plan-summary > div > span { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--text); }
-.planner-plan-summary strong { color: var(--text-h); font-size: 19px; letter-spacing: -0.025em; }
-.planner-plan-summary > div:first-child strong { font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; }
-.planner-plan-summary .plan-metric b { color: var(--text-h); font-size: 14px; font-variant-numeric: tabular-nums; }
-.planner-plan-summary strong.plan-verdict.is-good, .planner-option .plan-verdict.is-good { color: var(--linked); }
-.planner-plan-summary strong.plan-verdict.is-caution, .planner-option .plan-verdict.is-caution { color: var(--manual); }
-.planner-plan-summary strong.plan-verdict.is-danger, .planner-option .plan-verdict.is-danger { color: var(--danger); }
-.planner-plan-summary:has(.plan-verdict.is-danger) { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
-.plan-price-toggle {
-  display: inline-flex; align-items: baseline; gap: 5px; text-align: left; font: 650 13px/1.5 var(--sans);
-  border: 0; padding: 0; background: transparent; color: var(--manual); cursor: pointer;
-}
-.plan-price-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
-.plan-price-basis { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--accent-border); font-size: 14px; }
-.plan-price-basis ul { display: flex; flex-wrap: wrap; gap: 8px 32px; list-style: none; padding: 0; margin: 0 0 7px; }
-.plan-price-basis b { margin-left: 6px; color: var(--text-h); font-variant-numeric: tabular-nums; }
-.plan-scope-action { list-style: none; }
-.planner-plan-summary small { font-size: 13px; color: var(--text); }
-.planner-plan-summary .link-button { font-size: 14px; padding: 4px 0; }
-.planner-compare {
-  --plan-columns: 156px minmax(130px, 0.72fr) minmax(0, 1.15fr) minmax(0, 1.25fr);
-  --plan-gutter: clamp(16px, 2.4cqi, 32px);
-  min-width: 0;
-}
-.planner-compare-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 10px 0 6px; }
-.planner-compare-title h2 { font-size: 18px; margin: 0; }
-.planner-compare-title span { font-size: 13px; color: var(--text); }
-.planner-option-labels, .planner-option {
-  display: grid;
-  grid-template-columns: var(--plan-columns);
-  align-items: center;
-  column-gap: var(--plan-gutter);
-  padding-inline: 18px;
-}
-.planner-option-labels { padding-block: 8px; font-size: 13px; color: var(--text); }
-.planner-option-labels span:first-child { padding-left: 26px; }
-.planner-option-labels span:nth-child(2) { text-align: right; }
-.planner-options { border-block: 1px solid var(--border); background: var(--surface); }
-.planner-option {
-  min-width: 0;
-  box-sizing: border-box;
-  width: 100%;
-  padding-block: 13px;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: var(--text-h);
-  font: 400 14px/1.45 var(--sans);
-  font-variant-numeric: tabular-nums;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-.planner-option + .planner-option { border-top: 1px solid var(--border); }
-.planner-option:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.planner-option[aria-checked="true"] {
-  box-shadow: inset 3px 0 0 var(--accent);
-  background: var(--accent-bg);
-}
-.planner-option-head {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  gap: 2px 10px;
-}
-.planner-option-head::before {
-  content: '';
-  grid-row: 1 / span 2;
-  width: 16px;
-  height: 16px;
-  box-sizing: border-box;
-  border: 1px solid var(--text);
-  border-radius: 50%;
-}
-.planner-option[aria-checked="true"] .planner-option-head::before {
-  border: 2px solid var(--accent);
-  background: var(--accent) content-box;
-  padding: 2px;
-}
-.planner-option-head strong { font-size: 16px; }
-.planner-option small { color: var(--text); font-size: 13px; }
-.planner-option-price { display: grid; text-align: right; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
-.planner-option .planner-option-over { color: var(--danger); font-weight: 600; }
-.planner-option-result { display: flex; gap: 2px 10px; align-items: baseline; flex-wrap: wrap; }
-.planner-option-result small { flex-basis: 100%; }
-.planner-option-result strong { font-size: 15px; }
-.planner-option-result > span { font-size: 13px; font-weight: 600; }
-.planner-option-parts { display: flex; flex-wrap: wrap; gap: 2px 12px; }
-.planner-option-parts > span { flex-basis: 100%; }
-@container (max-width: 860px) {
-  .planner-option-labels { display: none; }
-  .planner-option { grid-template-columns: minmax(140px, 1fr) minmax(132px, 1fr); row-gap: 12px; }
-}
-.planner-over { color: var(--danger) !important; font-weight: 700; }
-.planner-swap { display: flex; min-width: 0; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--text); }
-.planner-swap span { flex-shrink: 0; }
-.planner-swap select {
-  min-width: 0;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  min-height: 40px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-h);
-  font: 400 14px/1.4 var(--sans);
-}
-@container (max-width: 720px) {
-  .planner-plan-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .planner-plan-summary > div + div { padding: 10px 0 0; border: 0; border-top: 1px solid var(--accent-border); }
-}
 .planner-compat-scope { margin: 12px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.7; color: var(--text); }
-/* 최종 구성 + 호환성: 부품 행마다 호환성 판정을 붙인다. */
-.planner-final-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.planner-final-head h3 { margin: 0; }
-.planner-final .planner-final-type .planner-verdict { font-family: inherit; font-size: 13px; }
-.planner-final > ul > li.is-bad { box-shadow: inset 3px 0 0 var(--danger); }
-.planner-final > ul { margin-top: 12px; }
-
 /* 호환성 요약: 상태별 개수 4칸 · 부품 조합 목록 · 부품 줄 상태 점 */
 .planner-compat-loading { margin: 12px 0; }
 .planner-compat-summary { display: grid; gap: 12px; margin: 16px 0 12px; padding-block: 14px; border-top: 1px solid var(--border); }
@@ -456,12 +300,6 @@
 .planner-compat-pairs .is-fail { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .planner-compat-pairs .is-fail .planner-compat-icon { background: var(--danger); color: #fff; }
 .planner-compat-pairs .is-fail small, .planner-compat-pairs .is-fail span:not(.planner-compat-icon) { color: var(--danger); }
-.planner-compat-dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: transparent; vertical-align: 1px; }
-.planner-compat-dot.is-pass { background: var(--linked); }
-.planner-compat-dot.is-unknown { background: var(--manual); }
-.planner-compat-dot.is-fail { background: var(--danger); }
-.planner-compat-dot.is-unchecked { background: var(--text); opacity: 0.45; }
-.planner-final .planner-final-type { display: block; }
 @container (max-width: 720px) {
   .planner-compat-pairs li { grid-template-columns: 22px minmax(0, 1fr); }
   .planner-compat-pairs small { grid-column: 2; }
@@ -469,7 +307,5 @@
 /* 참고: 카탈로그 자료가 없어 판단하지 못한 항목. 문제가 아니므로 차분한 회색으로 둔다. */
 .planner-compat-count--info { color: var(--text); }
 .planner-compat-pairs .is-info .planner-compat-icon { background: var(--code-bg); color: var(--text); font-style: italic; }
-.planner-compat-dot.is-info { background: var(--text); opacity: 0.6; }
-.planner-compat-dot.is-unchecked { background: transparent; border: 1.5px solid var(--text); opacity: 0.6; box-sizing: border-box; }
 .planner-verdict--info { color: var(--text); background: var(--code-bg); }
 @container (max-width: 580px) { .planner-compat-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
