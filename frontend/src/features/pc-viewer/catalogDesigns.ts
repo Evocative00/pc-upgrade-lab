@@ -1,4 +1,5 @@
 import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import { components } from './componentDesigns.ts'
 
 // 판매 상품, 모델 참조 행, 독립 모델의 공통 ID는 각각 다른 네임스페이스다.
 // 기하 모듈은 뷰어가 열린 다음에만 로드한다.
@@ -74,7 +75,7 @@ export const coolers = {
 export type CaseKey = keyof typeof cases
 export type BoardKey = keyof typeof boards
 export type CoolerKey = keyof typeof coolers
-export const previews = { ...cases, ...boards, ...coolers }
+export const previews = { ...cases, ...boards, ...coolers, ...components }
 export type PreviewKey = keyof typeof previews
 
 function sameName(product: CatalogModel | CatalogProduct, name: string) {

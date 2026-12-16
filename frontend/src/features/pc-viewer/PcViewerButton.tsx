@@ -153,6 +153,7 @@ type StageProps = {
 
 function ViewerStage({ items, view, setView, active, original, onPreview, limit, retry, onPick }: StageProps) {
   const options = (Object.keys(previews) as PreviewKey[]).filter(key => previews[key].type === active?.type)
+  const canCompare = options.some(key => key !== original?.design)
   const host = useRef<HTMLDivElement>(null)
   const controls = useRef<ViewerControls | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -201,9 +202,9 @@ function ViewerStage({ items, view, setView, active, original, onPreview, limit,
             aria-pressed={view.mode === mode} onClick={() => setView({ ...view, mode })}>
             <Icon name={mode === 'assembled' ? 'cube' : 'split'} />{mode === 'assembled' ? '조립' : '분해'}
           </button>)}
-        {active && options.length > 0 && <label className="pc3-compare">
+        {active && canCompare && <label className="pc3-compare">
           외형 비교
-          <select aria-label="외형 비교" value={active.design ?? ''}
+          <select aria-label="외형 비교" title={active.name} value={active.design ?? ''}
             onChange={event => onPreview(event.target.value as PreviewKey || undefined)}>
             {!original?.design && <option value="">{original?.name} · 공통 외형</option>}
             {options.map(key => <option key={key} value={key}>
@@ -224,8 +225,8 @@ function ViewerStage({ items, view, setView, active, original, onPreview, limit,
       </div>
       <div className="pc3-caption" aria-live="polite">
         {active ? <>
-          {!options.length && <strong>{active.name}</strong>}
-          {active.product ? <>{active.badge === '미리보기' ? '단독 보기에서만 적용' : '사진 기반 재현'} · {active.product.size}
+          {!canCompare && <strong>{active.name}</strong>}
+          {active.product ? <>{active.badge === '미리보기' ? '단독 보기에서만 적용' : '제조사 자료 기반'} · {active.product.size}
             <a href={active.product.source} target="_blank" rel="noreferrer">제조사 정보 ↗</a></>
             : <>공통 외형 · {active.appearance}</>}
           {active.note && <div>{active.note}</div>}

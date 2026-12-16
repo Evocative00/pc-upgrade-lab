@@ -8,6 +8,8 @@ import type { CatalogModel, CatalogProduct } from '../src/features/catalog/catal
 import type { PartInput } from '../src/features/pc-scan/types.ts'
 import { createAssembly } from '../src/features/pc-viewer/assembly.ts'
 import { boardLayout } from '../src/features/pc-viewer/boardModels.ts'
+import { components, type ComponentKey } from '../src/features/pc-viewer/componentDesigns.ts'
+import { gpuProfiles, isGpuKey } from '../src/features/pc-viewer/gpuProfiles.ts'
 import { caseDimensions } from '../src/features/pc-viewer/caseModels.ts'
 import { boards, cases, coolers, type BoardKey, type CaseKey } from '../src/features/pc-viewer/catalogDesigns.ts'
 import { fanMotion } from '../src/features/pc-viewer/fans.ts'
@@ -140,6 +142,121 @@ test('연결한 쿨러의 제조사 링크와 치수, CPU 접촉면을 확인하
 function near(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < .0001, actual + ' ≠ ' + expected)
 }
+
+function component(key: ComponentKey) {
+  const { row, entries } = linked(components[key].canonicalId)
+  const entry = entries[row.catalogProductId!]!
+  assert.ok(entry.status === 'done')
+  if (row.type === 'RAM') {
+    const capacity = (key === 'beast16' ? 8 : 16) * 1024 ** 3
+    row.specs.capacityBytes = capacity
+    row.quantity = 2
+    entry.detail.specification = { moduleCount: 2, moduleCapacityBytes: capacity, memoryType: 'DDR4', dataRateMts: 3200 }
+  }
+  return { row, entries, detail: entry.detail }
+}
+
+test('시연 제품은 실제 카탈로그에서 연결하고 동명·다른 품번·참고용 모델은 공통 외형을 유지한다', () => {
+  for (const key of Object.keys(components) as ComponentKey[]) {
+    const { row, entries, detail } = component(key)
+    const current = () => get(viewerItems([row], entries, 'user'), row.type as ViewPart)
+    assert.equal(current().design, key)
+    assert.equal(current().badge, key === 'ventus' || key === 'pulse' ? '전용 외형' : '모델 참고')
+    assert.equal(current().product?.source, components[key].source)
+    const original = detail.product
+    for (const change of [{ manufacturer: 'other' }, { id: 'stale' }, { modelName: original.modelName + ' XT' },
+      { canonicalId: null }, { partNumber: 'other' }, { identityKind: 'MODEL_REFERENCE' as const },
+      { role: 'INSTALLED_PC_REFERENCE' as const }]) {
+      detail.product = { ...original, ...change }
+      assert.equal(current().design, undefined, key)
+    }
+    detail.product = original
+    if (row.type === 'GPU') {
+      row.specs.vramBytes = 2 * 1024 ** 3
+      assert.equal(current().design, undefined)
+    }
+    if (row.type === 'CPU') {
+      detail.specification.socketCode = 'AM5'
+      assert.equal(current().design, undefined)
+    }
+  }
+})
+
+test('메모리의 설치 장수와 키트 판매 단위를 분리하고, 혼합 입력에는 한 제품의 방열판을 씌우지 않는다', () => {
+  const { row, entries, detail } = component('beast16')
+  const scene = (parts: PartInput[]) => get(viewerItems(parts, entries, 'user'), 'RAM')
+  const one = { ...row, quantity: 1 }
+  assert.equal(scene([one]).count, 1)
+  assert.equal(scene([one, one]).design, 'beast16')
+  assert.equal(scene([one, { ...one, catalogProductId: 'other' }]).design, undefined)
+  assert.equal(scene([one, { ...one, specs: { capacityBytes: 16 * 1024 ** 3 } }]).design, undefined)
+  assert.equal(scene([{ ...one, quantity: 0 }]).design, undefined)
+  const saved = scene([one])
+  const preview = previewItem(saved, 'ripjaws32')
+  assert.equal(preview.count, 2)
+  assert.equal(preview.badge, '미리보기')
+  assert.equal(saved.count, 1)
+  assert.equal(saved.design, 'beast16')
+  detail.specification.moduleCount = 1
+  assert.equal(scene([row]).design, undefined)
+})
+
+test('시연 PC의 조립·분해·단독 비교를 반복해도 슬롯 위치, 카드 길이와 배선이 원래 구성으로 복귀한다', () => {
+  const pc = [linked(cases.pop.canonicalId), linked('04008807-a4e5-3ff0-b042-1b8d8e692170'), component('core12700f'),
+    component('beast16'), component('ventus1660'), linked('3439a6e8-ac3e-36ee-b8a6-541c2fc9e234'),
+    linked('b398c8d7-2959-398b-90ac-136b4d00ee1c')]
+  const parts = pc.map(item => item.row)
+  const entries = Object.assign({}, ...pc.map(item => item.entries))
+  const saved = structuredClone(parts)
+  const items = viewerItems(parts, entries, 'user')
+  const original = assembly.configure(items)
+  const chassis = new Box3().setFromObject(original.root.getObjectByName('CASE')!)
+  const cpu = new Box3().setFromObject(original.root.getObjectByName('CPU')!)
+  near(cpu.min.x, caseDimensions.pop.boardX / 100 - .115)
+  near(cpu.getSize(new Vector3()).y, .45)
+  const dimms = original.root.getObjectByName('RAM')!.children
+  assert.equal(dimms.length, 2)
+  const memory = dimms.map(dimm => new Box3().setFromObject(dimm))
+  assert.ok(!memory[0].intersectsBox(memory[1]))
+  near(memory[0].getSize(new Vector3()).x, .34)
+  near(memory[1].min.z - memory[0].min.z, .16)
+  for (const key of Object.keys(gpuProfiles)) {
+    assert.ok(isGpuKey(key))
+    const compare = items.map(item => item.type === 'GPU' ? previewItem(item, key) : item)
+    const { root, setAccessories } = assembly.configure(compare)
+    const gpu = new Box3().setFromObject(root.getObjectByName('GPU')!)
+    assert.ok(chassis.containsBox(gpu), key)
+    near(gpu.getSize(new Vector3()).z, gpuProfiles[key].length / 100)
+    const cables = root.getObjectByName('Mounted power cables')!
+    assert.equal(cables.children[0].userData.runs.filter((run: {type: string}) => run.type === 'GPU').length,
+      gpuProfiles[key].powerCount)
+    setAccessories({ mode: 'exploded', focus: null, glass: false })
+    assert.equal(cables.visible, false)
+    setAccessories({ mode: 'assembled', focus: null, glass: false })
+    assert.equal(cables.visible, true)
+  }
+  const restored = assembly.configure(viewerItems(parts, entries, 'user'))
+  assert.deepEqual(parts, saved)
+  assert.ok(restored.root.getObjectByName('ventus1660'))
+  assert.equal(restored.root.getObjectByName('pulse9070'), undefined)
+})
+
+test('공통 GLB에서도 실물 크기의 CPU·RAM을 배치하고 카드 교체 시 뒷판 단자와 전원선이 따라간다', () => {
+  const pc = [component('core12700f'), component('ripjaws32'), component('pulse9070'),
+    linked('b398c8d7-2959-398b-90ac-136b4d00ee1c')]
+  const parts = pc.map(item => item.row)
+  const entries = Object.assign({}, ...pc.map(item => item.entries))
+  const { root, setAccessories } = assembly.configure(viewerItems(parts, entries, 'user'))
+  assert.ok(root.getObjectByName('REAR_DUAL_HDMI')!.visible)
+  assert.equal(root.getObjectByName('REAR_GPU')!.visible, false)
+  assert.ok(root.getObjectByName('CABLE_GPU_8PIN'))
+  near(new Box3().setFromObject(root.getObjectByName('CPU')!).max.x, .7055)
+  const ram = root.getObjectByName('RAM')!
+  assert.equal(ram.children.length, 2)
+  near(new Box3().setFromObject(ram).getSize(new Vector3()).x, .42)
+  setAccessories({ mode: 'assembled', focus: 'GPU', glass: false })
+  assert.equal(root.getObjectByName('REAR_DUAL_HDMI')!.visible, false)
+})
 
 for (const [key, board] of Object.entries({ pop: 'tuf', ap201: 'proRS', nr200: 'edge' })) {
   test(key + ' 조립 시 소켓·DIMM·M.2·PCIe 및 패널과 전원부가 케이스 기준에 맞는다', () => {

@@ -4,6 +4,8 @@ import { boardLayout } from './boardModels.ts'
 import { caseDimensions } from './caseModels.ts'
 import type { BoardKey, CaseKey } from './catalogDesigns.ts'
 import { graphicsMount } from './graphicsCards.ts'
+import { gpuProfiles, isGpuKey } from './gpuProfiles.ts'
+import { rearDevices } from './rearPanel.ts'
 import { mountLeads } from './mountLeads.ts'
 import type { DesignKey, ViewItem, ViewPart, ViewState } from './viewerModel.ts'
 
@@ -51,7 +53,7 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
   const psu = items.find(item => item.type === 'PSU')
   const storage = items.some(item => item.type === 'STORAGE')
   const common = (type: ViewPart) => new Group().add(...rigs[type].map(rig))
-  let plug: Vector3 | undefined
+  let plug: Vector3 | Vector3[] | undefined
 
   function place(item: ViewItem): Object3D[] {
     const key = item.design
@@ -66,9 +68,9 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
         node.position.copy(center)
         break
       case 'CPU':
-        node = sized(rig('CPU'), .045, board === 'tuf' || board === 'b860m' ? .45 : .40, .40)
+        node = key ? design(key) : sized(rig('CPU'), .045, board === 'tuf' || board === 'b860m' ? .45 : .40, .40)
         node.position.copy(socket)
-        node.position.x += .0225
+        if (!key) node.position.x += .0225
         break
       case 'COOLER':
         node = key ? design(key) : common('COOLER')
@@ -81,8 +83,8 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
       case 'RAM': {
         const order = layout.dimms.length === 2 ? [0, 1] : [1, 3, 0, 2]
         return order.slice(0, item.count).map(index => {
-          const module = sized(rig('RAM_1'), .34, 1.334, .07)
-          module.position.copy(at(.24, [layout.socket[0], layout.dimms[index]]))
+          const module = key ? design(key) : sized(rig('RAM_1'), .34, 1.334, .07)
+          module.position.copy(at(key ? .07 : .24, [layout.socket[0], layout.dimms[index]]))
           return module
         })
       }
@@ -91,12 +93,12 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
         node.position.copy(at(.067, layout.m2))
         break
       case 'GPU': {
-        if (key === 'ventus' || key === 'pulse') {
+        if (isGpuKey(key)) {
           node = design(key)
           const mount = graphicsMount(key)
           const offset = new Vector3(x - .05 - .725, pcie - 1.89, rear - .045 + 1.58)
           node.position.copy(mount.center).add(offset)
-          plug = mount.plug.add(offset)
+          plug = mount.plugs.map(point => point.add(offset))
         } else {
           const length = mini ? 2.86 : 3.12
           node = sized(common('GPU'), 1.23, .55, length)
@@ -136,19 +138,17 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
   const panel = root.getObjectByName(chassis ? 'RIG_SIDE_PANEL' : 'RIG_GLASS')
   const cover = root.getObjectByName('BOARD_M2_COVER')
   const slots = ['RIG_SLOT_1', 'RIG_SLOT_2', 'RIG_SLOT_3'].map(name => root.getObjectByName(name))
-  const rearPanel = root.getObjectByName('Rear panel')
-  const ports = ['IO', 'PSU', 'GPU', 'VENTUS', 'PULSE'].map(name => rearPanel?.getObjectByName('REAR_' + name))
+  const showPorts = rearDevices(root, !!psu, card)
+  const occupied = isGpuKey(card?.design) && gpuProfiles[card.design].height <= 48 ? 2 : 3
   function setAccessories(state: ViewState) {
     const assembled = !state.focus && state.mode === 'assembled'
     cables.visible = assembled
     if (panel) panel.visible = state.glass && (assembled || state.focus === 'CASE')
     if (cover) cover.visible = !(assembled && storage)
     slots.forEach((slot, index) => {
-      if (slot) slot.visible = !(assembled && card && (index < 2 || !card.design))
+      if (slot) slot.visible = !(assembled && card && index < occupied)
     })
-    ports.forEach((port, index) => {
-      if (port) port.visible = assembled && [true, !!psu, !!card && !card.design, card?.design === 'ventus', card?.design === 'pulse'][index]
-    })
+    showPorts(assembled)
   }
   setAccessories({ mode: 'assembled', focus: null, glass: false })
   return { groups, root, setAccessories }

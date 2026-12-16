@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Box3, Mesh, MeshStandardMaterial, Triangle, Vector3, type Object3D } from 'three'
+import { Box3, Line3, Mesh, MeshStandardMaterial, Triangle, Vector3, type Object3D } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createAssembly } from '../src/features/pc-viewer/assembly.ts'
+import { mountLeads } from '../src/features/pc-viewer/mountLeads.ts'
 import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
 
 const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
@@ -83,6 +84,41 @@ function assertClear(surface: Object3D, points: Vector3[], supply = false, radiu
   })
 }
 
+// 각 전선의 중심을 다른 다발의 이웃 단면 사이 선분과 대조한다.
+function assertSeparate(first: Vector3[][], second: Vector3[][]) {
+  const line = new Line3(), nearest = new Vector3()
+  for (const path of second) for (let i = 1; i < path.length; i++) {
+    line.set(path[i - 1], path[i])
+    const bounds = new Box3().setFromPoints([line.start, line.end]).expandByScalar(2.31)
+    for (const wire of first) for (const point of wire) {
+      if (!bounds.containsPoint(point)) continue
+      line.closestPointToPoint(point, true, nearest)
+      if (nearest.distanceTo(point) < 2.31) assert.fail('전선 겹침 · ' + point.toArray().join(', '))
+    }
+  }
+}
+
+test('GPU 단자 배열은 입력 좌표를 보존하고 빈 배열·단일 소켓은 기존 배선을 유지한다', () => {
+  const mount = (gpu?: Vector3 | Vector3[]) => mountLeads('pop',
+    new Vector3(.64, 1.11, .1), new Vector3(.64, 1.805, -1.94), 1.87, .18, gpu)
+  const plug = new Vector3(-.48, .25, -.845)
+  const first = mount(plug)
+  assert.deepEqual(mount([plug]).geometry.getAttribute('position').array, first.geometry.getAttribute('position').array)
+  assert.deepEqual(mount([]).userData.runs, mount().userData.runs)
+  const pair = [new Vector3(-.6175, .25, .375), new Vector3(-.6175, .25, .155)]
+  const before = pair.map(p => p.clone())
+  const mesh = mount(pair)
+  assert.deepEqual(pair, before)
+  const gpu = (mesh.userData.runs as Run[]).filter(r => r.type === 'GPU')
+  assert.equal(gpu.length, 2)
+  for (const [index, run] of gpu.entries()) {
+    const center = wires(mesh, run).reduce((p, path) => p.add(path[0]), new Vector3()).divideScalar(8)
+    const expected = pair[index].clone().multiplyScalar(100)
+    expected.x -= 11
+    assert.ok(center.distanceTo(expected) < .01)
+  }
+})
+
 for (const key of Object.keys(anchors) as (keyof typeof anchors)[]) {
   const items = viewerItems([], {}, key)
   const result = model.configure(items)
@@ -91,6 +127,35 @@ for (const key of Object.keys(anchors) as (keyof typeof anchors)[]) {
   root.updateMatrixWorld()
   const mesh = root.getObjectByName('Power cable sleeves') as Mesh
   const runs = mesh.userData.runs as Run[]
+
+  test(key + ' 보조전원 두 다발이 서로 겹치지 않고 금속판과 카드를 피해 전원까지 이어진다', () => {
+    const cards = key === 'pop' ? ['ventus3080', 'challengerA580', 'pulse7900', 'pulse9070'] as const : ['pulse7900'] as const
+    for (const design of cards) {
+      const scene = model.configure(items.map(item => item.type === 'GPU' ? { ...item, design } : item))
+      scene.setAccessories({ mode: 'assembled', focus: null, glass: true })
+      scene.root.updateMatrixWorld()
+      const cables = scene.root.getObjectByName('Power cable sleeves') as Mesh
+      const routes = cables.userData.runs as Run[]
+      assert.deepEqual(routes.map(r => r.type), ['EPS', 'ATX', 'GPU', 'GPU'])
+      assert.ok(cables.geometry.index && cables.geometry.index.count / 3 < 50_000)
+      const paths = routes.map(r => wires(cables, r))
+      for (const [i, bundle] of paths.entries()) {
+        for (const previous of paths.slice(0, i)) {
+          assertSeparate(bundle, previous)
+          assertSeparate(previous, bundle)
+        }
+      }
+      const strands = paths.flat()
+      assertClear(scene.root.getObjectByName('CASE')!, strands.flat())
+      assertClear(scene.root.getObjectByName('GPU')!, strands.flat())
+      assertClear(scene.root.getObjectByName('PSU')!, strands.flatMap(path => path.slice(0, -1)), true)
+      if (key === 'pop') {
+        for (const path of strands) {
+          assert.ok(path.at(-1)!.distanceTo(new Vector3(-49, -143, -90.4)) + 1.155 < 11.1)
+        }
+      }
+    }
+  })
 
   test(key + ' 전선 40가닥의 양 끝이 플러그와 전원 인출구에 모이고 서로 겹치지 않는다', () => {
     assert.deepEqual(runs.map(run => [run.type, run.columns]), [['EPS', 4], ['ATX', 12], ['GPU', 4]])

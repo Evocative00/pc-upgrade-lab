@@ -1,4 +1,5 @@
 import type { CatalogModel } from '../catalog/catalogTypes.ts'
+import { matchComponent } from './componentDesigns.ts'
 import { matchBoardModel, matchCatalogDesign, previews, type PreviewKey, type CaseKey } from './catalogDesigns.ts'
 import type { DetailEntry } from '../builder/useCatalogDetails.ts'
 import type { PartInput, PartType } from '../pc-scan/types.ts'
@@ -16,16 +17,6 @@ export function showFanControl(state: ViewState, dedicatedGpu: boolean) {
 
 // 모델명 검색 결과나 유사 SKU는 실물 외형을 선택하는 근거가 되지 않는다.
 const products = {
-  ventus: {
-    type: 'GPU', canonicalId: 'c9cdf3a7-9d2b-3742-bc00-4906b0dddeef', sku: 'G5060-8V2C',
-    name: 'MSI GeForce RTX 5060 8G VENTUS 2X OC', size: '197 × 120 × 41 mm',
-    source: 'https://www.msi.com/Graphics-Card/GeForce-RTX-5060-8G-VENTUS-2X-OC/Specification',
-  },
-  pulse: {
-    type: 'GPU', canonicalId: '74721e70-72ea-3613-8e19-4455485a72e3', sku: '11350-03-20G',
-    name: 'SAPPHIRE PULSE Radeon RX 9060 XT OC 16GB', size: '240 × 111.25 × 46.08 mm',
-    source: 'https://www.sapphiretech.com/en/consumer/pulse-radeon-rx-9060-xt-16g-gddr6',
-  },
   mag: {
     type: 'PSU', canonicalId: 'b398c8d7-2959-398b-90ac-136b4d00ee1c', sku: null,
     name: 'MSI MAG A650BN', size: '140 × 150 × 86 mm',
@@ -38,8 +29,8 @@ const products = {
   },
 } as const
 
-export type ProductDesign = keyof typeof products
-const designKeys = Object.keys(products) as ProductDesign[]
+export type ProductDesign = keyof typeof products | 'ventus' | 'pulse'
+const designKeys = Object.keys(products) as (keyof typeof products)[]
 const designs = { ...products, ...previews }
 const designTypes = new Set<PartType>(Object.values(designs).map(item => item.type))
 export type DesignKey = keyof typeof designs
@@ -95,7 +86,7 @@ function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, mod
   if (entry?.status !== 'done') return {}
   const { product } = entry.detail
   if (product.id !== id || product.type !== part.type) return {}
-  const profile = matchCatalogDesign(product)
+  const profile = matchComponent(part, entry.detail) ?? matchCatalogDesign(product)
   if (profile && product.identityKind !== 'PHYSICAL_VARIANT') {
     return part.recognitionLevel === 'PHYSICAL_VARIANT' ? {} : { design: profile, badge: '모델 참고' }
   }
@@ -111,7 +102,8 @@ function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, mod
 export function previewItem(item: ViewItem, key: PreviewKey): ViewItem {
   const product = previews[key]
   if (product.type !== item.type || key === item.design) return item
-  return { ...item, design: key, product, name: product.name, badge: '미리보기', contextOnly: false, note: undefined }
+  return { ...item, design: key, product, name: product.name, badge: '미리보기', contextOnly: false,
+    count: item.type === 'RAM' ? 2 : item.count, note: undefined }
 }
 
 // 모델링한 장착점이 없는 조합은 분해해서 제시한다. 호환성 API의 판정과는 독립적이다.
@@ -153,9 +145,13 @@ export function viewerItems(parts: PartInput[], entries: Record<string, DetailEn
     const rows = sample ? [] : included.filter(part => part.type === type)
     const contextOnly = !sample && !rows.length
     if (contextOnly && type !== 'CASE' && type !== 'MOTHERBOARD') continue
-    const { design, badge } = match(type)
-    const product = design && designs[design]
     const valid = rows.every(row => Number.isSafeInteger(row.quantity) && row.quantity > 0 && row.quantity <= 64)
+    // 동일 키트를 한 장씩 입력할 수도 있다. 모든 행에서 같은 외형을 확인한 경우에만 적용한다.
+    const first = match(type)
+    const mixed = type === 'RAM' && rows.some((row, index) =>
+      index > 0 && (row.catalogProductId !== rows[0].catalogProductId || matchProduct(row, entries).design !== first.design))
+    const { design, badge } = type === 'RAM' && (!valid || mixed) ? {} : first
+    const product = design && designs[design]
     const total = rows.reduce((sum, part) => sum + part.quantity, 0)
     const count = type === 'RAM' ? sample ? 2 : valid ? Math.min(compact ? 2 : 4, total) : 1 : 1
     const appearance = type === 'PSU' && chassis === 'nr200' && !design ? 'SFX 파워'
@@ -165,7 +161,7 @@ export function viewerItems(parts: PartInput[], entries: Record<string, DetailEn
     const note = contextOnly ? '위치를 이해할 수 있도록 예시 부품을 배치했습니다.'
       : !valid ? '수량을 확인할 수 없어 예시 한 개를 표시합니다.'
       : total > count ? `입력한 ${total}개 중 ${count}개만 표시합니다.`
-      : rows.length > 1 ? `입력한 ${rows.length}개 항목을 공통 외형으로 표시합니다.` : undefined
+      : rows.length > 1 && !design ? `입력한 ${rows.length}개 항목을 공통 외형으로 표시합니다.` : undefined
     items.push({ type, label: getPartTypeInfo(type).label, name, count, design, product,
       appearance, badge, contextOnly, note })
   }

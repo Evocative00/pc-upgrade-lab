@@ -94,7 +94,9 @@ export async function openViewer(host: HTMLElement, bytes: ArrayBuffer, signal: 
     if (!selected || !current) return
     const dir = (reset ? viewDirection(selected) : camera.position.clone()).normalize()
     const objects = current.groups.filter(group => group.node.visible).map(group => group.node)
-    const distance = framing(camera, dir, objects) * (selected.focus ? 1.055 : selected.mode === 'assembled' ? .96 : 1)
+    // 세로로 긴 CPU는 짧은 데스크톱 창에서 상단 도구와 하단 모델명 자리를 비워 둔다.
+    const margin = selected.focus === 'CPU' ? 1.16 : 1.055
+    const distance = framing(camera, dir, objects) * (selected.focus ? margin : selected.mode === 'assembled' ? .96 : 1)
     const ratio = reset ? 1 : camera.position.length() / fitDistance
     fitDistance = distance
     controls.minDistance = distance * .31
