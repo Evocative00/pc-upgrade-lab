@@ -3,8 +3,10 @@ import { isString } from '../../lib/pageState.ts'
 import { usePageState } from '../../lib/usePageState.ts'
 import type { PartInput } from '../pc-scan/types.ts'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
+import { installedQuantityLabel } from '../pc/partDraft.ts'
 import { estimateGameFrames, frameText } from './frameEstimate.ts'
 import { diagnoseProgram } from './workloadEstimate.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import {
   budgetFromSlider, BUDGET_SLIDER_STEPS, changePurpose, frameEstimateGames, GAME_SUGGESTIONS, goalIsReady, goalSummary,
   isBudgetInRange, MAX_BUDGET_WON, MIN_BUDGET_WON, PROGRAMS, PURPOSES, sliderFromBudget,
@@ -21,6 +23,7 @@ type Props = {
   goal: UpgradeGoal
   budgetText: string
   onBudgetTextChange: (value: string) => void
+  onReset: () => void
   onChange: (goal: UpgradeGoal) => void
   onBack: () => void
   choosePcHref?: string
@@ -149,21 +152,21 @@ function GoalFields({ parts, goal, onChange, budgetText, onBudgetTextChange, gam
             }} />
           <button type="button" onClick={addCustomGame} disabled={!gameInput.trim()}>추가</button>
         </div>
-        {gameLimitNotice && <p role="status" className="planner-warning">게임은 최대 3개까지 선택할 수 있어요.</p>}
+        {gameLimitNotice && goal.games.length >= 3 && <p role="status" className="planner-warning">게임은 최대 3개까지 선택할 수 있어요.</p>}
         {customGames.length > 0 && <p className="planner-warning" role="status">
           목록에 없는 게임은 사양 자료가 없어 성능을 판단할 수 없습니다. 다른 게임과 함께 선택해도 전체 목표 충족 여부는 확인할 수 없습니다.
         </p>}
         {frameGames.length > 0 && <>
           <div className="planner-goal-pair">
             <div><h3>목표 해상도</h3><Choice label="목표 해상도"
-              options={(['FHD', 'QHD', '4K'] as Resolution[]).map((value) => ({ value, label: value }))}
+              options={(['FHD', 'QHD', '4K'] as Resolution[]).map((value) => ({ value, label: RESOLUTION_TEXT[value] }))}
               value={goal.resolution} onChange={(resolution) => onChange({ ...goal, resolution })} /></div>
             <div><h3>목표 프레임</h3><Choice label="목표 프레임"
               options={TARGET_FPS_OPTIONS.map((value) => ({ value, label: `${value}fps` }))}
               value={goal.targetFps} onChange={(targetFps) => onChange({ ...goal, targetFps })} /></div>
           </div>
           {frameGames.map((game) => <div className="planner-frame-preview" key={game} role="status" aria-live="polite">
-            <strong>{game} · 내 PC 예상 ({goal.resolution})</strong>
+            <strong>{game} · 내 PC 예상 · {RESOLUTION_TEXT[goal.resolution]}</strong>
             {estimateGameFrames(parts, game, goal.resolution, goal.targetFps).map((estimate) =>
               <span key={estimate.preset.label}>화질 {estimate.preset.label}: <b>{frameText(estimate)}</b>
                 {estimate.target === 'MEETS' ? ' · 목표 충족' : estimate.target === 'BELOW' ? ' · 목표 미달'
@@ -194,8 +197,7 @@ function GoalFields({ parts, goal, onChange, budgetText, onBudgetTextChange, gam
         {goal.purpose === 'CREATION' && goal.programs.includes('Premiere Pro') && <>
           <h3>Premiere Pro 편집 해상도</h3>
           <Choice label="Premiere Pro 편집 해상도"
-            options={([['FHD', '1080p'], ['4K', '4K'], ['8K', '8K']] as [VideoResolution, string][])
-              .map(([value, label]) => ({ value, label }))}
+            options={(['FHD', '4K', '8K'] as VideoResolution[]).map(value => ({ value, label: RESOLUTION_TEXT[value] }))}
             value={goal.videoResolution} onChange={(videoResolution) => onChange({ ...goal, videoResolution })} />
           <div className="planner-frame-preview" role="status" aria-live="polite">
             <strong>Premiere Pro · 내 PC 예상</strong>
@@ -204,7 +206,7 @@ function GoalFields({ parts, goal, onChange, budgetText, onBudgetTextChange, gam
           </div>
         </>}
         {goal.purpose === 'CREATION' && goal.programs.some((program) => program !== 'Premiere Pro') &&
-          <p className="planner-caveat">작업 규모: 가벼움 1080p · 보통 4K · 무거움 6K~8K</p>}
+          <p className="planner-caveat">작업 규모별 해상도 · 가벼움 {RESOLUTION_TEXT.FHD} · 보통 {RESOLUTION_TEXT['4K']} · 무거움 6K~8K</p>}
       </div>}
     </section>
   </div>
@@ -235,18 +237,34 @@ export function GoalDialog({ parts, goal, onApply, onClose }: Pick<Props, 'parts
   </PlanDialog>
 }
 
-export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onBudgetTextChange, onChange, onBack, onNext, onStep, choosePcHref }: Props) {
+export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onBudgetTextChange, onChange, onBack, onNext, onStep, choosePcHref, onReset }: Props) {
   const [gameInput, setGameInput] = usePageState(`${stateKey}gameInput`, '', isString)
+  const [confirmReset, setConfirmReset] = useState(false)
   const validBudget = isBudgetInRange(Number(budgetText))
   const canContinue = validBudget && goalIsReady(goal)
   const pcSummary = parts.map((part, index) => <div key={`${index}-${part.type}`}>
     <dt>{getPartTypeInfo(part.type).label}</dt>
-    <dd>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</dd>
+    <dd>{part.displayName} <span className="planner-part-count">{installedQuantityLabel(part)}</span></dd>
   </div>)
   return <div className="planner-shell">
     <PlannerStepper current={2} budgetOnly={goal.purpose === 'OFFICE'} choosePcHref={choosePcHref} canGo={(step) => step === 1 || canContinue}
       onGo={(step) => step === 1 ? onBack() : step === 3 || step === 4 ? onStep(step) : undefined} />
-    <header className="planner-heading"><h1>예산과 사용 목적</h1></header>
+    <header className="planner-heading">
+      <h1>예산과 사용 목적</h1>
+      <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setConfirmReset(true)}>조건 초기화</button>
+    </header>
+    {confirmReset && <PlanDialog title="추천 조건을 초기화할까요?" className="plan-reset" onClose={() => setConfirmReset(false)}>
+      <p>이 PC의 예산과 사용 목적을 기본값으로 되돌리고, 직접 변경하거나 제외한 추천 부품을 초기화합니다.</p>
+      <p>현재 PC 구성과 저장된 PC는 그대로 유지됩니다.</p>
+      <footer>
+        <button type="button" className="button button--ghost" onClick={() => setConfirmReset(false)}>취소</button>
+        <button type="button" className="button button--primary" onClick={() => {
+          setGameInput('')
+          onReset()
+          setConfirmReset(false)
+        }}>추천 조건 초기화</button>
+      </footer>
+    </PlanDialog>}
     <div className="planner-layout">
       <GoalFields parts={parts} goal={goal} onChange={onChange} budgetText={budgetText} onBudgetTextChange={onBudgetTextChange}
         gameInput={gameInput} setGameInput={setGameInput} />

@@ -4,9 +4,10 @@ import type { PartInput, PartType } from '../pc-scan/types.ts'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
 import { getCapacityBytes } from '../pc/partDraft.ts'
 import type { ComparisonMetric } from './planComparison.ts'
-import { COMPAT_CLASS, COMPAT_TEXT, type PartCompat, type PlanCompatibility } from './planCompatibility.ts'
+import { COMPAT_CLASS, COMPAT_TEXT, planReviewStatus, type PartCompat, type PlanCompatibility } from './planCompatibility.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
 import { won } from './planPricing.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import { purchaseGuide } from './purchaseChecks.ts'
 import { PriceLine } from './UpgradePriceLine.tsx'
 import {
@@ -80,6 +81,7 @@ function PartEditor({ item, candidates, direct, original, onOverride }: {
 
 export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, onOverride, onExclude, onLinkParts, onReviewPlan, metric }: BuildProps) {
   const [showAll, setShowAll] = useState(false)
+  const ready = planReviewStatus(compat, plan) === 'ready'
   // 한 종류를 통째로 바꾸는 편집기는 한 번만 그린다. 부품별 판정은 원래 인덱스와 연결한다.
   const groups = new Map<PartType, number[]>()
   finalParts.forEach((part, index) => {
@@ -123,10 +125,10 @@ export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, 
               <td>
                 <strong>{part?.displayName.trim() || (part ? '제품명 미확인' : '미입력')}</strong>
                 {quantity && <span className="plan-part-quantity">{quantity}</span>}
-                {choice && item ? <small>{ratioText(item, choice)}
+                {ready && (choice && item ? <small>{ratioText(item, choice)}
                   {item.target.applicable === false ? ' · 별도 기준 없음'
                     : item.meets === false ? ' · 목표 미달' : item.meets === null ? ' · 목표 충족 확인 필요' : ''}</small>
-                  : position === 0 && item?.note && <small>{item.note}</small>}
+                  : position === 0 && item?.note && <small>{item.note}</small>)}
                 {choice && type === 'RAM' && original.length > 0 &&
                   <small>기존 모듈 전체 교체 · {original.map(quantityText).join(' + ')}</small>}
               </td>
@@ -146,7 +148,7 @@ export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, 
       {expandable && <button type="button" className="link-button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? '교체할 부품만 보기' : '전체 구성 보기'}</button>}
     </div>
-    {metric && compat.result?.status !== 'INCOMPATIBLE' && <div className="plan-adjust-impact">
+    {ready && metric && <div className="plan-adjust-impact">
       <span>{metric.label}</span>
       <strong>{metric.before} → {metric.after}</strong>
     </div>}
@@ -166,7 +168,7 @@ export function FrameChange({ metrics, goal }: {
 }) {
   if (!metrics.length) return null
   return <details className="planner-details planner-frame-change">
-    <summary>게임별 예상 프레임 전체 보기 · {goal.resolution} {goal.targetFps} FPS 목표</summary>
+    <summary>게임별 예상 프레임 전체 보기 · {RESOLUTION_TEXT[goal.resolution]} {goal.targetFps} FPS 목표</summary>
     <table aria-label="게임별 화질에 따른 예상 프레임">
       <thead><tr><th scope="col">게임 · 해상도 · 화질</th><th scope="col">현재 PC</th><th scope="col">최종 구성</th>
         <th scope="col">{goal.targetFps} FPS 기준</th></tr></thead>

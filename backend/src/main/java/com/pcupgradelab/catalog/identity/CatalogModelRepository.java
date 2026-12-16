@@ -11,11 +11,19 @@ import org.springframework.data.repository.query.Param;
 public interface CatalogModelRepository extends JpaRepository<CatalogModel, String> {
     Optional<CatalogModel> findByCanonicalId(String canonicalId);
 
+    @Query("select m from CatalogModel m where :type is null or m.type = :type")
+    Page<CatalogModel> browseForReview(@Param("type") PartType type, Pageable pageable);
+
+    interface SearchRow {
+        CatalogModel getModel();
+        String getAliasText();
+    }
+
     @Query("""
-            select m from CatalogModel m where (:type is null or m.type = :type)
-            and (lower(concat(concat(m.manufacturer, ' '), m.modelName)) like :pattern escape '!'
-                or exists (select a.id from CatalogModelAlias a where a.model.id = m.id
-                    and a.normalizedAlias like :pattern escape '!'))
+            select m as model, a.normalizedAlias as aliasText from CatalogModel m
+            left join CatalogModelAlias a on a.model.id = m.id
+            where :type is null or m.type = :type
+            order by m.type, m.manufacturer, m.modelName, m.id
             """)
-    Page<CatalogModel> searchForReview(@Param("type") PartType type, @Param("pattern") String pattern, Pageable pageable);
+    java.util.List<SearchRow> searchCandidates(@Param("type") PartType type);
 }

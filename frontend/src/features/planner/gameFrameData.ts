@@ -3,6 +3,8 @@
  * 롤·발로란트·배틀그라운드·오버워치 2는 해상도별 공식 프레임 자료가 없어 리뷰·판매점·제조사 자료를 쓴다.
  * 자료의 표를 통째로 옮기지 않고 계산에 필요한 값만 출처와 함께 둔다. 확인일: 2026-10-14.
  */
+import { RESOLUTION_TEXT } from './resolutionText.ts'
+
 export type FrameResolution = 'FHD' | 'QHD' | '4K'
 
 // OFFICIAL: 게임사 공식, REVIEW: 리뷰 실측, COMMUNITY: 커뮤니티 실측, RETAILER: 판매점 자료(측정 방법 미공개),
@@ -113,7 +115,7 @@ export const GAME_FRAME_PROFILES: Record<string, GameFrameProfile> = {
   },
   '발로란트': {
     note: '공식 144fps 단계와 판매점·제조사 수치를 섞은 추정이라 오차가 큽니다. CPU 영향이 매우 큽니다.',
-    presets: [{ label: '높음 (1440p는 중간 설정 기준)', mode: 'MEASURED', cpuLimited: true, points: [
+    presets: [{ label: `높음 (${RESOLUTION_TEXT.QHD}는 중간 설정 기준)`, mode: 'MEASURED', cpuLimited: true, points: [
       { gpu: 'GeForce GTX 1050 Ti', resolution: 'FHD', fps: 144, sourceId: 'riot-valorant', cpu: 'Core i5-9400F' },
       { gpu: 'GeForce RTX 3060', resolution: 'FHD', fps: 250, sourceId: 'evetech-valorant', cpu: 'Ryzen 5 5600' },
       { gpu: 'GeForce RTX 3060', resolution: 'QHD', fps: 180, sourceId: 'evetech-valorant', cpu: 'Ryzen 5 5600' },

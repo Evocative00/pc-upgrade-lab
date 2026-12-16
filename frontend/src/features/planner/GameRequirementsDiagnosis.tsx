@@ -8,6 +8,7 @@ import { GPU_SCORE_SOURCES } from './gpuRelativeScores.ts'
 import { comparePartScore, formatRatio, type PartScoreComparison, type ScoredPart } from './partScores.ts'
 import { gameGoalChecks } from './gameGoal.ts'
 import { primaryGpu } from './primaryGpu.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 
 const STATUS: Record<Verdict, string> = { PASS: '확인 항목 충족', FAIL: '부족 확인', UNKNOWN: '추가 확인 필요' }
 const CHECK_STATUS: Record<Verdict, string> = { PASS: '충족', FAIL: '부족', UNKNOWN: '확인 불가' }
@@ -68,7 +69,6 @@ function InternalScoreRows({ parts, minimum, recommended }: {
   </div>
 }
 
-const RESOLUTION_TEXT: Record<FrameResolution, string> = { FHD: 'FHD(1080p)', QHD: 'QHD(1440p)', '4K': '4K(2160p)' }
 const TARGET_TEXT = { MEETS: '목표 충족 예상', BORDERLINE: '목표 경계', BELOW: '목표 미달 예상' } as const
 
 function FrameEstimates({ estimates, resolution, targetFps, frameCpu, overall }: {
@@ -99,7 +99,7 @@ function FrameEstimates({ estimates, resolution, targetFps, frameCpu, overall }:
         <strong>CPU 예상 한계</strong>
         <span className="planner-frame-value">약 {cpu.cpuRange.low}~{cpu.cpuRange.high}fps</span>
         <span className={`planner-verdict planner-verdict--${cpuTone}`}>{TARGET_TEXT[cpu.cpuTarget]}</span>
-        <small>권장 CPU는 계열만 공개돼 있습니다. 판매점의 1080p 수치를 Blender CPU 점수로 환산해 목표와 비교했습니다.</small>
+        <small>권장 CPU는 계열만 공개돼 있습니다. 판매점의 {RESOLUTION_TEXT.FHD} 수치를 Blender CPU 점수로 환산해 목표와 비교했습니다.</small>
       </div>}
     </div>
   </div>

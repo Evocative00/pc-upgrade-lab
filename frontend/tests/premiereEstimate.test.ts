@@ -44,9 +44,9 @@ test('재생 수준은 해상도별 기준으로 원활·가끔 끊김·프록�
 
 test('Premiere 진단은 고른 해상도로 사양과 예상 시간을 보여 준다', () => {
   const result = diagnoseProgram('Premiere Pro', desktop, 'MEDIUM', '8K')!
-  assert.equal(result.levels[2].level, '8K 편집')
+  assert.equal(result.levels[2].level, '8K(4320p) 편집')
   assert.equal(result.levels[2].verdict, 'FAIL')
-  assert.match(result.estimates[0].title, /8K 10분 영상/)
+  assert.match(result.estimates[0].title, /8K\(4320p\) 10분 영상/)
   assert.match(result.estimates[0].value, /^약 /)
   assert.ok(['원활', '가끔 끊김', '프록시 권장'].includes(result.estimates[1].value))
 })

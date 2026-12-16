@@ -102,7 +102,7 @@
 }
 .planner-inline-input { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: var(--text); }
 .planner-inline-input input { min-height: 36px; flex: 1; min-width: 150px; border-radius: 5px; padding: 0 10px; font: inherit; }
-.planner-goal-pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 20px; }
+.planner-goal-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 20px; }
 .planner-choice { display: flex; max-width: 520px; }
 .planner-choice button {
   flex: 1; padding: 5px 3px; margin-left: -1px; border-radius: 0; font-size: 13px;
@@ -138,6 +138,8 @@
 .planner-part-item { min-width: 0; padding: 10px 0; border-top: 1px solid var(--border); display: grid; gap: 4px; }
 .planner-part-item span { font-size: 13px; color: var(--text); }
 .planner-part-item strong { font-size: 14px; overflow-wrap: anywhere; }
+.planner-part-count { display: inline-block; color: var(--text); white-space: nowrap; font-size: 13px; font-weight: 500; }
+.planner-part-count:empty { display: none; }
 .planner-game-list { display: grid; gap: 22px; }
 .planner-caveat + .planner-game-list { margin-top: 16px; }
 .planner-game + .planner-game { border-top: 1px solid var(--border); padding-top: 18px; }

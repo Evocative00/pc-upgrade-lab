@@ -72,6 +72,41 @@ const gpuCase = ['gpuProductId', 'caseProductId']
 const psuCase = ['psuProductId', 'caseProductId']
 const gpuPsu = ['gpuProductId', 'psuProductId']
 
+test('NR200에서 Pop Air로 교체하면 장착 규격 충돌 3건과 남은 확인 4건을 구분한다', () => {
+  const pending = [
+    check('CPU_SOCKET', '소켓 일치', cpuBoard, [], 'COMPATIBLE'),
+    check('RAM_SLOT_COUNT', '슬롯 충분', [board, 'ram'], [], 'COMPATIBLE'),
+    check('CPU_MANUFACTURER_SUPPORT', 'CPU 스테핑 확인', supportFields, ['cpuStepping']),
+    deferredBios,
+    check('GPU_CASE_LENGTH', '그래픽카드 길이 조건 확인', gpuCase, ['caseInstallationConditions']),
+    check('GPU_CASE_INSTALLATION', '팬과 배선 공간 확인', gpuCase, ['gpuInstallationConditions']),
+    check('PSU_CASE_INSTALLATION', '파워 배선 공간 확인', psuCase, ['psuInstallationConditions']),
+    check('GPU_PSU_CONNECTORS', '독립 케이블 수 확인', gpuPsu, ['independentGpuPowerCables']),
+  ]
+  const nr200 = [
+    check('MOTHERBOARD_CASE_FORM', 'Micro-ATX 미지원', [board, 'caseProductId'], [], 'INCOMPATIBLE'),
+    check('PSU_CASE_FORM', 'ATX 파워 미지원', psuCase, [], 'INCOMPATIBLE'),
+    check('PSU_CASE_LENGTH', '파워 길이 140 mm / 한도 130 mm', psuCase, [], 'INCOMPATIBLE'),
+  ]
+  const popAir = nr200.map(({ code, affectedFields }) => check(code, '규격 일치', affectedFields, [], 'COMPATIBLE'))
+  const before = guideFor([...pending, ...nr200])
+  const after = guideFor([...pending, ...popAir])
+  assert.equal(before.summary.title, '비호환 3건')
+  assert.equal(before.caseFitConfirmed, false)
+  assert.equal(after.caseFitConfirmed, true)
+  assert.equal(after.conflicts.length, 0)
+  assert.equal(after.summary.title, '확인 필요 4건')
+  assert.equal(after.summary.tone, 'caution')
+  assert.deepEqual(before.actions, after.actions)
+
+  // 수치가 빠지거나 확인이 보류된 경우와 다른 부품 충돌이 남은 경우는 통과가 아니다.
+  const partial = [...pending, ...popAir.slice(0, 2)]
+  assert.equal(guideFor(partial).caseFitConfirmed, false)
+  assert.equal(guideFor([...partial, check('PSU_CASE_LENGTH', '제원 확인', psuCase, psuCase)]).caseFitConfirmed, false)
+  assert.equal(guideFor([...pending, ...popAir, check('GPU_PSU_WATTAGE', '출력 부족', gpuPsu, [], 'INCOMPATIBLE')]).caseFitConfirmed, false)
+  assert.equal(guideFor([...pending, ...popAir], { missing: [], unlinked: ['CASE'] }).caseFitConfirmed, false)
+})
+
 test('길이와 높이 초과, 최소 출력 미달은 각각 해결해야 할 비호환으로 남긴다', () => {
   const failures = [
     check('GPU_CASE_LENGTH', '그래픽카드 길이가 허용 공간을 초과합니다.', gpuCase, [], 'INCOMPATIBLE'),

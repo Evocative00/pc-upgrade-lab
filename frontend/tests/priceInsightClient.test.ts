@@ -46,6 +46,9 @@ test('reads insight and history from the product-scoped GET endpoints', async ()
 test('rejects inconsistent verdicts, non-UTC timestamps and zero prices', () => {
   assert.equal(isPriceInsight(insight), true)
   assert.equal(isPriceInsight({ ...insight, verdict: 'GOOD_PRICE', reason: 'BELOW_MEDIAN' }), true)
+  assert.equal(isPriceInsight({ ...insight, verdict: 'GOOD_PRICE', reason: 'ABOVE_MEDIAN' }), false)
+  assert.equal(isPriceInsight({ ...insight, verdict: 'WAIT', reason: 'NEAR_PERIOD_LOW' }), false)
+  assert.equal(isPriceInsight({ ...insight, verdict: 'constructor' }), false)
   assert.equal(isPriceInsight({ ...insight, verdict: 'INSUFFICIENT_DATA' }), false)
   assert.equal(isPriceInsight({ ...insight, reason: 'TOO_FEW_DAYS' }), false)
   // 최신화 여부는 사유가 아니라 표시로 전달한다.

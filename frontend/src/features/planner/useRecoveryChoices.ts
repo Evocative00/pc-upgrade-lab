@@ -7,11 +7,11 @@ import type { RecoveryProps } from './RecommendationRecovery.tsx'
 
 // 제안을 보여 주는 동안에는 사용자의 선택과 예산을 그대로 둔다.
 export function useRecoveryChoices({ state, parts, goal, excludedIds, overrides, compareMore }: RecoveryProps,
-  board: boolean, blocked = false) {
+  board: boolean, deferAdvice = false) {
   const { plan, options, selected, targets, load } = state
   const direct = Object.keys(overrides).length > 0
   const hasCandidates = selected.some(kind => options?.candidates[kind]?.length)
-  const advice = !blocked && plan && options && !direct
+  const advice = !deferAdvice && plan && options && !direct
     ? recoveryAdvice(targets, options, plan, goal, board, compareMore) : null
   // 기존 플랜에 예산 안에서 통과하는 조합이 있으면 조건을 바꾸지 않아도 된다.
   const displayed = state.displayedPlans ?? options?.plans

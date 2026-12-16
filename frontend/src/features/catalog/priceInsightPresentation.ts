@@ -1,9 +1,9 @@
 import type { PriceHistory, PriceHistorySeries, PriceInsight, PriceVerdict, PriceVerdictReason } from './priceInsightClient.ts'
 
-export const VERDICT_LABELS: Record<PriceVerdict, string> = {
+const VERDICT_LABELS: Record<PriceVerdict, string> = {
   GOOD_PRICE: '좋은 가격',
-  FAIR: '평균 수준',
-  WAIT: '대기 권장',
+  FAIR: '평소와 비슷한 가격',
+  WAIT: '높은 가격',
   INSUFFICIENT_DATA: '자료 부족',
 }
 
@@ -11,30 +11,35 @@ export function reasonText(insight: PriceInsight): string {
   const reasons: Record<PriceVerdictReason, string> = {
     NO_OBSERVATION: '등록된 판매가 관측이 없습니다.',
     TOO_FEW_DAYS: `비교할 관측일이 ${insight.observedDayCount}일뿐이라 가격 수준을 판단하지 않습니다. ` +
-      `${insight.minComparableDays}일 이상 관측되면 판정합니다.`,
-    BELOW_MEDIAN: '최근 가격이 비교 기간 중앙값보다 3% 이상 낮습니다.',
-    NEAR_PERIOD_LOW: '최근 가격이 비교 기간 최저가에 가깝습니다.',
-    ABOVE_MEDIAN: '최근 가격이 비교 기간 중앙값보다 5% 이상 높습니다.',
-    WITHIN_RANGE: '최근 가격이 비교 기간의 일반적인 범위 안에 있습니다.',
+      `${insight.minComparableDays}일 이상 관측하면 기록끼리 비교할 수 있습니다.`,
+    BELOW_MEDIAN: '마지막 관측가는 비교 기간 중앙값보다 3% 이상 낮았습니다.',
+    NEAR_PERIOD_LOW: '마지막 관측가는 비교 기간 최저가에 가까웠습니다.',
+    ABOVE_MEDIAN: '마지막 관측가는 비교 기간 중앙값보다 5% 이상 높았습니다.',
+    WITHIN_RANGE: '마지막 관측가는 비교 기간의 일반적인 범위 안에 있었습니다.',
   }
   return reasons[insight.reason]
 }
 
-export type InsightFlag = { kind: 'stale' | 'low-confidence'; label: string; detail: string }
-
-/** 판정과 별개로 붙는 표시. 판정을 숨기지 않고 자료 상태만 알린다. */
-export function insightFlags(insight: PriceInsight): InsightFlag[] {
-  const flags: InsightFlag[] = []
-  if (insight.stale && insight.latest) {
-    const days = Math.max(0, Math.floor((Date.parse(insight.analyzedAt) - Date.parse(insight.latest.observedAt)) / 86_400_000))
-    flags.push({ kind: 'stale', label: '최신화되지 않음',
-      detail: `마지막 관측 ${days}일 전 · 과거 관측을 비교한 결과입니다. 현재 구매가는 판매처에서 다시 확인해 주세요.` })
+/** 과거 관측값의 비교와 지금 가격 수준을 안내할 수 있는지를 분리한다. */
+export function priceAssessment(insight: PriceInsight) {
+  if (!insight.latest || insight.verdict === 'INSUFFICIENT_DATA') {
+    return { title: insight.latest ? '가격 비교 자료 부족' : '관측 기록 없음',
+      tone: 'neutral', explanation: reasonText(insight), historicalReason: null }
   }
-  if (insight.lowConfidence) {
-    flags.push({ kind: 'low-confidence', label: '관측일 부족',
-      detail: `관측 ${insight.observedDayCount}일 · ${insight.minObservedDays}일 미만이라 참고용입니다.` })
+  const days = Math.max(0, Math.floor((Date.parse(insight.analyzedAt) - Date.parse(insight.latest.observedAt)) / DAY_MS))
+  const limits: string[] = []
+  if (insight.stale || days >= insight.staleAfterDays) {
+    limits.push(`마지막 관측 ${days}일 전 (최신 기준 ${insight.staleAfterDays}일 미만)`)
   }
-  return flags
+  if (insight.lowConfidence || insight.observedDayCount < insight.minObservedDays) {
+    limits.push(`관측 ${insight.observedDayCount}일 (필요 ${insight.minObservedDays}일)`)
+  }
+  if (limits.length) {
+    return { title: '현재 가격 판단 보류', tone: 'neutral',
+      explanation: limits.join(' · '), historicalReason: reasonText(insight) }
+  }
+  return { title: VERDICT_LABELS[insight.verdict], tone: insight.verdict,
+    explanation: reasonText(insight), historicalReason: null }
 }
 
 const krw = new Intl.NumberFormat('ko-KR')

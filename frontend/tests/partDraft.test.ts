@@ -4,12 +4,15 @@ import {
   createManualDraft,
   getCapacityBytes,
   hasRestoredEdits,
+  installedQuantityLabel,
   isUnnamedPart,
   linkCatalog,
+  linkCatalogModel,
   planScanApply,
   renameDraft,
   setCapacityBytes,
   setCapacityInput,
+  setQuantity,
   toDraft,
   toPartInputs,
   toPersistedDraft,
@@ -18,6 +21,14 @@ import {
   withEmptyRows,
 } from '../src/features/pc/partDraft.ts'
 import type { PartInput, ScanResult } from '../src/features/pc-scan/types.ts'
+
+test('키트 이름에 포함된 용량과 별개로 실제 장착 모듈 수와 합계만 표시한다', () => {
+  const ram = part('RAM', { displayName: 'Kingston FURY 16GB (2x8GB)', quantity: 2, specs: { capacityBytes: 8 * 1024 ** 3 } })
+  assert.equal(installedQuantityLabel(ram), '모듈 2개 · 총 16 GiB')
+  assert.equal(installedQuantityLabel({ ...ram, quantity: 1 }), '모듈 1개 · 총 8 GiB')
+  assert.equal(installedQuantityLabel({ ...ram, specs: {} }), '모듈 2개')
+  assert.equal(installedQuantityLabel(part('STORAGE', { quantity: 2 })), '× 2')
+})
 
 function part(type: PartInput['type'], overrides: Partial<PartInput> = {}): PartInput {
   return {
@@ -118,6 +129,78 @@ test('실제 RAM 제품 연결은 장착 수량·제원·원문을 유지하고 
   assert.equal(unlinked.matchStatus, 'UNMATCHED')
   assert.equal(unlinked.displayName, request.displayName)
   assert.deepEqual(unlinked.specs, original.specs)
+})
+
+const ram = { type: 'RAM' as const, id: 'kit', modelName: 'DDR4 16GB' }
+const kit = { moduleCount: 2, moduleCapacityBytes: 8 * 1024 ** 3 }
+const single = { moduleCount: 1, moduleCapacityBytes: 16 * 1024 ** 3 }
+
+test('새 RAM 행은 한 키트의 장수와 개당 용량을 채우며 저장 후에는 보유한 장치 값을 유지한다', () => {
+  const linked = linkCatalog(createManualDraft('RAM'), ram, kit)
+  const [request] = toPartInputs([linked])
+  assert.equal(request.quantity, 2)
+  assert.deepEqual(request.specs, { capacityBytes: kit.moduleCapacityBytes })
+  assert.equal('autoQuantity' in request || 'autoCapacityBytes' in request, false)
+  const saved = toPersistedDraft(JSON.parse(JSON.stringify(request)))
+  const changed = linkCatalog(saved, { ...ram, id: 'single' }, single)
+  assert.equal(changed.quantity, 2)
+  assert.deepEqual(unlinkCatalog(changed).specs, request.specs)
+  const scanned = toDraft(part('RAM', { specs: { slot: 'A1', capacityBytes: null } }))
+  assert.deepEqual(linkCatalog(scanned, ram, kit).specs, scanned.specs)
+  assert.equal(linkCatalog(scanned, ram, kit).quantity, 1)
+})
+
+test('수량과 개당 용량은 따로 보호한다. 기본값을 다시 입력하거나 용량을 지워도 덮지 않는다', () => {
+  const draft = createManualDraft('RAM')
+  const edited = linkCatalog(setQuantity(draft, 1), ram, kit)
+  assert.equal(edited.quantity, 1)
+  assert.equal(edited.specs.capacityBytes, kit.moduleCapacityBytes)
+  const old = toDraft(part('RAM', { source: 'MANUAL', rawName: null, displayName: '' }))
+  assert.equal(linkCatalog(setQuantity(old, 4), ram, kit).specs.capacityBytes, kit.moduleCapacityBytes)
+  const changed = linkCatalog(setQuantity(edited, 4), { ...ram, id: 'single' }, single)
+  assert.equal(changed.quantity, 4)
+  assert.equal(changed.specs.capacityBytes, single.moduleCapacityBytes)
+  const typed = setCapacityInput(linkCatalog(draft, ram, kit), '8.0')
+  const next = linkCatalog(typed, { ...ram, id: 'single' }, single)
+  assert.equal(next.quantity, 1)
+  assert.equal(next.specs.capacityBytes, kit.moduleCapacityBytes)
+  assert.equal(next.capacityText, '8.0')
+  assert.equal(linkCatalog(setCapacityInput(next, ''), ram, kit).specs.capacityBytes, null)
+  assert.ok(Number.isNaN(linkCatalog(setCapacityInput(draft, '', true), ram, kit).specs.capacityBytes))
+  assert.ok(Number.isNaN(linkCatalog(setQuantity(draft, NaN), ram, kit).quantity))
+})
+
+test('연결 해제·직접 입력·모델만 확인·불완전한 제원의 새 제품은 앞선 키트 값을 남기지 않는다', () => {
+  const linked = linkCatalog(createManualDraft('RAM'), ram, kit)
+  const bad = [{}, { moduleCount: 2 }, { ...kit, moduleCount: 65 }, { ...kit, moduleCount: 1.5 },
+    { ...kit, moduleCapacityBytes: -1 }, { ...kit, moduleCapacityBytes: Number.MAX_SAFE_INTEGER }]
+  for (const next of [unlinkCatalog(linked), renameDraft(linked, '직접 입력'),
+    linkCatalogModel(linked, { ...ram, id: 'model', kind: 'RAM_SPEC_GROUP' }),
+    ...bad.map(spec => linkCatalog(linked, { ...ram, id: 'new' }, spec))]) {
+    assert.equal(next.quantity, 1)
+    assert.equal(getCapacityBytes(next), null)
+  }
+  const partial = unlinkCatalog(setQuantity(linked, 3))
+  assert.equal(partial.quantity, 3)
+  assert.equal(getCapacityBytes(partial), null)
+  assert.equal(linked.quantity, 2)
+})
+
+test('저장장치는 십진 용량만 사용하고 기존 값과 일치하지 않는 제원은 자동 입력하지 않는다', () => {
+  const disk = { type: 'STORAGE' as const, id: 'ssd', modelName: '990 PRO 1TB' }
+  const spec = { capacityBytes: 1_000_000_000_000, advertisedCapacityGb: 1000, capacityBasis: 'DECIMAL_GB' }
+  const linked = linkCatalog(setQuantity(createManualDraft('STORAGE'), 2), disk, spec)
+  assert.equal(linked.quantity, 2)
+  assert.equal(linked.specs.capacityBytes, 10 ** 12)
+  assert.equal(linkCatalog(linked, disk, { advertisedCapacityGb: 512 }).specs.capacityBytes, 512 * 10 ** 9)
+  assert.equal(linkCatalog(linked, disk, { advertisedCapacityGb: 1.001 }).specs.capacityBytes, 1_001_000_000)
+  for (const bad of [{}, { ...spec, advertisedCapacityGb: 1024 }, { ...spec, capacityBasis: 'GiB' },
+      { capacityBytes: 0 }, { capacityBytes: Number.NaN }]) {
+    assert.equal(getCapacityBytes(linkCatalog(linked, disk, bad)), null)
+  }
+  const manual = setCapacityInput(linked, '512')
+  assert.equal(linkCatalog(manual, disk, spec).specs.capacityBytes, 512 * 10 ** 9)
+  assert.equal(unlinkCatalog(manual).capacityText, '512')
 })
 
 test('다른 종류나 ID가 없는 제품은 현재 항목에 연결할 수 없다', () => {

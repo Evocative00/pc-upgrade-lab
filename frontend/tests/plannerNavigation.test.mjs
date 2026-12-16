@@ -365,7 +365,7 @@ test('배틀그라운드에서 메모리 부족과 GPU 측정 자료 공백을 �
   assert.equal(calls.length, 2)
 })
 
-test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상품을 유지한다', async () => {
+test('검사 실패와 재시도 중에는 상품과 가격만 유지하고 완료 시 목표 경계를 보여 준다', async () => {
   const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4',
     searchCatalog: async (type) => catalogWithCpu(type) })
   const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
@@ -383,8 +383,8 @@ test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상
   await settle()
   let tree = h.paint(UpgradePlanner, props)
   const summary = (value) => text(find(value, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
-  assert.match(summary(tree), /목표 경계/)
-  assert.doesNotMatch(summary(tree), /목표 미달/)
+  assert.match(summary(tree), /성능 판정을 보류/)
+  assert.doesNotMatch(summary(tree), /목표 경계|목표 미달|\d+fps/)
   assert.match(summary(tree), /검사 실패/)
   const before = h.calls.length
   compatibility.useCompatibility = () => ({ status: 'loading' })
@@ -392,7 +392,46 @@ test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상
   tree = h.paint(UpgradePlanner, props)
   assert.match(summary(tree), /검사 중/)
   assert.match(summary(tree), /400,000원/)
+  assert.doesNotMatch(summary(tree), /목표 경계|목표 미달|\d+fps/)
+  compatibility.useCompatibility = () => ({ status: 'done', result: { status: 'COMPATIBLE', checks: [] } })
+  tree = h.paint(UpgradePlanner, props)
+  assert.match(summary(tree), /목표 경계/)
+  assert.doesNotMatch(summary(tree), /검사 중|검사 실패|목표 미달/)
   assert.equal(h.calls.length, before)
+})
+
+test('같은 PC에서 조건 초기화는 동의한 경우에만 예산·목적·직접 선택·제외 내역을 비우고 다른 PC와 부품은 유지한다', () => {
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=2' })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const store = h.load('lib/pageState.ts').pageStateStore()
+  const stateKey = 'pc:1:'
+  const saved = { ...defaultGoal(), purpose: 'GAME', games: ['오버워치 2'], budgetWon: 750000 }
+  const inputs = {
+    goal: saved, budgetText: '750000', planOption: 'BEST', planOverrides: { GPU: 'gpu1' },
+    otherPlanOverrides: { BALANCED: { RAM: 'ram1' } }, excludedProducts: ['gpu2'], compareMore: true, gameInput: '검색 중',
+  }
+  const read = key => store.read(stateKey + key, null, () => true)
+  for (const [key, value] of Object.entries(inputs)) store.write(stateKey + key, value, null, () => true)
+  store.write('pc:2:goal', saved, defaultGoal, isUpgradeGoal)
+  const parts = [part('GPU', 'GeForce GTX 1660 SUPER')]
+  const original = structuredClone(parts)
+  const paint = () => h.paint(UpgradePlanner, { stateKey, pcName: '리허설', parts, onBackToPc() {} })
+  button(paint(), '조건 초기화').props.onClick()
+  button(paint(), '취소').props.onClick()
+  for (const [key, value] of Object.entries(inputs)) assert.deepEqual(read(key), value)
+  button(paint(), '조건 초기화').props.onClick()
+  button(paint(), '추천 조건 초기화').props.onClick()
+  const reset = paint()
+  assert.equal(byLabel(reset, '업그레이드 예산').props.value, String(defaultGoal().budgetWon))
+  assert.match(text(reset), /사용 목적 미선택.*리허설.*GTX 1660 SUPER/)
+  assert.equal(button(reset, '진단 결과 보기 →').props.disabled, true)
+  for (const [key, value] of Object.entries({ goal: defaultGoal(), budgetText: String(defaultGoal().budgetWon),
+    planOption: 'BALANCED', planOverrides: {}, otherPlanOverrides: {}, excludedProducts: [], compareMore: false, gameInput: '' })) {
+    assert.deepEqual(read(key), value, key)
+  }
+  assert.deepEqual(store.read('pc:2:goal', defaultGoal, isUpgradeGoal), saved)
+  assert.deepEqual(parts, original)
 })
 
 test('결과에서 조건을 수정할 때 취소와 같은 값은 보존하고 유효한 적용만 예산과 직접 선택에 반영한다', async () => {
@@ -415,8 +454,8 @@ test('결과에서 조건을 수정할 때 취소와 같은 값은 보존하고 
   assert.deepEqual(goal(), initial)
   open()
   assert.equal(byLabel(paint(), '업그레이드 예산').props.value, '900000')
-  button(paint(), '1080p').props.onClick()
-  button(paint(), '4K').props.onClick()
+  button(paint(), 'FHD(1080p)').props.onClick()
+  button(paint(), '4K(2160p)').props.onClick()
   apply().onClick()
   assert.deepEqual(overrides(), { RAM: KEEP })
   open()
@@ -533,6 +572,25 @@ test('호환성 보고서는 조치를 한 번만 보여 주고 검사 원문과
   button(render({ status: 'idle' }), '내 PC에서 부품 정보 보완하기').props.onClick()
   assert.equal(edits, 2)
   assert.doesNotMatch(text(render({ status: 'loading' })), /현재 BIOS|검사 내역/)
+})
+
+test('케이스 장착 규격 통과와 배선 확인 필요를 분리하고 재검사 중에는 통과 문구를 지운다', () => {
+  const h = harness()
+  const { CompatibilityReport } = h.load('features/builder/CompatibilityReport.tsx')
+  const { buildCompatibilityGuide } = h.load('features/builder/compatibilityGuide.ts')
+  const good = (code, ...affectedFields) => ({ code, affectedFields, status: 'COMPATIBLE', message: code })
+  const checks = [
+    good('CPU_SOCKET', 'cpuProductId', 'motherboardProductId'), good('RAM_SLOT_COUNT', 'ram', 'motherboardProductId'),
+    good('MOTHERBOARD_CASE_FORM', 'motherboardProductId', 'caseProductId'),
+    good('PSU_CASE_FORM', 'psuProductId', 'caseProductId'), good('PSU_CASE_LENGTH', 'psuProductId', 'caseProductId'),
+    { code: 'GPU_PSU_CONNECTORS', status: 'NEEDS_CHECK', message: '독립 케이블 수를 확인하세요.',
+      affectedFields: ['gpuProductId', 'psuProductId'], requiredInformation: ['independentGpuPowerCables'] },
+  ]
+  const render = state => h.paint(CompatibilityReport, { guide: buildCompatibilityGuide(state, { missing: [], unlinked: [] }) })
+  const report = render({ status: 'done', result: { status: 'NEEDS_CHECK', checks } })
+  const visible = text(report.props.children.filter(node => node?.type !== 'details'))
+  assert.match(visible, /비호환 없음.*파워 길이가 케이스 기준에 맞습니다.*확인 필요 1건.*독립 케이블 수/)
+  assert.doesNotMatch(text(render({ status: 'loading' })), /비호환 없음|확인 필요 1건/)
 })
 
 test('교체 비용은 한 금액으로 표시하고 예산 잔액과 초과를 구분한다', () => {
@@ -724,7 +782,7 @@ test('추천 복구로 예산을 올리면 추천 플랜과 입력값이 함께 
   await settle()
   const initial = paint()
   assert.match(selected(initial), /^가성비/)
-  assert.match(text(initial), /편집 FHD 적용/)
+  assert.match(text(initial), /편집 FHD\(1080p\) 적용/)
   clickRecovery(initial, '919,000원으로 다시 추천')
   const changed = paint()
   assert.match(selected(changed), /^추천/)
@@ -755,7 +813,7 @@ test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지
   await settle()
   const initial = paint()
   assert.doesNotMatch(text(initial), /으로 다시 추천/)
-  clickRecovery(initial, '편집 FHD 적용')
+  clickRecovery(initial, '편집 FHD(1080p) 적용')
   const maintained = paint()
   assert.deepEqual(goal(), { ...original, videoResolution: 'FHD' })
   assert.match(text(maintained), /현재 PC 유지/)
@@ -772,7 +830,7 @@ test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지
   const summary = text(find(restored, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
   assert.match(summary, /180,000원/)
   assert.match(text(byLabel(restored, '예상 성능')), /현재16GB교체 후32GB/)
-  assert.doesNotMatch(text(restored), /이전 조건으로 복원|편집 FHD 적용/)
+  assert.doesNotMatch(text(restored), /이전 조건으로 복원|편집 FHD\(1080p\) 적용/)
 })
 
 test('추천 복구에서 가격 누락은 재조회하고 DDR 정보 누락은 내 PC 확인으로 연결한다', async () => {
@@ -783,7 +841,7 @@ test('추천 복구에서 가격 누락은 재조회하고 DDR 정보 누락은 
     paint()
     await settle()
     const tree = paint()
-    assert.doesNotMatch(text(tree), /으로 다시 추천|편집 FHD 적용|참고 추정가까지 비교/)
+    assert.doesNotMatch(text(tree), /으로 다시 추천|편집 FHD\(1080p\) 적용|참고 추정가까지 비교/)
     const unwanted = noPrice ? '내 PC 정보 확인' : '다시 조회'
     assert.equal(elements(tree).some((node) => node.type === 'button' && text(node) === unwanted), false)
     clickRecovery(tree, noPrice ? '다시 조회' : '내 PC 정보 확인')
@@ -946,6 +1004,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
     },
     useCallback(callback, deps) { return react.useMemo(() => callback, deps) },
     useId: () => `id-${active.id}-${active.index++}`,
+    useEffectEvent: callback => callback,
     useEffect: effect,
     useLayoutEffect: effect,
     useSyncExternalStore(_subscribe, snapshot) { active.index++; return snapshot() },
@@ -966,7 +1025,9 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
       calls.push({ type, keyword, page: options.page })
       return searchModels(type, keyword, options)
     } } },
-    'useCompatibility.ts': { useCompatibility: () => ({ status: 'idle' }) },
+    // 판정 이외의 화면 테스트는 검사가 끝난 플랜을 사용한다. 실제 요청 순서 검증은 realCompatibility로 실행한다.
+    'useCompatibility.ts': { useCompatibility: (_drafts, enabled) => enabled && realPlanner
+      ? { status: 'done', result: { status: 'COMPATIBLE', checks: [] } } : { status: 'idle' } },
     'PcBuilder.tsx': { PcBuilder: () => null },
     'PcViewerButton.tsx': { PcViewerButton: () => null },
     'CaseView.tsx': { CaseView: () => null },
@@ -1458,6 +1519,127 @@ const searchInput = tree => find(tree, node => node.type === 'input' && node.pro
 const resultRow = (tree, name) => find(tree, node => node.type === 'button' &&
   node.props['aria-pressed'] !== undefined && text(node).includes(name))
 
+test('조회 결과가 없을 때 입력한 모델 번호로만 다시 찾고 실제 제품은 별도로 확정한다', async () => {
+  const card = { ...catalogWithCpu('CPU').items[0], manufacturer: 'MSI', type: 'GPU',
+    modelName: 'GeForce GTX 1660 SUPER VENTUS XS OC', id: 'super' }
+  const ti = { ...card, modelName: 'GeForce GTX 1660 Ti VENTUS XS 6G OC', id: 'ti' }
+  const query = 'MSI GTX 1660 Super 6GB'
+  const selected = []
+  const h = harness({ realCatalog: true, searchCatalog: async (_type, term) => term === '1660'
+    ? { ...catalogWithCpu('CPU'), items: [card, ti], totalElements: 2 }
+    : catalogWithCpu('GPU'),
+    getCatalog: async id => ({ product: id === 'ti' ? ti : card, sources: [], attributions: [], specification: {} }),
+  })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:GPU:', type: 'GPU', initialQuery: query,
+    onSelect: item => selected.push(item.id), onManual: assert.fail, onClose() {} })
+  paint()
+  await settle()
+  const empty = paint()
+  assert.match(text(empty), /일치하는 제품이 없습니다.*이름 직접 입력/)
+  const input = searchInput(empty)
+  assert.equal(input.value, query)
+  assert.match(input.placeholder, /RTX 5060/)
+  assert.match(text(find(empty, node => node.props?.id === input['aria-describedby'])), /가격과 제원.*목록으로 이동/)
+  let replaced = false
+  input.onFocus({ currentTarget: { select() { replaced = true } } })
+  assert.ok(replaced)
+  assert.deepEqual(h.calls.map(call => call.keyword), [query])
+  button(empty, '‘1660’ 검색').props.onClick()
+  paint()
+  await settle()
+  const list = paint()
+  assert.deepEqual(h.calls.map(call => call.keyword), [query, '1660'])
+  assert.match(text(list), /검색 결과 2개.*관련도순/)
+  assert.equal(resultRow(list, card.modelName).props['aria-pressed'], true)
+  resultRow(list, ti.modelName).props.onClick()
+  paint()
+  await settle()
+  assert.deepEqual(selected, [])
+  button(paint(), '이 부품 연결').props.onClick()
+  assert.deepEqual(selected, ['ti'])
+})
+
+test('모델 검색이 비면 같은 검색어로 제품을 찾고 일반 탭 전환은 각각의 입력을 유지한다', async () => {
+  const h = harness({ realCatalog: true })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:GPU:', type: 'GPU', initialQuery: '기존 제품',
+    onSelect: assert.fail, onSelectModel: assert.fail, onClose() {} })
+  button(paint(), '모델만 확인').props.onClick()
+  searchInput(paint()).onChange({ target: { value: ' 1660 ' } })
+  button(paint(), '검색').props.onClick()
+  paint()
+  await settle()
+  assert.match(text(paint()), /가격은 합계에서 제외.*일치하는 모델이 없습니다/)
+  assert.doesNotMatch(text(paint()), /‘1660’ 검색/)
+  button(paint(), '제품 연결').props.onClick()
+  assert.equal(searchInput(paint()).value, '기존 제품')
+  button(paint(), '모델만 확인').props.onClick()
+  paint()
+  await settle()
+  button(paint(), '같은 검색어로 제품 찾기').props.onClick()
+  const products = paint()
+  assert.equal(button(products, '제품 연결').props['aria-pressed'], true)
+  assert.equal(searchInput(products).value, '1660')
+  assert.deepEqual(h.calls.at(-1), { type: 'GPU', keyword: '1660', page: 0 })
+})
+
+test('검색창과 목록 사이의 방향키 이동, 페이지 이동 중 중복 요청 차단과 새 후보 초점을 유지한다', async () => {
+  const delayed = Promise.withResolvers()
+  const cpu = catalogWithCpu('CPU').items[0]
+  const page = index => ({ page: index, size: 1, totalPages: 2, totalElements: 2, attributions: [],
+    items: [{ ...cpu, id: 'sku' + index, modelName: 'CPU ' + index }] })
+  const h = harness({ realCatalog: true, searchCatalog: (_type, _keyword, options) => options.page ? delayed.promise : page(0),
+    getCatalog: async id => ({ product: page(Number(id.at(-1))).items[0], specification: {}, sources: [], attributions: [] }) })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:CPU:', type: 'CPU', initialQuery: 'CPU',
+    onSelect: assert.fail, onClose() {} })
+  paint()
+  await settle()
+  const first = paint()
+  const focus = []
+  const input = searchInput(first)
+  input.ref.current = { focus() { focus.push('query') } }
+  byLabel(first, '제품 후보').props.ref.current = { querySelector: () => ({ focus() { focus.push('row') }, scrollIntoView() {} }) }
+  input.onKeyDown({ key: 'ArrowDown', nativeEvent: {}, preventDefault() {} })
+  resultRow(first, 'CPU 0').props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
+  assert.deepEqual(focus, ['row', 'query'])
+  button(first, '다음').props.onClick()
+  const pending = paint()
+  assert.equal(resultRow(pending, 'CPU 0').props.disabled, true)
+  assert.equal(byLabel(pending, '부품 검색 페이지').props['aria-busy'], true)
+  button(pending, '다음').props.onClick()
+  paint()
+  assert.deepEqual(h.calls.map(call => call.page), [0, 1])
+  delayed.resolve(page(1))
+  await settle()
+  const second = paint()
+  assert.equal(resultRow(second, 'CPU 1').props.tabIndex, 0)
+  assert.deepEqual(focus, ['row', 'query', 'row'])
+  assert.equal(button(second, '다음').props.disabled, true)
+  button(second, '전체 보기').props.onClick()
+  assert.equal(searchInput(paint()).value, '')
+  assert.equal(focus.at(-1), 'query')
+})
+
+test('저장된 검색 페이지가 사라지면 검색어를 유지하고 처음으로 한 번만 돌아간다', async () => {
+  const key = 'pc:new:catalog:CPU:'
+  const h = harness({ realCatalog: true, searchCatalog: async (_type, _query, { page }) =>
+    ({ items: [], page, totalElements: 0, totalPages: 0, size: 20, attributions: [] }) })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const { isSearchRequest } = h.load('features/catalog/catalogSearchState.ts')
+  const store = h.load('lib/pageState.ts').pageStateStore()
+  store.write(key + 'request', { keyword: 'Ryzen', page: 3 }, null, isSearchRequest)
+  const paint = () => h.paint(CatalogPicker, { stateKey: key, type: 'CPU', initialQuery: 'Ryzen', onSelect: assert.fail, onClose() {} })
+  paint()
+  await settle()
+  paint()
+  await settle()
+  assert.match(text(paint()), /일치하는 제품이 없습니다/)
+  assert.deepEqual(h.calls.map(call => [call.keyword, call.page]), [['Ryzen', 3], ['Ryzen', 0]])
+  assert.deepEqual(store.read(key + 'request', null, isSearchRequest), { keyword: 'Ryzen', page: 0 })
+})
+
 test('부품 검색은 첫 목록과 복원한 페이지를 다시 조회하고 작성 중인 검색어도 유지한다', async () => {
   const h = harness({ realCatalog: true, searchCatalog: async (_type, _keyword, options) => ({
     items: [], page: options.page, size: 20, totalElements: 42, totalPages: 3, attributions: [],
@@ -1539,6 +1721,9 @@ test('한글 조합 중에는 대기하고 입력이 멈추거나 Enter를 누�
   input().onCompositionStart()
   input().onChange({ target: { value: '삼ㅅ' } })
   input().onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true }, preventDefault: assert.fail })
+  input().onKeyDown({ key: 'ArrowDown', nativeEvent: {}, preventDefault: assert.fail })
+  input().onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault: assert.fail })
+  assert.equal(closed, false)
   await advance(500)
   assert.deepEqual(h.calls.map(call => call.keyword), [''])
   input().onCompositionEnd()
@@ -1562,6 +1747,28 @@ test('한글 조합 중에는 대기하고 입력이 멈추거나 Enter를 누�
   assert.deepEqual(h.calls.slice(beforeEnter).map(call => call.keyword), ['DDR4'])
   input().onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {} })
   assert.equal(closed, true)
+})
+
+test('조회 실패는 후보 없음과 구분하고 같은 검색어로 재시도한 뒤에만 검색어 변경을 제안한다', async () => {
+  let failed = true
+  const h = harness({ realCatalog: true, searchCatalog: async () => {
+    if (failed) throw new Error('잠시 후 다시 시도해 주세요.')
+    return catalogWithCpu('GPU')
+  } })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:GPU:', type: 'GPU',
+    initialQuery: 'GTX1660S', onSelect: assert.fail, onClose() {} })
+  paint()
+  await settle()
+  const error = paint()
+  assert.match(text(error), /조회 실패.*잠시 후 다시 시도/)
+  assert.doesNotMatch(text(error), /일치하는 제품이 없습니다|‘1660’ 검색/)
+  failed = false
+  button(error, '다시 검색').props.onClick()
+  paint()
+  await settle()
+  assert.match(text(paint()), /일치하는 제품이 없습니다.*‘1660’ 검색/)
+  assert.deepEqual(h.calls.map(call => call.keyword), ['GTX1660S', 'GTX1660S'])
 })
 
 test('재검색 중에는 이전 후보를 선택할 수 없고 늦은 목록 응답이 새 결과를 덮지 않는다', async () => {
@@ -1663,6 +1870,64 @@ test('다른 제품을 미리 보는 동안 늦게 도착한 상세는 무시하
   assert.deepEqual(selections, [second.id])
 })
 
+for (const [type, specification, preview, count, bytes] of [
+  ['RAM', { moduleCapacityBytes: 8 * 2 ** 30, moduleCount: 2 }, /연결 후 수량 2개 · 개당 8 GiB \(자동 입력\)/, 2, 8 * 2 ** 30],
+  ['STORAGE', { capacityBytes: 10 ** 12, advertisedCapacityGb: 1000, capacityBasis: 'DECIMAL_GB' },
+    /연결 후 수량 1개 · 개당 1,000 GB \(용량 자동 입력\)/, 1, 10 ** 12],
+]) {
+  test(`${type} 새 행은 상세 제원으로 미리 보고 연결 버튼에서만 수량과 개당 용량을 채운다`, async () => {
+    const product = { ...catalogWithCpu('CPU').items[0], type, id: 'kit', modelName: '테스트 제품' }
+    const h = harness({ realCatalog: true,
+      searchCatalog: async () => ({ ...catalogWithCpu('CPU'), items: [product] }),
+      getCatalog: async () => ({ product, sources: [], attributions: [], specification }),
+    })
+    const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+    const { createManualDraft, linkCatalog } = h.load('features/pc/partDraft.ts')
+    let draft = createManualDraft(type)
+    const paint = () => h.paint(CatalogPicker, { stateKey: `pc:new:catalog:${type}:`, type, current: draft, initialQuery: '',
+      onSelect: (item, specs) => { draft = linkCatalog(draft, item, specs) }, onClose() {} })
+    paint()
+    await settle()
+    paint()
+    await settle()
+    const tree = paint()
+    assert.match(text(tree), preview)
+    assert.doesNotMatch(text(tree), /연결 후 수량을 2로/)
+    assert.equal(draft.catalogProductId, null)
+    assert.equal(draft.quantity, 1)
+    assert.deepEqual(draft.specs, {})
+    button(tree, '이 부품 연결').props.onClick()
+    assert.equal(draft.catalogProductId, product.id)
+    assert.equal(draft.quantity, count)
+    assert.equal(draft.specs.capacityBytes, bytes)
+  })
+}
+
+test('RAM 키트는 연결 전에 판매 수량과 장착 수량을 구분하고 현재 입력을 보존한다', async () => {
+  const product = { ...catalogWithCpu('CPU').items[0], type: 'RAM', id: 'ram-kit', modelName: 'DDR4 2x8GB' }
+  const h = harness({ realCatalog: true,
+    searchCatalog: async () => ({ ...catalogWithCpu('CPU'), items: [product], totalElements: 1 }),
+    getCatalog: async () => ({ product, sources: [], attributions: [],
+      specification: { moduleCapacityBytes: 8 * 2 ** 30, moduleCount: 2 } }),
+  })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const current = part('RAM', '보유 RAM', { capacityBytes: 8 * 2 ** 30 }, 1)
+  const selections = []
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:RAM:', type: 'RAM', initialQuery: '',
+    current, onSelect: item => selections.push(item.id), onClose() {} })
+  paint()
+  await settle()
+  paint()
+  await settle()
+  const tree = paint()
+  assert.match(text(tree), /한 세트는 2개.*장착 수량은 1개.*연결 후 수량을 2로/)
+  assert.deepEqual(selections, [])
+  button(tree, '이 부품 연결').props.onClick()
+  assert.deepEqual(selections, [product.id])
+  assert.equal(current.quantity, 1)
+  assert.equal(current.specs.capacityBytes, 8 * 2 ** 30)
+})
+
 test('키보드로 RAM 후보를 비교할 때 현재 입력과 개당 용량이 다른 제품을 구분하고 끝에서 재조회하지 않는다', async () => {
   const first = { ...catalogWithCpu('CPU').items[0], type: 'RAM', id: 'ram-a', modelName: 'DDR4 A' }
   const second = { ...first, id: 'ram-b', modelName: 'DDR4 B' }
@@ -1713,7 +1978,7 @@ test('제품이 없을 때 현재 검색어로 모델을 찾고 명시적으로 
   button(paint(), '검색').props.onClick()
   paint()
   await settle()
-  button(paint(), '모델만 확인으로 찾기').props.onClick()
+  button(paint(), '같은 검색어로 모델 찾기').props.onClick()
   paint()
   await settle()
   const tree = paint()
@@ -1896,7 +2161,7 @@ test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로
   const check = (tree, game, quality, index, selected) => {
     const select = criterion(tree)
     const option = find(select, node => node.type === 'option' && node.props.value === select.props.value)
-    assert.equal(text(option), `${game} · FHD · ${quality}`)
+    assert.equal(text(option), `${game} · FHD(1080p) · ${quality}`)
     const fps = pc => frameText(estimateGameFrames(pc, game, 'FHD', 60)[index])
     assert.equal(byLabel(tree, '예상 성능 비교 기준').props.value, select.props.value)
     const columns = comparisonColumns(tree)
@@ -1930,6 +2195,25 @@ test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로
   openPlanDialog(paint, '플랜 비교')
   check(paint(), '배틀그라운드', '높음 수준', 0, 2)
   assert.deepEqual(h.calls.map(call => call.type).sort(), ['GPU', 'RAM'])
+})
+
+test('재추천으로 A580이 추가되면 이전 RAM 탭에서 이동하고 같은 구성을 다시 그릴 때는 직접 선택을 유지한다', () => {
+  const h = harness()
+  const { PlanChanges } = h.load('features/planner/PlanChanges.tsx')
+  const item = (kind, name) => ({ kind, target: {}, choice: { name, id: name, priceKrw: 250000, specification: {} } })
+  const ram = item('RAM', 'DDR4 32GB')
+  const gpu = item('GPU', 'Intel Arc B580')
+  const paint = items => h.paint(PlanChanges, { parts: [],
+    plan: { items, totalKrw: 500000, budgetWon: 750000, option: 'BALANCED' } })
+  const tab = (tree, name) => button(byLabel(tree, '미리 볼 부품 선택'), name)
+  tab(paint([gpu, ram]), '메모리').props.onClick()
+  assert.equal(tab(paint([gpu, ram]), '메모리').props['aria-pressed'], true)
+  paint([ram])
+  const next = [item('GPU', 'Intel Arc A580'), ram]
+  assert.equal(tab(paint(next), '그래픽카드').props['aria-pressed'], true)
+  tab(paint(next), '메모리').props.onClick()
+  assert.equal(tab(paint(structuredClone(next)), '메모리').props['aria-pressed'], true)
+  assert.equal(tab(paint([gpu, ram]), '그래픽카드').props['aria-pressed'], true)
 })
 
 test('교체 부품 사진 확대와 3D 회전은 분리되며 탭 전환·이미지 오류에도 추천은 유지된다', () => {
@@ -2066,7 +2350,7 @@ test('비호환 게임 플랜에는 FPS 범위와 목표 충족 문구를 숨기
   const { h, paint, summary } = await gameComparisonPlanner()
   const compatibility = h.load('features/builder/useCompatibility.ts')
   compatibility.useCompatibility = (drafts, enabled) => enabled && drafts.some(row => row.catalogProductId === 'gpu4070')
-    ? { status: 'done', result: gpuConflict } : { status: 'idle' }
+    ? { status: 'done', result: gpuConflict } : { status: 'done', result: { status: 'COMPATIBLE', checks: [] } }
   const tree = paint()
   assert.match(summary(tree), /부품 변경 후 재평가 필요.*비호환 1건/)
   assert.doesNotMatch(summary(tree), /목표 충족 예상|\d+\s*fps/i)
@@ -2086,6 +2370,44 @@ const gpuConflict = { status: 'INCOMPATIBLE', checks: [
   { code: 'GPU_CASE_LENGTH', status: 'INCOMPATIBLE', message: '그래픽카드가 케이스보다 깁니다.',
     affectedFields: ['gpuProductId', 'caseProductId'] },
 ] }
+
+test('플랜 변경 후 검사가 끝나기 전까지 요약·비교·조정에 예상 FPS와 성공 판정이 노출되지 않는다', async () => {
+  const pending = new Map()
+  const { paint, summary } = await gameComparisonPlanner(request =>
+    new Promise(resolve => pending.set(request.gpuProductId, resolve)))
+  const noVerdict = value => assert.doesNotMatch(value, /\d+fps|목표 충족 예상|달성 예상|게임별 예상 프레임 전체 보기/i)
+  const result = paint()
+  assert.match(summary(result), /호환성을 확인하고 있어요/)
+  noVerdict(summary(result))
+  assert.equal(elements(result).some(node => node.props?.['aria-label'] === '예상 성능'), false)
+  await settle()
+  pending.get('gpu4070')({ status: 'COMPATIBLE', checks: [] })
+  await settle()
+  assert.match(summary(paint()), /\d+fps/)
+  const modal = openPlanDialog(paint, '플랜 비교')
+  await settle()
+  const best = columnFor(modal, '최고 성능')
+  assert.match(text(best), /검사 후 표시/)
+  noVerdict(text(best))
+  assert.match(text(columnFor(modal, '추천')), /\d+fps/)
+  planButton(modal, '최고 성능').props.onClick()
+  const checking = paint()
+  assert.match(summary(checking), /호환성을 확인하고 있어요.*4080/)
+  noVerdict(summary(checking))
+  assert.doesNotMatch(text(checking), /게임별 예상 프레임 전체 보기/)
+  const adjust = openPlanDialog(paint, '구성 조정')
+  assert.equal(elements(adjust).some(node => node.props?.className === 'plan-adjust-impact'), false)
+  finishAdjustment(paint)
+  pending.get('gpu4080')({ status: 'INCOMPATIBLE', checks: [
+    { code: 'GPU_PSU_WATTAGE', status: 'INCOMPATIBLE', message: '최소 파워 출력 미달',
+      affectedFields: ['gpuProductId', 'psuProductId'] },
+  ] })
+  await settle()
+  const conflict = paint()
+  assert.match(summary(conflict), /파워 출력이 부족해요/)
+  noVerdict(summary(conflict))
+  assert.ok(button(conflict, '다른 제품으로 다시 추천'))
+})
 
 test('비교 중에만 다른 구성을 검사하고 닫으면 취소하며 늦은 비호환 판정은 다른 안에 섞이지 않는다', async () => {
   const requests = []
@@ -2180,4 +2502,94 @@ test('구매 전 확인을 펼치면 교체 GPU의 보조전원 조치부터 안
   assert.equal(text(section()), text(initial))
   const comparison = openPlanDialog(paint, '플랜 비교')
   assert.match(text(columnFor(comparison, '추천')), /확인 필요 2건.*독립 전원 케이블 확인/)
+})
+
+test('부품 상세의 단가 바로 아래에서만 가격 판단을 열고 오래된 관측은 근거로만 남긴다', async () => {
+  const h = harness()
+  const { CatalogProductDetail } = h.load('features/catalog/CatalogProductDetail.tsx')
+  const { priceInsightClient } = h.load('features/catalog/priceInsightClient.ts')
+  const product = { ...catalogWithCpu('CPU').items[0], id: 'gpu-1', type: 'GPU',
+    manufacturer: 'MSI', modelName: 'GeForce RTX 5060 8G VENTUS 2X OC', partNumber: 'G5060-8V2C' }
+  const calls = []
+  priceInsightClient.insight = async id => {
+    calls.push(id)
+    return { verdict: 'GOOD_PRICE', reason: 'NEAR_PERIOD_LOW', lowConfidence: true, stale: true,
+      analyzedAt: '2026-12-16T00:00:00Z', observedDayCount: 3, sampleCount: 3, minObservedDays: 14,
+      minComparableDays: 2, staleAfterDays: 7, windowStart: '2026-07-13T00:00:00Z', windowEnd: '2026-10-11T00:00:00Z',
+      latest: { ...product.currentPrice, observedAt: '2026-10-11T00:00:00Z', amountKrw: 668760 },
+      medianKrw: 675000, minKrw: 668760, maxKrw: 680000, changeRate7d: null }
+  }
+  priceInsightClient.history = async id => { calls.push(id); return { series: [] } }
+  const paint = () => h.paint(CatalogProductDetail, { listed: product,
+    detail: { product, specification: { vramBytes: 8 * GIB }, attributions: [], sources: [] } })
+  assert.match(text(paint()), /400,000원가격 판단 및 이력주요 제원/)
+  assert.deepEqual(calls, [])
+  const toggle = open => find(paint(), node => node.props?.className === 'catalog-trend')
+    .props.onToggle({ currentTarget: { open } })
+  toggle(true)
+  paint()
+  await settle()
+  assert.deepEqual(calls, [product.id, product.id])
+  assert.match(text(paint()), /현재 가격 판단 보류.*관측 3일.*668,760원/)
+  assert.doesNotMatch(text(paint()), /좋은 가격|대기 권장/)
+  toggle(false)
+  assert.doesNotMatch(text(paint()), /668,760원/)
+})
+
+test('가격 판단과 이력은 어느 쪽이 실패해도 다른 결과를 유지하고 실패한 요청만 재시도한다', async () => {
+  for (const failed of ['insight', 'history']) {
+    const h = harness()
+    const { PriceInsightSection } = h.load('features/catalog/PriceInsightSection.tsx')
+    const calls = []
+    const read = (kind, value) => async () => {
+      const fail = kind === failed && !calls.includes(kind)
+      calls.push(kind)
+      if (fail) throw new Error('일시 오류')
+      return value
+    }
+    const client = {
+      insight: read('insight', { verdict: 'INSUFFICIENT_DATA', reason: 'NO_OBSERVATION', latest: null }),
+      history: read('history', { series: [{ sourceName: 'DANAWA', externalId: '1', sourceUrl: 'https://example.org',
+        saleSku: 'G5060-8V2C', saleUnit: 'PRODUCT', points: [{ observedAt: '2026-10-11T00:00:00Z',
+          amountKrw: 668760, evidenceUrl: 'https://example.org/1' }] }] }),
+    }
+    const paint = () => h.paint(PriceInsightSection, { productId: 'gpu-1', client })
+    paint()
+    await settle()
+    const label = failed === 'insight' ? '가격 판단' : '가격 이력'
+    assert.match(text(paint()), failed === 'insight' ? /668,760원/ : /관측 기록 없음/)
+    button(paint(), label + ' 다시 조회').props.onClick()
+    paint()
+    await settle()
+    assert.deepEqual(calls, ['insight', 'history', failed])
+    assert.doesNotMatch(text(paint()), /일시 오류/)
+    assert.match(text(paint()), /668,760원/)
+  }
+})
+
+test('추천 가격 이력은 선택한 교체 제품 하나만 조회하고 닫을 때 요청을 정리한다', () => {
+  const h = harness()
+  const { PlanChanges } = h.load('features/planner/PlanChanges.tsx')
+  const { priceInsightClient } = h.load('features/catalog/priceInsightClient.ts')
+  const calls = []
+  for (const kind of ['insight', 'history']) priceInsightClient[kind] = (id, signal) => {
+    calls.push({ id, signal })
+    return new Promise(() => {})
+  }
+  const items = ['GPU', 'RAM'].map(kind => ({ kind, target: {},
+    choice: { id: 'local-' + kind, name: 'Test ' + kind, priceKrw: 100000 } }))
+  const plan = { items, totalKrw: 200000, budgetWon: 300000, option: 'BALANCED' }
+  const paint = () => h.paint(PlanChanges, { parts: [], plan })
+  const initial = text(paint())
+  assert.deepEqual(calls, [])
+  for (const { choice } of items) {
+    byLabel(paint(), choice.name + ' 가격 이력').props.onClick()
+    const modal = find(paint(), node => node.type === 'dialog')
+    assert.match(text(modal), /가격 이력 불러오는 중/)
+    assert.deepEqual(calls.map(call => call.id), [choice.id, choice.id])
+    modal.props.onCancel({ preventDefault() {} })
+    assert.equal(text(paint()), initial)
+    assert.ok(calls.every(call => call.signal.aborted))
+    calls.length = 0
+  }
 })

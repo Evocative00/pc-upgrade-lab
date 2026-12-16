@@ -60,7 +60,7 @@ function LinkedModelView({ product, onSelectModel }: Props) {
             href={source.sourceUrl} target="_blank" rel="noopener noreferrer">근거 {index + 1}</a>)}
         </div>}
         {onSelectModel && <p className="muted">모델만 확인하면 제품 연결이 해제되고 이 부품의 가격은 합계에서 빠집니다.
-          장착 수량·제원·자동 인식 원문은 유지됩니다.</p>}
+          직접 입력한 수량과 용량, 자동 인식 원문은 유지됩니다.</p>}
         {onSelectModel && <button type="button" className="button" onClick={() => onSelectModel(detail.model)}>
           이 모델만 확인
         </button>}

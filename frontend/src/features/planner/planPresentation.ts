@@ -2,6 +2,7 @@ import type { PartInput } from '../pc-scan/types.ts'
 import type { ComparisonMetric } from './planComparison.ts'
 import type { PlanPerformance } from './planPerformance.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import { UPGRADE_PART_LABEL, type ramModules, type UpgradePartKind } from './upgradeRecommendation.ts'
 import { pcFacts } from './workloadEstimate.ts'
 
@@ -76,7 +77,7 @@ export function resultVerdict({ goal, changed, performance, metric, conflict, ex
   if (performance.tone === 'good') {
     if (!swap) {
       const premiere = goal.purpose === 'CREATION' && goal.programs.length === 1 && goal.programs[0] === 'Premiere Pro'
-      const resolution = goal.videoResolution === 'FHD' ? '1080p' : goal.videoResolution
+      const resolution = RESOLUTION_TEXT[goal.videoResolution]
       return { lead: premiere ? `${resolution} 편집에는 ` : '선택한 목표에는 ', highlight: '지금 PC', tail: '로 충분해요', tone: 'accent' }
     }
     if (metric?.game && metric.verdict !== 'MEETS') {

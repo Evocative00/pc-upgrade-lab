@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import type { PartInput } from '../pc-scan/types.ts'
 import { PlanProductVisual } from './PlanProductVisual.tsx'
+import { PlanPriceHistory } from './PlanPriceHistory.tsx'
 import { PlanIcon } from './PlanIcon.tsx'
 import { installedName, priceLabel, productTitle } from './planPresentation.ts'
 import { pcFacts } from './workloadEstimate.ts'
-import { PLAN_OPTION_LABEL, ramModules, UPGRADE_PART_LABEL, type UpgradePartKind, type UpgradePlan } from './upgradeRecommendation.ts'
+import { PLAN_OPTION_LABEL, ramModules, UPGRADE_PART_LABEL, type UpgradePlan } from './upgradeRecommendation.ts'
 
 type Props = {
   parts: PartInput[]
@@ -28,7 +29,6 @@ function CurrentConfiguration({ parts }: Pick<Props, 'parts'>) {
 }
 
 export function PlanChanges({ parts, plan, originalBudget, blocked, onReset, children }: Props) {
-  const [shown, setShown] = useState<UpgradePartKind>()
   const changes = plan?.items.flatMap(({ kind, target, choice }) => {
     if (!choice) return []
     const kit = kind === 'RAM' ? ramModules(choice.specification) : null
@@ -36,7 +36,14 @@ export function PlanChanges({ parts, plan, originalBudget, blocked, onReset, chi
     const shortage = total && target.minScore && total < target.minScore ? target.minScore - total : null
     return [{ kind, product: choice, total, shortage, kit }]
   }) ?? []
-  const active = changes.find(change => change.kind === shown) ?? changes[0]
+  // 같은 교체안에서는 선택을 기억하고, 재추천으로 새 제품이 생기면 그 부품부터 보여 준다.
+  const ids = changes.map(change => change.product.id)
+  const [preview, setPreview] = useState({ ids, selected: ids[0] })
+  const active = changes.find(change => !preview.ids.includes(change.product.id))
+    ?? changes.find(change => change.product.id === preview.selected) ?? changes[0]
+  if (ids.length !== preview.ids.length || ids.some(id => !preview.ids.includes(id))) {
+    setPreview({ ids, selected: active?.product.id })
+  }
   const multiple = changes.length > 1
   const amount = plan?.totalKrw ?? 0
   const budgetOffer = originalBudget !== undefined
@@ -46,8 +53,8 @@ export function PlanChanges({ parts, plan, originalBudget, blocked, onReset, chi
     <div className="plan-studio">
       <PlanProductVisual key={active?.product.id} kind={active?.kind} product={active?.product} />
       {multiple && <div className="plan-visual-tabs" role="group" aria-label="미리 볼 부품 선택">
-        {changes.map(({ kind }) => <button type="button" key={kind} aria-pressed={active.kind === kind}
-          onClick={() => setShown(kind)}>{UPGRADE_PART_LABEL[kind]}</button>)}
+        {changes.map(({ kind, product }) => <button type="button" key={kind} aria-pressed={active.kind === kind}
+          onClick={() => setPreview({ ids, selected: product.id })}>{UPGRADE_PART_LABEL[kind]}</button>)}
       </div>}
     </div>
     <div className="plan-offer">
@@ -70,7 +77,10 @@ export function PlanChanges({ parts, plan, originalBudget, blocked, onReset, chi
             {shortage && <small className="planner-over"> · 목표까지 {shortage}GB 부족</small>}
           </h2>
           {multiple ? <b>{priceLabel(product.priceKrw)}</b> : variant && <p className="plan-variant">{variant}</p>}
-          <p className="plan-installed"><PlanIcon name="swap" size={14} />현재 {installedName(parts, kind)}</p>
+          <div className="plan-installed">
+            <PlanIcon name="swap" size={14} /><span>현재 {installedName(parts, kind)}</span>
+            <PlanPriceHistory key={product.id} product={product} />
+          </div>
         </div>
       })}
       <div className="plan-amount" role="status" aria-atomic="true">

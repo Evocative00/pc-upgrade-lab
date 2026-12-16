@@ -27,9 +27,12 @@ export type PriceInsight = {
   medianKrw: number | null; minKrw: number | null; maxKrw: number | null; changeRate7d: number | null
 }
 
-const VERDICTS: PriceVerdict[] = ['GOOD_PRICE', 'FAIR', 'WAIT', 'INSUFFICIENT_DATA']
-const REASONS: PriceVerdictReason[] = ['NO_OBSERVATION', 'TOO_FEW_DAYS',
-  'BELOW_MEDIAN', 'NEAR_PERIOD_LOW', 'ABOVE_MEDIAN', 'WITHIN_RANGE']
+const VERDICT_REASONS: Record<PriceVerdict, PriceVerdictReason[]> = {
+  GOOD_PRICE: ['BELOW_MEDIAN', 'NEAR_PERIOD_LOW'],
+  FAIR: ['WITHIN_RANGE'],
+  WAIT: ['ABOVE_MEDIAN'],
+  INSUFFICIENT_DATA: ['NO_OBSERVATION', 'TOO_FEW_DAYS'],
+}
 const MAX_POINTS = 5000
 
 /** 관측 시각은 UTC(Z) ISO 문자열만 받는다. 브라우저 시간대로 재해석하지 않는다. */
@@ -69,13 +72,10 @@ function isLatest(value: unknown): boolean {
 export function isPriceInsight(value: unknown): value is PriceInsight {
   if (!isRecord(value)) return false
   const insufficient = value.verdict === 'INSUFFICIENT_DATA'
-  const judgedReasons = ['BELOW_MEDIAN', 'NEAR_PERIOD_LOW', 'ABOVE_MEDIAN', 'WITHIN_RANGE']
   return isText(value.productId, 128) && isNullableCanonical(value.canonicalId) &&
     value.basis === 'REGISTERED_OBSERVATIONS' && isText(value.methodVersion, 32) &&
-    isUtcTimestamp(value.analyzedAt) && VERDICTS.includes(value.verdict as PriceVerdict) &&
-    REASONS.includes(value.reason as PriceVerdictReason) &&
-    // 판정과 사유의 조합을 확인한다. 자료 부족 판정에 가격 수준 사유가 붙지 않는다.
-    insufficient !== judgedReasons.includes(String(value.reason)) &&
+    isUtcTimestamp(value.analyzedAt) && typeof value.verdict === 'string' && Object.hasOwn(VERDICT_REASONS, value.verdict) &&
+    VERDICT_REASONS[value.verdict as PriceVerdict].includes(value.reason as PriceVerdictReason) &&
     typeof value.stale === 'boolean' && typeof value.lowConfidence === 'boolean' &&
     // 관측일 부족 표시는 판정을 낸 경우에만 붙는다.
     !(insufficient && value.lowConfidence) &&

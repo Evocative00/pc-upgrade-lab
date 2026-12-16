@@ -177,8 +177,8 @@ export function priceTotal(lines: PriceLine[]) {
 }
 
 // 최신 입력을 기준으로 연결한다. 검색 중 수량을 고쳤거나 항목을 지워도 옛 상태를 복원하지 않는다.
-export function applyCatalogSelection(drafts: PartDraft[], target: PickTarget, product: CatalogProduct): PartDraft[] {
-  return applySelection(drafts, target, product.type, (base) => clearStaleVram(base, linkCatalog(base, product)))
+export function applyCatalogSelection(drafts: PartDraft[], target: PickTarget, product: CatalogProduct, specification?: CatalogSpecification): PartDraft[] {
+  return applySelection(drafts, target, product.type, (base) => clearStaleVram(base, linkCatalog(base, product, specification)))
 }
 
 export function applyCatalogModelSelection(drafts: PartDraft[], target: PickTarget, model: CatalogModel): PartDraft[] {

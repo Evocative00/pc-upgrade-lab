@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { PriceHistorySeries, PriceInsight } from '../src/features/catalog/priceInsightClient.ts'
 import {
-  chartGeometry, formatChangeRate, formatKst, insightFlags, insightOffer, reasonText, saleConfigurationLabel,
+  chartGeometry, formatChangeRate, formatKst, insightOffer, priceAssessment, reasonText, saleConfigurationLabel,
 } from '../src/features/catalog/priceInsightPresentation.ts'
 
 function series(externalId: string, points: [string, number][], saleUnit: 'PRODUCT' | 'RAM_KIT' = 'PRODUCT'): PriceHistorySeries {
@@ -24,16 +24,47 @@ test('formats change rate and explains insufficient days with the actual counts'
   assert.match(reasonText(insight), /1일뿐.*2일 이상/)
 })
 
-test('stale and low-confidence flags accompany the verdict instead of hiding it', () => {
-  const base = { verdict: 'FAIR', reason: 'WITHIN_RANGE', analyzedAt: '2026-11-07T00:00:00Z',
-    observedDayCount: 3, minObservedDays: 14,
-    latest: { amountKrw: 399000, observedAt: '2026-10-10T08:10:24.509Z', sourceName: 'DANAWA', externalId: '1', saleSku: 'S' },
-  } as PriceInsight
-  const both = insightFlags({ ...base, stale: true, lowConfidence: true })
-  assert.deepEqual(both.map((flag) => flag.label), ['최신화되지 않음', '관측일 부족'])
-  assert.match(both[0].detail, /마지막 관측 27일 전/)
-  assert.match(both[1].detail, /관측 3일 · 14일 미만/)
-  assert.deepEqual(insightFlags({ ...base, stale: false, lowConfidence: false }), [])
+const recorded = {
+  verdict: 'GOOD_PRICE', reason: 'BELOW_MEDIAN', analyzedAt: '2026-12-16T00:00:00Z',
+  observedDayCount: 3, sampleCount: 15, minObservedDays: 14, minComparableDays: 2, staleAfterDays: 7,
+  stale: true, lowConfidence: true,
+  latest: { amountKrw: 668760, observedAt: '2026-10-11T00:00:00Z', sourceName: 'DANAWA', externalId: '1', saleSku: 'G5060-8V2C' },
+} as PriceInsight
+
+test('오래된 RTX 5060 관측 3일은 현재 가격 판단을 보류하고 과거 근거만 제공한다', () => {
+  const assessment = priceAssessment(recorded)
+  assert.equal(assessment.title, '현재 가격 판단 보류')
+  assert.equal(assessment.tone, 'neutral')
+  assert.match(assessment.explanation, /마지막 관측 66일 전.*관측 3일.*14일/)
+  assert.match(assessment.historicalReason!, /마지막 관측가.*중앙값.*낮았습니다/)
+  assert.doesNotMatch(JSON.stringify(assessment), /좋은 가격|대기 권장/)
+  const high = priceAssessment({ ...recorded, verdict: 'WAIT', reason: 'ABOVE_MEDIAN' })
+  assert.equal(high.title, assessment.title)
+  assert.equal(high.tone, 'neutral')
+  assert.match(high.historicalReason!, /높았습니다/)
+})
+
+test('관측일과 경과 일수의 경계를 각각 검사하고 서버가 보류한 결과는 강조하지 않는다', () => {
+  const enough = { ...recorded, lowConfidence: false, observedDayCount: 14, stale: false, analyzedAt: '2026-10-17T23:59:59Z' }
+  assert.equal(priceAssessment(enough).title, '좋은 가격')
+  assert.equal(priceAssessment(enough).historicalReason, null)
+  assert.equal(priceAssessment({ ...enough, verdict: 'WAIT', reason: 'ABOVE_MEDIAN' }).tone, 'WAIT')
+  assert.equal(priceAssessment({ ...enough, verdict: 'FAIR', reason: 'WITHIN_RANGE' }).tone, 'FAIR')
+  for (const change of [
+    { observedDayCount: 13 }, { observedDayCount: 2 }, { lowConfidence: true }, { stale: true },
+    { analyzedAt: '2026-10-18T00:00:00Z' }, { minObservedDays: 15 }, { staleAfterDays: 5 },
+  ]) {
+    assert.equal(priceAssessment({ ...enough, ...change }).title, '현재 가격 판단 보류')
+  }
+})
+
+test('관측 기록이 없는 제품과 고유 관측일이 하루뿐인 제품을 구별한다', () => {
+  const one = { ...recorded, lowConfidence: false, verdict: 'INSUFFICIENT_DATA', reason: 'TOO_FEW_DAYS',
+    observedDayCount: 1 } as PriceInsight
+  assert.equal(priceAssessment(one).title, '가격 비교 자료 부족')
+  assert.equal(priceAssessment(one).historicalReason, null)
+  const empty = { ...one, reason: 'NO_OBSERVATION', latest: null, observedDayCount: 0, sampleCount: 0 } as PriceInsight
+  assert.equal(priceAssessment(empty).title, '관측 기록 없음')
 })
 
 test('labels RAM kits by module count so kit prices are not read as per-module prices', () => {

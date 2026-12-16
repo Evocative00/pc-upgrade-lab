@@ -3,7 +3,7 @@ import { CatalogPrice } from '../catalog/CatalogPrice.tsx'
 import { CatalogPickerDialog } from './CatalogPickerDialog.tsx'
 import { formatProjectPrice, specificationRows } from '../catalog/catalogPresentation.ts'
 import { formatKrw } from '../catalog/priceInsightPresentation.ts'
-import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { CatalogModel, CatalogProduct, CatalogSpecification } from '../catalog/catalogTypes.ts'
 import { MotherboardStorageDetail } from '../catalog/MotherboardStorageDetail.tsx'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
 import { getPartStatus } from '../pc/partDraft.ts'
@@ -171,9 +171,9 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
   const activeTarget = target && (target.draftKey === null || current) ? target : null
   const activeLabel = targetType && partLabel(drafts, targetType, current)
 
-  function choose(product: CatalogProduct) {
+  function choose(product: CatalogProduct, specification: CatalogSpecification) {
     if (!activeTarget) return
-    updateDrafts((current) => applyCatalogSelection(current, activeTarget, product))
+    updateDrafts((current) => applyCatalogSelection(current, activeTarget, product, specification))
     onTarget(null)
   }
 

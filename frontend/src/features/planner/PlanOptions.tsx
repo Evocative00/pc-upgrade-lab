@@ -1,7 +1,7 @@
 import { useId, type KeyboardEvent } from 'react'
 import { PLAN_OPTION_LABEL, PLAN_OPTIONS, type PlanOption } from './upgradeRecommendation.ts'
 import type { ComparisonMetric } from './planComparison.ts'
-import type { PlanCompatibility } from './planCompatibility.ts'
+import { planReviewStatus, type PlanCompatibility } from './planCompatibility.ts'
 import { purchaseGuide } from './purchaseChecks.ts'
 import { comparisonGroups } from './useComparisonCompatibility.ts'
 import { PlanMetricPicker } from './PlanPerformanceChart.tsx'
@@ -65,10 +65,10 @@ export function PlanOptions({ previews, metric, onMetric, option, onOptionChange
   const columns = comparisonGroups(previews).map(members => {
     const owner = members[0]
     const preview = previews[members.includes(option) ? option : owner]
-    const incompatible = compatibility[owner].result?.status === 'INCOMPATIBLE'
-    const measure = incompatible ? undefined : preview.metrics.find(row => row.key === metric?.key)
+    const review = planReviewStatus(compatibility[owner], preview.plan)
+    const measure = review === 'ready' ? preview.metrics.find(row => row.key === metric?.key) : undefined
     return {
-      owner, members, preview, measure, incompatible,
+      owner, members, preview, measure, review,
       summary: purchaseGuide(compatibility[owner].guide, preview.plan).summary,
       performance: performanceAtMetric(preview.performance, measure),
       changes: preview.plan.items.filter(item => item.choice).length,
@@ -88,11 +88,11 @@ export function PlanOptions({ previews, metric, onMetric, option, onOptionChange
     <table aria-label="플랜별 비용과 성능 비교">
       <thead><tr>
         <th scope="col">플랜</th>
-        {columns.map(({ owner, members, preview, changes, incompatible }) => <th scope="col" key={owner} id={`${id}-plan-${owner}`}>
+        {columns.map(({ owner, members, preview, changes, review }) => <th scope="col" key={owner} id={`${id}-plan-${owner}`}>
           <strong className={members.includes(option) ? 'is-current' : undefined}>
             {members.map(member => PLAN_OPTION_LABEL[member]).join(' · ')}
           </strong>
-          <span>{incompatible && !changes ? '현재 부품 조합' : partsLabel(preview, cheapestFixKrw)}</span>
+          <span>{review !== 'ready' && !changes ? '현재 부품 조합' : partsLabel(preview, cheapestFixKrw)}</span>
         </th>)}
       </tr></thead>
       <tbody>
@@ -113,9 +113,10 @@ export function PlanOptions({ previews, metric, onMetric, option, onOptionChange
         </tr>
         <tr>
           <th scope="row">{metric ? '예상 성능' : '교체 범위'}</th>
-          {columns.map(({ owner, incompatible, performance, measure, changes }) =>
+          {columns.map(({ owner, review, performance, measure, changes }) =>
             <td key={owner} id={`${id}-result-${owner}`}>
-              {incompatible ? <><strong>판정 보류</strong><small className="is-danger">비호환 · 부품 변경 필요</small></>
+              {review === 'blocked' ? <><strong>판정 보류</strong><small className="is-danger">비호환 · 부품 변경 필요</small></>
+                : review !== 'ready' ? <strong>{review === 'checking' ? '검사 후 표시' : '판정 보류'}</strong>
                 : <>
                   <strong>{measure?.after ?? (changes ? `부품 ${changes}종` : '현재 구성')}</strong>
                   {measure && <FrameRange metric={measure} limit={limit} target={targetFps} />}

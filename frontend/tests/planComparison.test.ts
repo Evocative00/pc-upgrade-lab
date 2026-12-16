@@ -25,7 +25,7 @@ test('플랜마다 목표 달성 여부가 달라도 같은 게임과 화질별�
   const quick = comparisonMetrics(current, [cpu, fast], goal)
   assert.deepEqual(slow.map(identity), quick.map(identity))
   assert.deepEqual(quick.map(row => row.label), [
-    '사이버펑크 2077 · FHD · 낮음', '사이버펑크 2077 · FHD · 높음', '배틀그라운드 · FHD · 높음 수준',
+    '사이버펑크 2077 · FHD(1080p) · 낮음', '사이버펑크 2077 · FHD(1080p) · 높음', '배틀그라운드 · FHD(1080p) · 높음 수준',
   ])
   assert.deepEqual(quick.map(row => row.game), [cyberpunk, cyberpunk, '배틀그라운드'])
   assert.equal(slow[1].verdict, 'BELOW')
@@ -52,7 +52,7 @@ test('CPU 한계, 목표 경계, 한쪽만 추정 가능한 경우를 원래 판
 
 test('중복 게임은 한 번만 표시하고 발로란트 QHD의 실제 설정을 표시한다', () => {
   const metrics = comparisonMetrics([], [], { ...game('발로란트', '발로란트'), resolution: 'QHD' })
-  assert.deepEqual(metrics.map(metric => metric.label), ['발로란트 · QHD · 중간 설정 기준'])
+  assert.deepEqual(metrics.map(metric => metric.label), ['발로란트 · QHD(1440p) · 중간 설정 기준'])
 })
 
 test('개발용 플랜에서 CPU와 RAM 중 무엇을 바꿔도 실행 수와 컴파일 시간을 별도 행으로 비교한다', () => {

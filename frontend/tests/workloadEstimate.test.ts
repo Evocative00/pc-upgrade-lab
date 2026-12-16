@@ -61,7 +61,7 @@ test('Premiere 1080p는 일반 권장과 구분해 RAM 16GB와 VRAM 4GB로 진�
   const parts = [part('GPU', 'GeForce GTX 1650', { vramBytes: 4 * GIB }), part('RAM', 'DDR4', { capacityBytes: 8 * GIB }, 2)]
   const diagnosis = diagnoseProgram('Premiere Pro', parts, 'HEAVY', 'FHD')!
   assert.deepEqual(selectedRequirement(diagnosis.profile, 'HEAVY', 'FHD'), { ramGiB: 16, vramGiB: 4 })
-  assert.equal(diagnosis.target.level, '1080p 편집')
+  assert.equal(diagnosis.target.level, 'FHD(1080p) 편집')
   assert.equal(diagnosis.target.verdict, 'PASS')
   assert.equal(diagnosis.levels.find((level) => level.level === '일반 권장')?.verdict, 'FAIL')
   assert.equal(diagnoseProgram('Premiere Pro', parts, 'LIGHT', '4K')!.target.verdict, 'FAIL')
@@ -94,7 +94,7 @@ test('해상도별 기준을 우선하고 빠진 항목은 일반 권장으로 �
 test('작업 규모에 맞는 기준으로 RAM·VRAM 부족을 판정한다', () => {
   const small = [part('GPU', 'GeForce RTX 3060 8GB'), part('RAM', 'DDR4 8GB', { capacityBytes: 8 * GIB }, 2)]
   const premiere = diagnoseProgram('Premiere Pro', small, 'LIGHT', '8K')!
-  const heavy = premiere.levels.find((level) => level.level === '8K 편집')!
+  const heavy = premiere.levels.find((level) => level.level === '8K(4320p) 편집')!
   assert.equal(heavy.verdict, 'FAIL')
   assert.equal(premiere.levels.find((level) => level.level === '공식 최소')!.verdict, 'PASS')
 })

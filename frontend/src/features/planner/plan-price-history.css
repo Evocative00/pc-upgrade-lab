@@ -1,0 +1,15 @@
+.plan-installed .plan-price-link {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.plan-dialog.plan-price-history { width: min(640px, 100vw - 80px); }
+.plan-price-history .plan-dialog-heading h2 {
+  font-size: 17px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.plan-price-history .plan-dialog-heading button { flex-shrink: 0; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPageStateStore, isPageNumber, isString, pcStateKey } from '../src/lib/pageState.ts'
-import { createManualDraft } from '../src/features/pc/partDraft.ts'
+import { createManualDraft, linkCatalog, setQuantity } from '../src/features/pc/partDraft.ts'
 import { isPartDrafts } from '../src/features/pc/pcFormState.ts'
 import { defaultGoal, isUpgradeGoal } from '../src/features/planner/plannerGoal.ts'
 
@@ -42,6 +42,19 @@ test('입력 중 수량·용량 오류를 null이나 정상 값으로 바꾸지 
   assert.equal(restored.capacityText, '0')
   assert.equal(restored.edited, true)
   assert.equal(restored.rawName, '수집 원문')
+})
+
+test('새로고침 뒤에도 사용자가 직접 고친 수량과 제품이 채운 용량을 구분한다', () => {
+  const tab = storage()
+  const product = { id: 'kit', type: 'RAM' as const, modelName: 'DDR4' }
+  const linked = linkCatalog(createManualDraft('RAM'), product, { moduleCount: 2, moduleCapacityBytes: 8 * 2 ** 30 })
+  createPageStateStore(tab).write('parts', [setQuantity(linked, 2)], [], isPartDrafts)
+  const restored = createPageStateStore(tab).read('parts', [], isPartDrafts)[0]
+  const next = linkCatalog(restored, { ...product, id: 'single' }, { moduleCount: 1, moduleCapacityBytes: 16 * 2 ** 30 })
+  assert.equal(next.quantity, 2)
+  assert.equal(next.specs.capacityBytes, 16 * 2 ** 30)
+  assert.equal(isPartDrafts([{ ...next, autoQuantity: 65 }]), false)
+  assert.equal(isPartDrafts([{ ...next, autoCapacityBytes: NaN }]), false)
 })
 
 test('저장소 차단·쓰기 실패는 현재 앱의 화면 왕복을 막지 않는다', () => {

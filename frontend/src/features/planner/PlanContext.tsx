@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { PartInput } from '../pc-scan/types.ts'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
+import { installedQuantityLabel } from '../pc/partDraft.ts'
 import { goalSettings, goalSummary, type UpgradeGoal } from './plannerGoal.ts'
 import { PlanDialog } from './PlanDialog.tsx'
 import { GoalDialog } from './UpgradeGoalForm.tsx'
@@ -19,7 +20,7 @@ export function PcParts({ parts }: Pick<ContextProps, 'parts'>) {
   return <div className="planner-part-grid">
     {parts.map((part, index) => <div key={`${part.type}-${index}`} className="planner-part-item">
       <span>{getPartTypeInfo(part.type).label}</span>
-      <strong>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</strong>
+      <strong>{part.displayName} <span className="planner-part-count">{installedQuantityLabel(part)}</span></strong>
     </div>)}
   </div>
 }

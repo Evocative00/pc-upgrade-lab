@@ -5,6 +5,7 @@ import type { UpgradePlanState } from './useUpgradePlan.ts'
 import type { RecoveryChoices } from './useRecoveryChoices.ts'
 import type { RecoveryPreview } from './recoveryPreview.ts'
 import { won } from './planPricing.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 
 export type RecoveryProps = {
   parts: PartInput[]
@@ -26,8 +27,9 @@ const workloads = { LIGHT: '가벼움', MEDIUM: '보통', HEAVY: '무거움' }
 function changedSetting(before: UpgradeGoal, after: UpgradeGoal): [string, string] {
   if (before.budgetWon !== after.budgetWon) return [won(before.budgetWon), won(after.budgetWon)]
   if (before.targetFps !== after.targetFps) return [`${before.targetFps} FPS`, `${after.targetFps} FPS`]
-  if (before.resolution !== after.resolution) return [before.resolution, after.resolution]
-  if (before.videoResolution !== after.videoResolution) return [`편집 ${before.videoResolution}`, `편집 ${after.videoResolution}`]
+  if (before.resolution !== after.resolution) return [RESOLUTION_TEXT[before.resolution], RESOLUTION_TEXT[after.resolution]]
+  if (before.videoResolution !== after.videoResolution)
+    return [`편집 ${RESOLUTION_TEXT[before.videoResolution]}`, `편집 ${RESOLUTION_TEXT[after.videoResolution]}`]
   return [`작업 규모 ${workloads[before.workload]}`, `작업 규모 ${workloads[after.workload]}`]
 }
 

@@ -97,6 +97,6 @@ test('목표에 못 미치면 필요한 GPU 배율을, 자료가 없으면 이�
   assert.ok(Number(high.requiredGpuMultiplier) > 1)
   const [old4k] = estimateGameFrames([part('GPU', 'GeForce GTX 1660 SUPER')], '오버워치 2', '4K', 60)
   assert.equal(old4k.status, 'UNKNOWN')
-  assert.match(old4k.reason, /4K 측정 자료가 없어/)
+  assert.match(old4k.reason, /4K\(2160p\) 측정 자료가 없어/)
   assert.equal(estimateGameFrames([], '발로란트', 'FHD', 60)[0].status, 'UNKNOWN')
 })
