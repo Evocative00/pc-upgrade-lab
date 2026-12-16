@@ -49,6 +49,18 @@ function linked(canonicalId: string, override: Partial<CatalogProduct> = {}) {
   return { row, entries: { [id]: entry } }
 }
 
+function linkedProB760() {
+  const { row, entries } = linked(boards.proB760.canonicalId)
+  const entry = entries[row.catalogProductId!]!
+  assert.ok(entry.status === 'done')
+  const seed = read('backend/src/main/resources/catalog/seed/week2-expand300/manifest.json').items
+    .find((item: { externalId: string }) => item.externalId === '395770a4-6600-4987-ae26-8fad86f5b553')
+  assert.equal(seed.manufacturerSources[0].url, boards.proB760.source)
+  assert.equal(seed.product.modelName, entry.detail.product.modelName)
+  entry.detail.specification = seed.specification
+  return { row, entries, detail: entry.detail }
+}
+
 test('카탈로그와 품번·분류·제조사가 일치하는 케이스·보드·쿨러만 자동으로 표시한다', () => {
   for (const [key, item] of Object.entries({ ...cases, ...boards, ...coolers })) {
     const { row, entries } = linked(item.canonicalId)
@@ -83,6 +95,53 @@ test('독립 보드 모델은 해당 모델 ID를 검증하고 판매 제품과 
     assert.equal(match({ ...model, id: 'previous' }).design, undefined)
     assert.equal(match({ ...model, kind: 'GPU_CHIP_MODEL' }).design, undefined)
     assert.equal(match({ ...model, canonicalId: board.canonicalId }).design, undefined)
+  }
+})
+
+test('PRO B760M-P DDR4는 상품과 제원을 대조하고 구분되지 않는 모델이나 DDR5 변형을 거부한다', () => {
+  const { row, entries, detail } = linkedProB760()
+  const select = (input = row, lookup: Record<string, DetailEntry> = entries) =>
+    get(viewerItems([input], lookup, 'user'), 'MOTHERBOARD')
+  const selected = select({ ...row, recognitionLevel: null, catalogModelId: null })
+  assert.equal(selected.design, 'proB760')
+  assert.equal(selected.badge, '모델 참고')
+  assert.equal(selected.name, 'MSI PRO B760M-P DDR4')
+  assert.equal(select({ ...row, catalogModelId: 'other' }).design, undefined)
+  assert.equal(select(row, {}).design, undefined)
+  assert.equal(select(row, { [row.catalogProductId!]: { status: 'error', message: '오류' } }).design, undefined)
+  const original = detail.product
+  for (const change of [{ modelName: 'PRO B760M-P' }, { identityKind: 'PHYSICAL_VARIANT' as const },
+    { identityKind: 'MODEL_REFERENCE' as const }, { role: 'INSTALLED_PC_REFERENCE' as const }, { modelId: 'other' }]) {
+    detail.product = { ...original, ...change }
+    assert.equal(select().design, undefined)
+  }
+  detail.product = original
+  for (const recognitionLevel of ['MODEL', 'PHYSICAL_VARIANT', 'SPEC_GROUP'] as const) {
+    assert.equal(select({ ...row, recognitionLevel }).design, undefined)
+  }
+  const spec = detail.specification
+  for (const [field, value] of Object.entries({ socketCode: 'LGA1851', chipset: 'B660', memoryType: 'DDR5',
+    memoryFormFactor: 'SO_DIMM', memorySlotCount: 2, formFactor: 'ATX', maxMemoryBytes: 64 * 1024 ** 3, supportsEcc: true })) {
+    assert.equal(select({ ...row, specs: { [field]: value } }).design, undefined, field)
+    detail.specification = { ...spec, [field]: value }
+    assert.equal(select().design, undefined, field)
+    detail.specification = spec
+  }
+})
+
+test('미연결 PRO B760M-P DDR4는 단독 미리보기로만 표시하고 연결된 보드는 NR200에서 분리한다', () => {
+  const input = { ...part('MOTHERBOARD'), displayName: boards.proB760.name }
+  const item = get(viewerItems([input], {}, 'user'), 'MOTHERBOARD')
+  const preview = previewItem(item, 'proB760')
+  assert.equal(preview.design, 'proB760')
+  assert.equal(preview.badge, '미리보기')
+  assert.equal(item.design, undefined)
+  const board = linkedProB760()
+  for (const key of ['nr200', 'ap201'] as const) {
+    const chassis = linked(cases[key].canonicalId)
+    const items = viewerItems([board.row, chassis.row], { ...board.entries, ...chassis.entries }, 'user')
+    if (key === 'nr200') assert.match(assemblyLimit(items) ?? '', /보드.*분해/)
+    else assert.equal(assemblyLimit(items), undefined)
   }
 })
 
@@ -201,31 +260,80 @@ test('메모리의 설치 장수와 키트 판매 단위를 분리하고, 혼합
   assert.equal(scene([row]).design, undefined)
 })
 
-test('시연 PC의 조립·분해·단독 비교를 반복해도 슬롯 위치, 카드 길이와 배선이 원래 구성으로 복귀한다', () => {
-  const pc = [linked(cases.pop.canonicalId), linked('04008807-a4e5-3ff0-b042-1b8d8e692170'), component('core12700f'),
+test('시연 PC의 PRO B760M-P DDR4에 CPU·A2/B2·M.2·PCIe를 맞추고 비교 후 장착 위치와 배선을 복원한다', () => {
+  const pc = [linked(cases.pop.canonicalId), linkedProB760(), component('core12700f'),
     component('beast16'), component('ventus1660'), linked('3439a6e8-ac3e-36ee-b8a6-541c2fc9e234'),
     linked('b398c8d7-2959-398b-90ac-136b4d00ee1c')]
   const parts = pc.map(item => item.row)
   const entries = Object.assign({}, ...pc.map(item => item.entries))
   const saved = structuredClone(parts)
   const items = viewerItems(parts, entries, 'user')
+  assert.deepEqual(Object.fromEntries(items.map(item => [item.type, item.design])), {
+    CASE: 'pop', MOTHERBOARD: 'proB760', CPU: 'core12700f', RAM: 'beast16', GPU: 'ventus1660', STORAGE: 'pro', PSU: 'mag',
+  })
+  assert.equal(assemblyLimit(items), undefined)
   const original = assembly.configure(items)
-  const chassis = new Box3().setFromObject(original.root.getObjectByName('CASE')!)
-  const cpu = new Box3().setFromObject(original.root.getObjectByName('CPU')!)
-  near(cpu.min.x, caseDimensions.pop.boardX / 100 - .115)
+  original.root.updateMatrixWorld(true)
+  const bounds = (name: string) => new Box3().setFromObject(original.root.getObjectByName(name)!)
+  const chassis = bounds('CASE')
+  for (const name of ['MOTHERBOARD', 'CPU', 'RAM', 'STORAGE', 'PSU', 'Mounted power cables']) {
+    assert.ok(chassis.containsBox(bounds(name)), name)
+  }
+  const layout = boardLayout.proB760
+  const { boardX, boardTop, boardRear } = caseDimensions.pop
+  const midZ = boardRear / 100 + layout.depth / 2
+  const cpu = bounds('CPU')
+  near(cpu.min.x, boardX / 100 - .115)
   near(cpu.getSize(new Vector3()).y, .45)
+  near(cpu.getCenter(new Vector3()).y, (boardTop - 82.2) / 100)
+  near(cpu.getCenter(new Vector3()).z, midZ + layout.socket[1])
+  near(bounds('GPU').max.y, (boardTop - 162.3) / 100 + .054)
+  const ssd = bounds('STORAGE').getCenter(new Vector3())
+  near(ssd.y, boardTop / 100 - layout.height / 2 + layout.m2[0])
+  near(ssd.z, midZ + layout.m2[1])
+  const cover = original.root.getObjectByName('BOARD_M2_COVER')!
+  const cap = original.root.getObjectByName('BOARD_SOCKET_CAP')!
+  const io = original.root.getObjectByName('PRO B760M-P I/O shield')!
+  assert.equal(io.visible, true)
+  assert.equal(cap.visible, false)
+  assert.equal(cover.visible, false)
+  original.setAccessories({ mode: 'assembled', focus: 'MOTHERBOARD', glass: false })
+  assert.equal(cover.visible, true)
+  assert.equal(cap.visible, true)
+  assert.equal(io.visible, false)
+  original.setAccessories({ mode: 'assembled', focus: null, glass: false })
+  assert.equal(cover.visible, false)
+  assert.equal(cap.visible, false)
+  const bare = assembly.configure(items.filter(item => item.type !== 'CPU' && item.type !== 'STORAGE'))
+  assert.ok(bare.root.getObjectByName('BOARD_SOCKET_CAP')?.visible)
+  assert.ok(bare.root.getObjectByName('BOARD_M2_COVER')?.visible)
+  const generic = assembly.configure(items.map(item => item.type === 'CASE' ? { ...item, design: undefined } : item))
+  assert.equal(generic.root.getObjectByName('REAR_IO')?.visible, false)
+  assert.ok(generic.root.getObjectByName('PRO B760M-P I/O shield')?.visible)
   const dimms = original.root.getObjectByName('RAM')!.children
   assert.equal(dimms.length, 2)
   const memory = dimms.map(dimm => new Box3().setFromObject(dimm))
   assert.ok(!memory[0].intersectsBox(memory[1]))
   near(memory[0].getSize(new Vector3()).x, .34)
-  near(memory[1].min.z - memory[0].min.z, .16)
+  near(memory[0].getCenter(new Vector3()).z, midZ + layout.dimms[1])
+  near(memory[1].getCenter(new Vector3()).z, midZ + layout.dimms[3])
   for (const key of Object.keys(gpuProfiles)) {
     assert.ok(isGpuKey(key))
     const compare = items.map(item => item.type === 'GPU' ? previewItem(item, key) : item)
     const { root, setAccessories } = assembly.configure(compare)
     const gpu = new Box3().setFromObject(root.getObjectByName('GPU')!)
     assert.ok(chassis.containsBox(gpu), key)
+    // PCIe 금색 접점만 뽑아서 전원 단자와 후면 영상 출력의 금색 부분을 제외한다.
+    root.updateMatrixWorld(true)
+    const contacts = root.getObjectByName(key + '-gold') as Mesh
+    const pads = new Box3()
+    const position = contacts.geometry.getAttribute('position')
+    for (let i = 0; i < position.count; i++) {
+      const v = new Vector3().fromBufferAttribute(position, i).applyMatrix4(contacts.matrixWorld)
+      if (v.x > (boardX - 12) / 100) pads.expandByPoint(v)
+    }
+    assert.ok(!pads.isEmpty() && pads.min.z > (boardRear + 42) / 100 && pads.max.z < (boardRear + 130) / 100)
+    near(pads.getCenter(new Vector3()).y, (boardTop - 162.3) / 100)
     near(gpu.getSize(new Vector3()).z, gpuProfiles[key].length / 100)
     const cables = root.getObjectByName('Mounted power cables')!
     assert.equal(cables.children[0].userData.runs.filter((run: {type: string}) => run.type === 'GPU').length,
@@ -238,6 +346,8 @@ test('시연 PC의 조립·분해·단독 비교를 반복해도 슬롯 위치, 
   const restored = assembly.configure(viewerItems(parts, entries, 'user'))
   assert.deepEqual(parts, saved)
   assert.ok(restored.root.getObjectByName('ventus1660'))
+  assert.equal(restored.root.getObjectByName('BOARD_M2_COVER')?.visible, false)
+  assert.ok(new Box3().setFromObject(restored.root.getObjectByName('GPU')!).equals(bounds('GPU')))
   assert.equal(restored.root.getObjectByName('pulse9070'), undefined)
 })
 

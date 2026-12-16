@@ -12,8 +12,9 @@ import type { DesignKey, ViewItem, ViewPart, ViewState } from './viewerModel.ts'
 type Assets = {
   rig: (name: string) => Object3D
   rigs: Record<ViewPart, string[]>
-  design: (key: DesignKey | 'sfx') => Group
+  design: (key: DesignKey | 'sfx', contactStartMm?: number) => Group
   commonBoard: (key: BoardKey) => Group
+  proB760Panel: (genericCase: boolean) => Group
   centered: (type: ViewPart, parts: Object3D[], offset: Vector3) => PartGroup
   center: Vector3
   leads: Map<string, Mesh>
@@ -68,7 +69,7 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
         node.position.copy(center)
         break
       case 'CPU':
-        node = key ? design(key) : sized(rig('CPU'), .045, board === 'tuf' || board === 'b860m' ? .45 : .40, .40)
+        node = key ? design(key) : sized(rig('CPU'), .045, board === 'tuf' || board === 'b860m' || board === 'proB760' ? .45 : .40, .40)
         node.position.copy(socket)
         if (!key) node.position.x += .0225
         break
@@ -94,9 +95,13 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
         break
       case 'GPU': {
         if (isGpuKey(key)) {
-          node = design(key)
+          // 슬롯 위치가 확인된 기판은 카드의 금색 접점 홈을 슬롯 키에 맞춘다.
+          // 브래킷은 PCB 뒤 4.5 mm, 접점 시작은 슬롯 내측 0.2 mm다.
+          const bracketMm = 4.5
+          const pinStart = layout.pcieStartMm == null ? undefined : layout.pcieStartMm + bracketMm + .2
+          node = design(key, pinStart)
           const mount = graphicsMount(key)
-          const offset = new Vector3(x - .05 - .725, pcie - 1.89, rear - .045 + 1.58)
+          const offset = new Vector3(x - .05 - .725, pcie - 1.89, rear - bracketMm / 100 + 1.58)
           node.position.copy(mount.center).add(offset)
           plug = mount.plugs.map(point => point.add(offset))
         } else {
@@ -137,14 +142,31 @@ export function mountAssembly(items: ViewItem[], chassis: CaseKey | undefined, b
   root.add(cables)
   const panel = root.getObjectByName(chassis ? 'RIG_SIDE_PANEL' : 'RIG_GLASS')
   const cover = root.getObjectByName('BOARD_M2_COVER')
+  const socketCap = root.getObjectByName('BOARD_SOCKET_CAP')
+  const cpu = items.some(item => item.type === 'CPU')
   const slots = ['RIG_SLOT_1', 'RIG_SLOT_2', 'RIG_SLOT_3'].map(name => root.getObjectByName(name))
-  const showPorts = rearDevices(root, !!psu, card)
+  const enclosure = groups.find(group => group.type === 'CASE')
+  const shield = board === 'proB760' && enclosure ? assets.proB760Panel(!chassis) : undefined
+  if (shield && enclosure) {
+    shield.position.copy(center)
+    if (!chassis) {
+      // 공통 GLB의 Rear panel 장치 중심(.907, 3.625)을 공유한다.
+      shield.position.set(.907 + .21, 3.625 + .71, -2.175).sub(assets.center)
+      shield.position.add(new Vector3(0, -layout.height / 2, layout.depth / 2))
+    }
+    // 케이스와 함께 이동하되 단자 클릭은 userData.part에 따라 메인보드로 연결한다.
+    shield.position.sub(enclosure.position)
+    enclosure.node.add(shield)
+  }
+  const showPorts = rearDevices(root, !!psu, card, !!shield)
   const occupied = isGpuKey(card?.design) && gpuProfiles[card.design].height <= 48 ? 2 : 3
   function setAccessories(state: ViewState) {
     const assembled = !state.focus && state.mode === 'assembled'
     cables.visible = assembled
     if (panel) panel.visible = state.glass && (assembled || state.focus === 'CASE')
     if (cover) cover.visible = !(assembled && storage)
+    if (socketCap) socketCap.visible = !(assembled && cpu)
+    if (shield) shield.visible = assembled
     slots.forEach((slot, index) => {
       if (slot) slot.visible = !(assembled && card && index < occupied)
     })

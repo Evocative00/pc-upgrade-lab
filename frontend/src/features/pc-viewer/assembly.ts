@@ -2,7 +2,7 @@ import { Box3, Euler, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3 } f
 import type { Object3D } from 'three'
 import type { DesignKey, ViewItem, ViewPart, ViewState } from './viewerModel.ts'
 import { boards, cases, coolers, type CaseKey, type BoardKey, type CoolerKey } from './catalogDesigns.ts'
-import { createBoardModel } from './boardModels.ts'
+import { createBoardModel, createProB760Panel } from './boardModels.ts'
 import { createCaseModel } from './caseModels.ts'
 import { createCoolerModel } from './coolerModels.ts'
 import { mountAssembly } from './mountAssembly.ts'
@@ -66,8 +66,8 @@ export function pose(group: PartGroup, state: ViewState) {
   }
 }
 
-function productNode(key: DesignKey) {
-  if (isGpuKey(key)) return createGraphicsCard(key)
+function productNode(key: DesignKey, contactStartMm?: number) {
+  if (isGpuKey(key)) return createGraphicsCard(key, contactStartMm)
   if (key === 'core12700f') return createProcessor()
   if (key === 'beast16' || key === 'ripjaws32') return createMemory(key)
   if (key === 'mag') return createPowerSupply()
@@ -88,16 +88,22 @@ export function createAssembly(asset: Group) {
     templates.set(name, node)
   }
   // 하나의 창에서 구성을 전환할 때 기하와 재질을 재사용한다.
-  const designs = new Map<DesignKey | 'sfx', Group>()
+  const designs = new Map<string, Group>()
   const commonBoards = new Map<BoardKey, Group>()
   function commonBoard(key: BoardKey) {
     if (!commonBoards.has(key)) commonBoards.set(key, createBoardModel(key, true))
     return commonBoards.get(key)!.clone()
   }
   const leads = new Map<string, Mesh>()
-  function design(key: DesignKey | 'sfx') {
-    if (!designs.has(key)) designs.set(key, key === 'sfx' ? createSfxSupply() : productNode(key))
-    return designs.get(key)!.clone()
+  function proB760Panel(genericCase: boolean) {
+    const id = genericCase ? 'proB760Panel' : 'proB760Shield'
+    if (!designs.has(id)) designs.set(id, createProB760Panel(genericCase))
+    return designs.get(id)!.clone()
+  }
+  function design(key: DesignKey | 'sfx', contactStartMm?: number) {
+    const id = contactStartMm == null ? key : key + '/' + contactStartMm
+    if (!designs.has(id)) designs.set(id, key === 'sfx' ? createSfxSupply() : productNode(key, contactStartMm))
+    return designs.get(id)!.clone()
   }
   // 전용 케이스 예시는 보통 CPU와 RAM만 GLB에서 가져온다. 공통 모델은
   // 해당 부품을 처음 복제하기 직전에만 채운다. 팬과 쿨러는 같은 회전축 재질을 공유한다.
@@ -125,7 +131,7 @@ export function createAssembly(asset: Group) {
     const board = items.find(item => item.type === 'MOTHERBOARD')?.design
     if (chassis || board) {
       return mountAssembly(items, chassis as CaseKey | undefined, board as BoardKey | undefined, {
-        rig, rigs, design, commonBoard, leads, centered, center,
+        rig, rigs, design, commonBoard, proB760Panel, leads, centered, center,
       })
     }
     // GLB 공통 기판의 소켓 표면은 x=.7055다. 낮아진 CPU 윗면에 쿨러 접촉점도 맞춘다.

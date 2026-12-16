@@ -170,11 +170,11 @@ export function createRearPanel(): Group {
 }
 
 // 공통 GLB 뒷판에는 장착 카드의 브래킷에 맞는 단자 한 세트만 노출한다.
-export function rearDevices(root: Group, hasPsu: boolean, card?: { design?: string }) {
+export function rearDevices(root: Group, hasPsu: boolean, card?: { design?: string }, customIO = false) {
   const panel = root.getObjectByName('Rear panel')
   const devices = ['IO', 'PSU', ...rearOutputs.map(([name]) => name)].map(name => ({
     node: panel?.getObjectByName('REAR_' + name),
-    present: name === 'IO' || (name === 'PSU' && hasPsu) || (!!card && name === gpuPanel(card.design)),
+    present: (name === 'IO' && !customIO) || (name === 'PSU' && hasPsu) || (!!card && name === gpuPanel(card.design)),
   }))
   return (assembled: boolean) => {
     for (const { node, present } of devices) if (node) node.visible = assembled && present

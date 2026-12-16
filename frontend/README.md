@@ -7,7 +7,7 @@ React 19·TypeScript·Vite 기반 화면이다. 의존성·명령은 `package.js
 PC 구성의 **부품 배치도** 또는 저장된 PC 상세의 **부품 구성**에서 **3D 보기**를 연다. 드래그로 회전하고 휠로 확대한다. 부품을 클릭하거나 오른쪽 목록에서 선택하면 해당 부품만 보인다. 캔버스에 포커스가 있으면 방향키, `+`·`-`, `Home`으로 조작한다. `Esc`로 닫는다. 입력한 내부 부품이 없으면 예시 PC로 시작한다. 예시 선택은 입력값과 저장 상태에 영향을 주지 않는다.
 
 - 기존 체크아웃에서는 `frontend`에서 `npm.cmd ci`로 Three.js 의존성을 맞춘다. WebGL 2가 필요하며 뷰어를 열 때만 렌더러와 모델을 요청한다. 3D 로드가 실패해도 기본 배치도와 부품 입력은 계속 사용할 수 있다.
-- [viewerModel.ts](src/features/pc-viewer/viewerModel.ts)는 입력 부품과 카탈로그 상세를 읽어 표시 목록을 만든다. 사용자 구성에서 전용 외형은 상품 연결 상태, 제품 분류, 로컬 상품 ID, 공통 식별자, 품번이 모두 맞을 때 적용한다. 모델을 확인한 메인보드와 [목록](src/features/pc-viewer/componentDesigns.ts)에 등록된 기존 미분류 CPU·그래픽카드·RAM은 **모델 참고**로 구분한다. 미분류 상품은 공통 식별자, 제조사, 모델명, 품번과 등록된 제원을 대조한다. 서로 다른 RAM이 섞이면 공통 외형을 쓴다. 이름만 일치하거나 상세 조회에 실패한 부품은 공통 외형으로 표시한다.
+- [viewerModel.ts](src/features/pc-viewer/viewerModel.ts)는 입력 부품과 카탈로그 상세를 읽어 표시 목록을 만든다. 사용자 구성에서 전용 외형은 상품 연결 상태, 제품 분류, 로컬 상품 ID, 공통 식별자, 품번이 모두 맞을 때 적용한다. 등록된 모델 및 기존 미분류 메인보드와 [목록](src/features/pc-viewer/componentDesigns.ts)에 등록된 기존 미분류 CPU·그래픽카드·RAM은 **모델 참고**로 구분한다. 미분류 상품은 공통 식별자, 제조사, 모델명, 품번과 등록된 제원을 대조한다. 서로 다른 RAM이 섞이면 공통 외형을 쓴다. 이름만 일치하거나 상세 조회에 실패한 부품은 공통 외형으로 표시한다.
 - [MSI RTX 5060 VENTUS 2X OC](https://www.msi.com/Graphics-Card/GeForce-RTX-5060-8G-VENTUS-2X-OC/Specification), [SAPPHIRE PULSE RX 9060 XT OC 16GB](https://www.sapphiretech.com/en/consumer/pulse-radeon-rx-9060-xt-16g-gddr6), [MSI MAG A650BN](https://www.msi.com/Power-Supply/MAG-A650BN/Specification), [Samsung 990 PRO 1TB](https://www.samsung.com/sec/memory-storage/990-pro-nvme-ssd-d2c2/MZ-V9P1T0BW/)의 공표 제원과 사진을 참고해 형상을 직접 제작했다. 세부 곡면, 표기, 케이블 경로와 장착 위치는 근사치다. 제조사 CAD나 실측 조립 검증에 해당하지 않는다.
 - 모니터는 제외한다. 케이스와 메인보드를 입력하지 않으면 위치를 보여 주는 예시를 추가한다. RAM은 보드 외형에 따라 최대 2개 또는 4개, 다른 종류는 첫 장치 1개를 표시한다. 공통 저장장치는 M.2 형태다. 수량이나 외형은 호환성 판정, 가격 계산, PC 저장에 사용하지 않는다.
 
@@ -21,10 +21,19 @@ PC 구성의 **부품 배치도** 또는 저장된 PC 상세의 **부품 구성*
 | RAM | [Kingston FURY Beast 2×8GB](https://www.kingston.com/datasheets/KF432C16BBK2_16.pdf), [G.SKILL Ripjaws V 2×16GB](https://www.gskill.com/specification/165/184/1536110922/F4-3200C16D-32GVK-Specification) | 방열판 높이와 모양을 구분한다. 내 구성에서는 입력한 모듈 수를 따르고 다른 키트를 미리 볼 때만 2개를 표시한다. |
 | --- | --- | --- |
 | 케이스 | [Fractal Pop Air Black Solid](https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-black-solid/), [ASUS Prime AP201 Mesh](https://www.asus.com/sg/motherboards-components/cases/prime/asus-prime-ap201-microatx-case/techspec/), [Cooler Master NR200](https://www.coolermaster.com/en-us/products/masterbox-nr200.html) | 승인 목록의 검은색 3종을 품번까지 대조한다. 강판과 타공망, 후면 슬롯 수와 팬 위치를 구분한다. |
-| 메인보드 | [TUF B860-PLUS WIFI](https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b860-plus-wifi/techspec/), [B650M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B650M-MORTAR-WIFI/Specification), [B860M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B860M-MORTAR-WIFI/Specification), [B850M Pro RS](https://www.asrock.com/mb/AMD/B850M%20Pro%20RS/index.asp#Specification), [B650I EDGE WIFI](https://www.msi.com/Motherboard/MPG-B650I-EDGE-WIFI/Specification) | TUF 판매 상품과 참조 행을 구분한다. 모델 참조 4종과 EDGE의 기존 미분류 행은 모델 참고로만 표시한다. |
+| 메인보드 | [MSI PRO B760M-P DDR4](https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Specification), [TUF B860-PLUS WIFI](https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b860-plus-wifi/techspec/), [B650M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B650M-MORTAR-WIFI/Specification), [B860M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B860M-MORTAR-WIFI/Specification), [B850M Pro RS](https://www.asrock.com/mb/AMD/B850M%20Pro%20RS/index.asp#Specification), [B650I EDGE WIFI](https://www.msi.com/Motherboard/MPG-B650I-EDGE-WIFI/Specification) | TUF 판매 상품과 참조 행을 구분한다. 모델 참조 4종과 EDGE·PRO B760M-P DDR4의 기존 미분류 행은 모델 참고로만 표시한다. |
 | CPU 쿨러 | [Noctua NH-U12S](https://www.noctua.at/en/products/nh-u12s/specifications), [DeepCool AK400 ZERO DARK](https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml), [Noctua NH-L9a-AM5](https://www.noctua.at/en/products/nh-l9a-am5/specifications) | [데스크톱 카탈로그 확장 v1](../docs/desktop-catalog.md) 적용 후 해당 제품을 연결하면 전용 외형을 표시한다. 이름만 입력하면 공통 외형을 쓴다. |
 
 [외형 등록부](src/features/pc-viewer/catalogDesigns.ts)에서는 [승인 상품](../workers/catalog-prices/generated/catalog-power-case-approved.json)과 [추가 쿨러](../backend/src/main/resources/catalog/desktop-expansion-v1.json)의 상품 공통 ID, [모델 검토 목록](../data/catalog-review/pilot-import-preview-2026-10-10.json)의 모델 공통 ID를 구분한다. 예시의 SFX 파워는 특정 상품과 연결되지 않은 공통 모델이다. 전용 케이스와 메인보드의 장착점이 맞지 않거나 NR200에 전용 ATX 파워, NH-U12S 또는 AK400 ZERO DARK를 조합하면 분해 상태로 표시한다. 이 동작은 뷰어의 장착 위치 제약을 반영한다. 호환성 검사는 쿨러 장착과 간섭 여부를 판정하지 않는다.
+
+### MSI PRO B760M-P DDR4 시연
+
+PC 구성에서 카탈로그의 **MSI PRO B760M-P DDR4**를 연결하고 **3D 보기 → 메인보드**를 연다. 미분류 상품이므로 **모델 참고**로 표시한다. 이름만 입력했거나 DDR5 등 확인된 제원이 충돌하면 공통 외형을 유지한다. 이때도 **외형 비교**에서 직접 미리 볼 수 있다.
+
+- [공식 정면·사선·후면 단자 사진](https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Gallery)과 [제조사 규격](https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Specification)을 참고했다. 243.84 mm 정사각 기판에 LGA1700, DDR4 슬롯 4개, PCIe x16 1개와 x1 2개, M.2 2개, SATA 4개를 배치했다. 슬롯과 헤더 좌표는 사진에서 추정한 값이다.
+- [기존 수집 원본](../backend/src/main/resources/catalog/seed/week2-expand300/buildcores/395770a4-6600-4987-ae26-8fad86f5b553.json)은 M.2 길이별 항목을 네 줄로 기록하고 SATA 6 Gb/s를 0으로 표시한다. 뷰어는 제조사가 명시한 물리 슬롯 수를 따른다. 3D 표시 값은 카탈로그나 호환성 판정에 전달하지 않는다.
+- [기판 앞뒤 인쇄](src/features/pc-viewer/proB760Artwork.ts), [소켓과 전원부](src/features/pc-viewer/proB760.ts), [후면 단자와 실드](src/features/pc-viewer/proB760Ports.ts)를 분리했다. PCB 뒷면은 앞쪽 부품의 관통 위치를 기준으로 근사했다. 후면 단자 간격은 기존 케이스의 개구부에 맞췄다.
+- 조립 화면에서는 CPU를 설치하면 보호 캡을 숨기고, SSD가 있으면 제품이 보이도록 첫 번째 M.2 방열판을 숨긴다. 두 장의 RAM은 A2와 B2에 배치한다. 메인보드 단독 보기에서는 두 덮개를 다시 표시한다.
 
 ### 조명과 냉각 장치
 

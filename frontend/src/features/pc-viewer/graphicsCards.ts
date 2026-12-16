@@ -316,7 +316,7 @@ function facePanels(tool: Tools, style: Style, centers: number[], radius: number
   }
 }
 
-function pcb(tool: Tools, style: Style) {
+function pcb(tool: Tools, style: Style, contactStartMm: number) {
   const { length, width, height } = gpuProfiles[style]
   const u = length / 2, v = width / 2, z = -height / 2 + 5.4
   const inputs = sockets(style)
@@ -325,7 +325,7 @@ function pcb(tool: Tools, style: Style) {
 
   // PCB·PCIe 에지 접점과 2×4 보조전원 하우징.
   tool.box('recess', (end - u + 2) / 2, 3, z, end + u - 2, width - 13.6, 1.55)
-  for (const [offset, pads] of [[14, 11], [27.5, 71]]) {
+  for (const [offset, pads] of [[contactStartMm, 11], [contactStartMm + 13.5, 71]]) {
     const start = -u + offset
     tool.box('shroud', start + pads / 2, -v + 5, z, pads + 1, 10, 1.52)
     for (let i = 0; i < pads; i++) tool.box('gold', start + i + 0.5, -v + 3.75, z, 0.67, 6.3, 1.59)
@@ -604,9 +604,9 @@ function markings(style: Style, card: THREE.Group, rotor: THREE.Group) {
 }
 
 /** 제조사 외형 치수를 기준으로 만든 근사 모델. 상세 패널과 나사 위치는 장착 판정에 사용하지 않는다. */
-export function createGraphicsCard(style: Style): THREE.Group {
+export function createGraphicsCard(style: Style, contactStartMm = 14): THREE.Group {
   const tool = metalwork(style)
-  pcb(tool, style)
+  pcb(tool, style, contactStartMm)
   radiator(tool, style)
   const { centers, radius, mid } = shroud(tool, style)
   rearBracket(tool, style)

@@ -1,4 +1,5 @@
-import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { CatalogDetail, CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { PartInput } from '../pc-scan/types.ts'
 import { components } from './componentDesigns.ts'
 
 // 판매 상품, 모델 참조 행, 독립 모델의 공통 ID는 각각 다른 네임스페이스다.
@@ -22,6 +23,11 @@ export const cases = {
 } as const
 
 export const boards = {
+  proB760: {
+    type: 'MOTHERBOARD', canonicalId: '04008807-a4e5-3ff0-b042-1b8d8e692170', sku: null, modelId: null,
+    name: 'MSI PRO B760M-P DDR4', size: 'Micro-ATX · 243.84 × 243.84 mm',
+    source: 'https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Specification',
+  },
   tuf: {
     type: 'MOTHERBOARD', canonicalId: 'f5d69333-0ab1-382d-bc72-9434811daccf', sku: null,
     modelId: '3650ed66-d0bf-3906-9a1c-a77544ce34cf',
@@ -90,7 +96,14 @@ export function matchBoardModel(model: CatalogModel): BoardKey | undefined {
   })
 }
 
-export function matchCatalogDesign(product: CatalogProduct): PreviewKey | undefined {
+// 시연 보드는 독립 모델이나 검증된 판매 품번이 없는 초기 상품이다.
+// 상세 응답과 수집 제원 중 확인된 항목이 하나라도 다르면 공통 외형을 유지한다.
+const proB760Specs = {
+  socketCode: 'LGA1700', chipset: 'B760', formFactor: 'MICRO_ATX',
+  memoryType: 'DDR4', memoryFormFactor: 'DIMM', memorySlotCount: 4, maxMemoryBytes: 128 * 1024 ** 3, supportsEcc: false,
+} as const
+
+export function matchCatalogDesign(part: PartInput, { product, specification }: CatalogDetail): PreviewKey | undefined {
   if (product.type === 'CASE' || product.type === 'COOLER') {
     if (product.identityKind !== 'PHYSICAL_VARIANT') return
     const options = product.type === 'CASE' ? cases : coolers
@@ -106,7 +119,16 @@ export function matchCatalogDesign(product: CatalogProduct): PreviewKey | undefi
     if (key === 'tuf' && product.identityKind === 'MODEL_REFERENCE') {
       return product.canonicalId === '688c711d-70d2-39f5-9642-d1c2a87d4bb7'
     }
+    if (product.canonicalId !== item.canonicalId) return false
+    if (key === 'proB760') {
+      if (product.identityKind !== 'LEGACY_UNCLASSIFIED' || product.manufacturer !== 'MSI' ||
+        product.role === 'INSTALLED_PC_REFERENCE' || product.modelId != null ||
+        part.recognitionLevel != null || part.catalogModelId != null) return false
+      return Object.entries(proB760Specs).every(([field, expected]) =>
+        (specification[field] == null || specification[field] === expected) &&
+        (part.specs[field] == null || part.specs[field] === expected))
+    }
     const kind = key === 'tuf' ? 'PHYSICAL_VARIANT' : key === 'edge' ? 'LEGACY_UNCLASSIFIED' : 'MODEL_REFERENCE'
-    return product.canonicalId === item.canonicalId && product.identityKind === kind
+    return product.identityKind === kind
   })
 }

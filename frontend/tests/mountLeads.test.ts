@@ -4,6 +4,7 @@ import test from 'node:test'
 import { Box3, Line3, Mesh, MeshStandardMaterial, Triangle, Vector3, type Object3D } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createAssembly } from '../src/features/pc-viewer/assembly.ts'
+import { caseDimensions } from '../src/features/pc-viewer/caseModels.ts'
 import { mountLeads } from '../src/features/pc-viewer/mountLeads.ts'
 import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
 
@@ -98,6 +99,59 @@ function assertSeparate(first: Vector3[][], second: Vector3[][]) {
   }
 }
 
+function assertPsuClearance(psu: Object3D, mesh: Mesh, paths: Vector3[][]) {
+  assertClear(psu, paths.flatMap(path => path.slice(0, -1)), true)
+  // 끝 단면은 부싱에 접한다. 구형 끝을 가정하지 않고 원둘레 좌표를 직접 대조한다.
+  const ends = (mesh.userData.runs as Run[]).flatMap(({ columns, segments, sides, offset }) =>
+    Array.from({ length: columns * 2 * sides }, (_, i) => {
+      const ring = Math.floor(i / sides) * (segments + 1) + segments
+      const vertex = offset + ring * (sides + 1) + i % sides
+      return new Vector3().fromBufferAttribute(mesh.geometry.getAttribute('position'), vertex)
+        .applyMatrix4(mesh.matrixWorld).multiplyScalar(100)
+    }))
+  assertClear(psu, ends, true, .1)
+}
+
+function assertCableClearance(root: Object3D, mesh: Mesh, paths: Vector3[][][]) {
+  for (const [i, bundle] of paths.entries()) {
+    for (const previous of paths.slice(0, i)) {
+      assertSeparate(bundle, previous)
+      assertSeparate(previous, bundle)
+    }
+  }
+  const strands = paths.flat()
+  const points = strands.flat()
+  assertClear(root.getObjectByName('CASE')!, points)
+  assertClear(root.getObjectByName('GPU')!, points)
+  assertPsuClearance(root.getObjectByName('PSU')!, mesh, strands)
+}
+
+for (const key of ['pop', 'ap201'] as const) for (const gpu of ['ventus1660', 'pulse7900'] as const) {
+  test(key + ' PRO B760M-P DDR4와 ' + gpu + '의 각 전원선이 단자에서 출발해 판재와 카드를 피한다', () => {
+    const items = viewerItems([], {}, key)
+    const { root, setAccessories } = model.configure(items.map(item => {
+      if (item.type === 'MOTHERBOARD') return { ...item, design: 'proB760' as const }
+      return item.type === 'GPU' ? { ...item, design: gpu } : item
+    }))
+    setAccessories({ mode: 'assembled', focus: null, glass: true })
+    root.updateMatrixWorld()
+    const mesh = root.getObjectByName('Power cable sleeves') as Mesh
+    const runs = mesh.userData.runs as Run[]
+    // 기판 뒤쪽 상단 기준 플러그 끝(mm). 7900 XT는 두 8핀 단자가 22 mm 간격이다.
+    const plugs = gpu === 'ventus1660' ? [[-144, -168.3, 166.5]] : [[-149.75, -168.3, 263.5], [-149.75, -168.3, 241.5]]
+    const starts = [[-24, -7.6, 49.7], [-24, -78.5, 235.6], ...plugs]
+    const { boardX, boardTop, boardRear } = caseDimensions[key]
+    const origin = new Vector3(boardX, boardTop, boardRear)
+    assert.deepEqual(runs.map(r => r.type), ['EPS', 'ATX', ...plugs.map(() => 'GPU')])
+    const paths = runs.map(run => wires(mesh, run))
+    for (const [i, bundle] of paths.entries()) {
+      const center = bundle.reduce((p, path) => p.add(path[0]), new Vector3()).divideScalar(bundle.length)
+      assert.ok(center.sub(origin).distanceTo(new Vector3(...starts[i])) < .01, runs[i].type + ' ' + center.toArray())
+    }
+    assertCableClearance(root, mesh, paths)
+  })
+}
+
 test('GPU 단자 배열은 입력 좌표를 보존하고 빈 배열·단일 소켓은 기존 배선을 유지한다', () => {
   const mount = (gpu?: Vector3 | Vector3[]) => mountLeads('pop',
     new Vector3(.64, 1.11, .1), new Vector3(.64, 1.805, -1.94), 1.87, .18, gpu)
@@ -139,18 +193,9 @@ for (const key of Object.keys(anchors) as (keyof typeof anchors)[]) {
       assert.deepEqual(routes.map(r => r.type), ['EPS', 'ATX', 'GPU', 'GPU'])
       assert.ok(cables.geometry.index && cables.geometry.index.count / 3 < 50_000)
       const paths = routes.map(r => wires(cables, r))
-      for (const [i, bundle] of paths.entries()) {
-        for (const previous of paths.slice(0, i)) {
-          assertSeparate(bundle, previous)
-          assertSeparate(previous, bundle)
-        }
-      }
-      const strands = paths.flat()
-      assertClear(scene.root.getObjectByName('CASE')!, strands.flat())
-      assertClear(scene.root.getObjectByName('GPU')!, strands.flat())
-      assertClear(scene.root.getObjectByName('PSU')!, strands.flatMap(path => path.slice(0, -1)), true)
+      assertCableClearance(scene.root, cables, paths)
       if (key === 'pop') {
-        for (const path of strands) {
+        for (const path of paths.flat()) {
           assert.ok(path.at(-1)!.distanceTo(new Vector3(-49, -143, -90.4)) + 1.155 < 11.1)
         }
       }
@@ -177,17 +222,7 @@ for (const key of Object.keys(anchors) as (keyof typeof anchors)[]) {
   test(key + ' 슬리브 반경이 트레이·상단 팬·전원 케이지와 전원 금속판을 침범하지 않는다', () => {
     const paths = runs.flatMap(run => wires(mesh, run))
     assertClear(root.getObjectByName('CASE')!, paths.flat())
-    const psu = root.getObjectByName('PSU')!
-    assertClear(psu, paths.flatMap(path => path.slice(0, -1)), true)
-    // 끝 단면은 부싱에 수직으로 접한다. 구형 끝을 가정하지 않고 원둘레 좌표를 직접 대조한다.
-    const ends = runs.flatMap(({ columns, segments, sides, offset }) =>
-      Array.from({ length: columns * 2 * sides }, (_, i) => {
-        const ring = Math.floor(i / sides) * (segments + 1) + segments
-        const vertex = offset + ring * (sides + 1) + i % sides
-        return new Vector3().fromBufferAttribute(mesh.geometry.getAttribute('position'), vertex)
-          .applyMatrix4(mesh.matrixWorld).multiplyScalar(100)
-      }))
-    assertClear(psu, ends, true, .1)
+    assertPsuClearance(root.getObjectByName('PSU')!, mesh, paths)
   })
 
   test(key + ' 케이블 메시 한 개를 재사용하며 GPU 제외 시 보조전원도 빠진다', () => {

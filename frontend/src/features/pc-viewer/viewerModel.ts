@@ -86,7 +86,7 @@ function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, mod
   if (entry?.status !== 'done') return {}
   const { product } = entry.detail
   if (product.id !== id || product.type !== part.type) return {}
-  const profile = matchComponent(part, entry.detail) ?? matchCatalogDesign(product)
+  const profile = matchComponent(part, entry.detail) ?? matchCatalogDesign(part, entry.detail)
   if (profile && product.identityKind !== 'PHYSICAL_VARIANT') {
     return part.recognitionLevel === 'PHYSICAL_VARIANT' ? {} : { design: profile, badge: '모델 참고' }
   }
