@@ -62,11 +62,8 @@
 
 /* NAVER's current login-button guide specifies #03A94D. */
 .social-login--naver {
-  gap: 8px;
   color: #fff;
   background: #03a94d;
-  font-size: 19px;
-  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {

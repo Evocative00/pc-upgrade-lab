@@ -1,13 +1,12 @@
-export function PcMark({ size = 28 }: { size?: number }) {
+// 저장된 기기와 내 PC 메뉴에 쓰는 모니터·본체 아이콘.
+export function PcMark({ size = 20 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" stroke="currentColor"
-      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <rect x="5.5" y="2.5" width="17" height="22" rx="2.5" />
-      <path d="M8.5 24.5V26m11-1.5V26m-10-19h4" />
-      <circle cx="18.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-      <circle cx="14" cy="15.5" r="5" />
-      <path d="m14 15.5 3.5-3.5" />
-      <circle cx="14" cy="15.5" r="1.5" fill="currentColor" stroke="none" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <rect x="2" y="5" width="12" height="11" rx="1.5" />
+      <path d="M8 16v3.5M5 19.5h6" />
+      <rect x="17" y="4" width="5" height="16" rx="1" />
+      <path d="M19.5 7.5h0" />
     </svg>
   )
 }

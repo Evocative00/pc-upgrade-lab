@@ -162,11 +162,11 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
     onBack={onBackToPc} choosePcHref={choosePcHref} onNext={() => setStep(3)} onStep={setStep} />
 
   return <div className="planner-shell">
-    <PlannerStepper current={step} choosePcHref={choosePcHref} canGo={(target) => target === 1 || target === 2 || goalIsReady(goal)}
+    <PlannerStepper current={step} budgetOnly={goal.purpose === 'OFFICE'} choosePcHref={choosePcHref} canGo={(target) => target === 1 || target === 2 || goalIsReady(goal)}
       onGo={(target) => target === 1 ? onBackToPc() : setStep(target)} />
     {step === 3 && <header className="planner-heading">
       <div>
-        <h1 tabIndex={-1}>현재 구성 진단</h1>
+        <h1 tabIndex={-1}>{goal.purpose === 'OFFICE' ? '부품 비교 기준' : '현재 구성 진단'}</h1>
         <p className="planner-goal-line">{goalSummary(goal)} · 예산 ₩{goal.budgetWon.toLocaleString('ko-KR')}</p>
       </div>
     </header>}
@@ -174,9 +174,12 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
         {goal.purpose === 'GAME' ? <GameRequirementsDiagnosis games={goal.games} parts={parts} resolution={goal.resolution} targetFps={goal.targetFps} /> :
           goal.purpose === 'CREATION' || goal.purpose === 'DEVELOPMENT'
             ? <WorkloadDiagnosis programs={goal.programs} parts={parts} workload={goal.workload} videoResolution={goal.videoResolution} /> :
-          <section className="planner-card"><h2>사무·학업 진단은 준비 중입니다</h2>
-            <p className="muted">다음 단계에서 예산을 기준으로 CPU와 그래픽카드를 비교할 수 있습니다.</p></section>}
-      <CurrentPc pcName={pcName} parts={parts} />
+          <section className="planner-card">
+            <h2>{pcName.trim() || '이름 없는 PC'}</h2>
+            <PcParts parts={parts} />
+            <p className="planner-caveat">CPU는 렌더링 점수로, 그래픽카드는 게임 성능 점수로 비교합니다. 점수 차이가 사무 프로그램의 속도 차이를 뜻하지는 않습니다.</p>
+          </section>}
+      {goal.purpose !== 'OFFICE' && <CurrentPc pcName={pcName} parts={parts} />}
     </div>}
     {step === 4 && <div className="planner-main planner-results" ref={results} tabIndex={-1}>
       <UpgradeRecommendationPanel pcName={pcName} parts={parts} goal={goal} state={planState} option={option}

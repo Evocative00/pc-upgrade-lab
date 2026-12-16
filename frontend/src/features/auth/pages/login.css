@@ -60,11 +60,6 @@ html:has(.login-dialog[open]) .landing {
   box-shadow: var(--shadow);
 }
 
-.login-card__mark,
-.login-card__heading h2 svg {
-  color: var(--ice);
-}
-
 .login-card__heading h2 {
   display: flex;
   align-items: center;
@@ -99,19 +94,14 @@ html:has(.login-dialog[open]) .landing {
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: 6px;
   margin-top: 20px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
 }
 
-.login-card__guest p {
-  font-size: 13px;
-  line-height: 1.8;
-  word-break: keep-all;
-}
-
 .login-card .login-card__continue {
+  display: inline-flex;
+  align-items: center;
   min-height: 32px;
   font-size: 14px;
   line-height: 1.7;
@@ -150,10 +140,6 @@ html:has(.login-dialog[open]) .landing {
   width: 100%;
   max-width: 460px;
   margin: 0 auto;
-}
-
-.login-card--result .login-card__mark {
-  margin-bottom: 4px;
 }
 
 .login-card--result h1 {

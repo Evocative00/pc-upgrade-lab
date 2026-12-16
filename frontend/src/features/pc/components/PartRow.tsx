@@ -67,7 +67,8 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
             비호환
           </button>
         )}
-        {unnamed ? <span className="badge badge--manual">입력 중</span> : <PartStatusBadge status={status} />}
+        {unnamed ? <span className="badge badge--manual">입력 중</span>
+          : (!onSearch || status !== 'empty') && <PartStatusBadge status={status} />}
         {(draft.matchStatus === 'MATCHED' || draft.catalogModelId) && (
           <button
             type="button"

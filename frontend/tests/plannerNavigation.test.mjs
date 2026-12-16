@@ -31,6 +31,20 @@ test('게임 진단에는 VRAM 비교 추정과 공식 예시 모델 확인을 �
   assert.doesNotMatch(example, /비교 추정.*4GiB 이상입니다/)
 })
 
+test('화질별로 목표 미달이 같으면 결과는 한 번만 쓰고 추정 근거는 상세에 둔다', () => {
+  const h = harness({ realPlanner: true })
+  const { GameRequirementsDiagnosis } = h.load('features/planner/GameRequirementsDiagnosis.tsx')
+  const tree = h.paint(GameRequirementsDiagnosis, {
+    games: ['사이버펑크 2077'], resolution: 'FHD', targetFps: 60,
+    parts: [part('CPU', 'Core i7-12700F'), part('GPU', 'GeForce GTX 1660 SUPER'), part('RAM', 'DDR4', { capacityBytes: 16 * GIB })],
+  })
+  assert.equal(text(tree).match(/목표 미달 예상/g)?.length, 1)
+  const range = text(find(tree, node => node.props?.className === 'planner-frame-estimate'))
+  assert.match(range, /화질 낮음.*fps.*화질 높음.*fps/)
+  assert.doesNotMatch(range, /기준점/)
+  assert.match(text(find(tree, node => node.type === 'details')), /기준점/)
+})
+
 test('오버워치 2 진단은 목표별 CPU 한계와 공식 비교 보류를 구분해 표시한다', () => {
   const h = harness({ realPlanner: true })
   const { GameRequirementsDiagnosis } = h.load('features/planner/GameRequirementsDiagnosis.tsx')
@@ -460,7 +474,10 @@ test('진단에서 먼저 시작한 상품 조회를 추천 단계와 세 가지
 
   const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 5600')], onBackToPc() {} }
   let tree = h.paint(UpgradePlanner, props)
-  assert.match(text(tree), /현재 구성 진단/)
+  assert.match(text(tree), /부품 비교 기준/)
+  assert.match(text(tree), /Ryzen 5 5600/)
+  assert.match(text(tree), /렌더링 점수/)
+  assert.doesNotMatch(text(tree), /준비 중/)
   await Promise.resolve()
   assert.deepEqual(h.calls.map((call) => call.type), ['CPU', 'GPU'])
   button(tree, '추천 플랜 보기 →').props.onClick()
@@ -972,7 +989,10 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   }
   if (realPlanner) delete stubs['UpgradePlanner.tsx']
   if (realCompatibility) delete stubs['useCompatibility.ts']
-  if (realBuilder) delete stubs['PcBuilder.tsx']
+  if (realBuilder) {
+    delete stubs['PcBuilder.tsx']
+    delete stubs['PartStatusBadge.tsx']
+  }
   if (realCatalog) delete stubs['CatalogPicker.tsx']
   function resolve(filename) {
     if (path.extname(filename)) return filename
@@ -1099,6 +1119,34 @@ function columnFor(tree, label) {
   return column
 }
 
+test('로그인한 사용자의 빈 구성은 입력 전 상태와 가격 표시를 생략하고 첫 입력부터 진단을 허용한다', () => {
+  const h = harness({ realBuilder: true, initialHash: '#/pcs/new' })
+  const { PcNewPage } = h.load('features/pc/pages/PcFormPages.tsx')
+  const empty = h.paint(PcNewPage)
+  assert.doesNotMatch(text(empty), /로그인 없이|입력한 부품 0종|미입력|카탈로그 연결|구성 합계|비교용 가격|가격 새로고침/)
+  assert.equal(button(empty, '예산·목적 선택 →').props.disabled, true)
+  const cpu = find(empty, node => node.type === 'label' && text(node) === 'CPU')
+  find(empty, node => node.type === 'input' && node.props.id === cpu.props.htmlFor).props.onChange({ target: { value: 'i5-12400' } })
+  const filled = h.paint(PcNewPage)
+  const legend = find(filled, node => node.type === 'details' && text(node).includes('입력한 부품 1종'))
+  assert.match(text(legend), /카탈로그 연결/)
+  assert.match(text(filled), /직접 입력 · 미연결/)
+  assert.equal(button(filled, '예산·목적 선택 →').props.disabled, false)
+})
+
+test('부품 배치도는 RAM 일부만 보일 때 수량을 안내하고 포트 정보의 한계를 안내에 모은다', () => {
+  const h = harness({ realBuilder: true })
+  const { PcBuilder } = h.load('features/builder/PcBuilder.tsx')
+  const { createManualDraft, renameDraft } = h.load('features/pc/partDraft.ts')
+  const ram = renameDraft(createManualDraft('RAM'), 'DDR4')
+  const paint = quantity => h.paint(PcBuilder, { drafts: [{ ...ram, quantity }], compatibility: { status: 'idle' }, target: null })
+  const pair = paint(2)
+  assert.doesNotMatch(text(pair), /RAM 2개 중/)
+  const guide = find(pair, node => node.type === 'details' && text(node).includes('ATX'))
+  assert.match(text(guide), /USB 포트·허브·팬 헤더/)
+  assert.match(text(paint(4)), /RAM 4개 중 첫 2개만 표시/)
+})
+
 test('구성 요약은 조회 중과 가격 누락을 구분하고 새로고침 후 부분 합계를 전체 합계로 바꾼다', async () => {
   const cpu = catalogWithCpu('CPU').items[0]
   const gpu = { ...cpu, type: 'GPU', id: 'gpu', modelName: 'Arc B580', currentPrice: null, priceStatus: null }
@@ -1128,6 +1176,20 @@ function part(type, displayName, specs = {}, quantity = 1) {
   return { type, displayName, rawName: null, specs, quantity, source: 'MANUAL', catalogProductId: null, matchStatus: 'UNMATCHED' }
 }
 const savedPc = { id: 1, name: '남아 있는 PC', createdAt: '2026-10-13', updatedAt: '2026-10-13' }
+
+test('같은 PC라도 관리 목록은 상세로, 플랜은 예산 선택으로 이동한다', async () => {
+  for (const mode of ['manage', 'upgrade']) {
+    const h = harness({ list: async () => ({ items: [savedPc], page: 0, size: 20, totalElements: 1, totalPages: 1 }) })
+    const { PcDirectory } = h.load('features/pc/components/PcDirectory.tsx')
+    h.paint(PcDirectory, { mode })
+    await settle()
+    const tree = h.paint(PcDirectory, { mode })
+    const row = find(tree, node => node.type === 'a' && text(node).includes(savedPc.name))
+    assert.equal(row.props.href, mode === 'upgrade' ? '#/upgrade/pcs/1' : '#/pcs/1')
+    assert.equal(text(row).includes('등록일'), mode === 'manage')
+    assert.equal(text(row).includes('예산·목적 선택'), mode === 'upgrade')
+  }
+})
 
 for (const remainingPages of [0, 1]) {
   test(`저장 PC 목록이 ${remainingPages}페이지로 줄어도 빈 다음 페이지에서 이전으로 돌아간다`, async () => {

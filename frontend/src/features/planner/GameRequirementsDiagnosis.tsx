@@ -71,9 +71,12 @@ function InternalScoreRows({ parts, minimum, recommended }: {
 const RESOLUTION_TEXT: Record<FrameResolution, string> = { FHD: 'FHD(1080p)', QHD: 'QHD(1440p)', '4K': '4K(2160p)' }
 const TARGET_TEXT = { MEETS: '목표 충족 예상', BORDERLINE: '목표 경계', BELOW: '목표 미달 예상' } as const
 
-function FrameEstimates({ estimates, resolution, targetFps, frameCpu }: {
-  estimates: FrameEstimate[]; resolution: FrameResolution; targetFps: number; frameCpu: boolean
+function FrameEstimates({ estimates, resolution, targetFps, frameCpu, overall }: {
+  estimates: FrameEstimate[]; resolution: FrameResolution; targetFps: number; frameCpu: boolean; overall: Verdict
 }) {
+  // 화질별 판정이 모두 종합 판정과 같을 때만 반복 표기를 줄인다.
+  const sameVerdict = estimates.length > 1 && estimates.every(({ target }) =>
+    (overall === 'PASS' && target === 'MEETS') || (overall === 'FAIL' && target === 'BELOW'))
   const cpu = frameCpu ? estimates[0] : undefined
   const cpuTone = cpu?.cpuTarget === 'MEETS' ? 'pass' : cpu?.cpuTarget === 'BELOW' ? 'fail' : 'unknown'
   return <div className="planner-frame-estimate">
@@ -84,11 +87,12 @@ function FrameEstimates({ estimates, resolution, targetFps, frameCpu }: {
         return <div className="planner-internal-tier" key={estimate.preset.label}>
           <strong>화질 {estimate.preset.label}</strong>
           <span className="planner-frame-value">{frameText(estimate)}</span>
-          {estimate.target && <span className={`planner-verdict planner-verdict--${verdict}`}>{TARGET_TEXT[estimate.target]}</span>}
+          {!sameVerdict && estimate.target && <span className={`planner-verdict planner-verdict--${verdict}`}>{TARGET_TEXT[estimate.target]}</span>}
           {estimate.requiredGpuMultiplier !== null && !estimate.cpuLimited &&
             <small>목표까지 GPU 약 {estimate.requiredGpuMultiplier.toFixed(1)}배 필요</small>}
           {estimate.cpuLimited && <small className="planner-warning">CPU가 한계</small>}
-          <small>{estimate.reason}</small>
+          {estimate.status !== 'ESTIMATED' && <small>{estimate.reason}</small>}
+          {estimate.cpuNote && !estimate.cpuLimited && <small>{estimate.cpuNote}</small>}
         </div>
       })}
       {cpu?.cpuRange && cpu.cpuTarget && <div className="planner-internal-tier">
@@ -123,8 +127,7 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
   games: string[]; parts: PartInput[]; resolution: FrameResolution; targetFps: number
 }) {
   return <section className="planner-card" aria-labelledby="planner-game-diagnosis">
-    <h2 id="planner-game-diagnosis">게임별 진단</h2>
-    <p className="planner-caveat">게임별 권장 사양과 목표 FPS를 함께 확인합니다. 예상치는 실제와 다를 수 있습니다.</p>
+    <h2 className="visually-hidden" id="planner-game-diagnosis">게임별 진단</h2>
     {parts.filter((part) => part.type === 'GPU').length > 1 &&
       <p className="planner-caveat">성능과 VRAM 비교에 사용한 그래픽카드 · {primaryGpu(parts)?.displayName ?? '미확인'}</p>}
     <div className="planner-game-list">
@@ -143,10 +146,13 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
               {SUMMARY[verdict]}</span></div>
           {short.length > 0 && <p className="planner-short">부족: {short.join(', ')}</p>}
           {supportsFrameEstimate(name) &&
-            <FrameEstimates estimates={checks.estimates} resolution={resolution} targetFps={targetFps}
+            <FrameEstimates overall={verdict} estimates={checks.estimates} resolution={resolution} targetFps={targetFps}
               frameCpu={checks.frameCpuStatus === 'ESTIMATED'} />}
           <details className="planner-details">
-            <summary>사양 비교 자세히 보기</summary>
+            <summary>사양 비교와 추정 근거</summary>
+            {checks.estimates.filter(item => item.status === 'ESTIMATED').map(item => (
+              <p className="planner-caveat" key={item.preset.label}>{item.preset.label} · {item.reason}</p>
+            ))}
             <div className="planner-tier-grid">
               <TierCard title="최소 사양" requirement={game.minimum} diagnosis={result.minimum} />
               <TierCard title="권장 사양" requirement={game.recommended} diagnosis={result.recommended} />
@@ -158,5 +164,6 @@ export function GameRequirementsDiagnosis({ games, parts, resolution, targetFps 
         </article>
       })}
     </div>
+    <p className="planner-caveat">공식 사양과 성능 자료를 바탕으로 추정한 결과입니다. 실제 성능은 게임 설정과 실행 환경에 따라 달라집니다.</p>
   </section>
 }

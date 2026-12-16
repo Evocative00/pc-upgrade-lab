@@ -113,7 +113,7 @@ function reportActions(drafts: PartDraft[], guide: CompatibilityGuide, onTarget:
 
 // 메인보드 기준 포트·슬롯 정보. 카탈로그에 있는 제원만 보여 주고, 자료가 없는 항목은 미확인으로 둔다.
 function BoardPorts({ productId, entry, onRetry }: {
-  productId: string | null
+  productId: string
   entry: DetailEntry | undefined
   onRetry: (id: string) => void
 }) {
@@ -124,9 +124,8 @@ function BoardPorts({ productId, entry, onRetry }: {
   return (
     <section className="board-ports" aria-label="메인보드 포트·슬롯">
       <h3>메인보드 포트·슬롯</h3>
-      {!productId && <p className="muted">카탈로그에서 메인보드를 고르면 슬롯 정보를 볼 수 있습니다.</p>}
-      {productId && (!entry || entry.status === 'loading') && <p className="muted" role="status">메인보드 제원을 불러오는 중…</p>}
-      {productId && error !== null && <>
+      {(!entry || entry.status === 'loading') && <p className="muted" role="status">메인보드 제원을 불러오는 중…</p>}
+      {error !== null && <>
         <p className="error" role="alert">메인보드 제원을 불러오지 못했습니다. {error}</p>
         <button type="button" className="button button--ghost" onClick={() => onRetry(productId)}>메인보드 제원 다시 조회</button>
       </>}
@@ -135,7 +134,6 @@ function BoardPorts({ productId, entry, onRetry }: {
           {specificationRows('MOTHERBOARD', board.specification).map(([label, value]) => (
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
           ))}
-          <div><dt>USB 포트·허브·팬 헤더</dt><dd>미확인 (카탈로그 자료 없음)</dd></div>
         </dl>
         <MotherboardStorageDetail key={board.product.id} productId={board.product.id} />
       </>}
@@ -209,45 +207,50 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
             <CaseView slots={views} ramModules={ram.modules}
               active={activeTarget} onPick={(slot, index) => onTarget(diagramTarget(drafts, slot, index))} />
           </div>
-          <p className="muted">슬롯을 눌러 부품을 검색하세요. ATX 예시로, 실제 크기와 위치, 장착 가능 수는 다를 수 있습니다.
-            {ram.installedCount > 0 && ` RAM 장착 ${ram.installedCount}개 중 첫 ${ram.modules.length}개를 표시합니다.`}</p>
-          <BoardPorts productId={boardProductId} entry={boardProductId ? details[boardProductId] : undefined} onRetry={retry} />
+          <div className="builder__diagram-note">
+            <p className="muted">슬롯을 눌러 부품을 검색하세요.
+              {ram.installedCount > ram.modules.length && ` RAM ${ram.installedCount}개 중 첫 ${ram.modules.length}개만 표시합니다.`}</p>
+            <details className="builder-guide">
+              <summary>ATX 배치도 안내</summary>
+              <p>ATX 기준 예시입니다. 실제 부품의 크기와 위치, 장착 가능한 수량은 다를 수 있습니다.</p>
+              {!boardProductId && <p>카탈로그에서 메인보드를 선택하면 슬롯 정보를 볼 수 있습니다.</p>}
+              <p>USB 포트·허브·팬 헤더 정보는 카탈로그에서 제공하지 않습니다.</p>
+            </details>
+          </div>
+          {boardProductId && <BoardPorts productId={boardProductId} entry={details[boardProductId]} onRetry={retry} />}
         </div>
 
         <aside className="builder__summary" aria-label="구성 요약">
           <div className="builder-card builder__overview">
-            <div className="builder-card__head">
-              <h2>구성 요약</h2>
-              <span className="builder-card__tag">{named.length}개 항목</span>
-            </div>
-            <div className="builder__totals">
+            <h2>구성 요약</h2>
+            {named.length > 0 && <div className="builder__totals">
               <div className="builder__total">
                 <span>{partial ? '부분 합계' : '구성 합계'}</span>
                 <strong className="builder__price">{total.pricedItems > 0 ? formatKrw(total.amountKrw) : '—'}</strong>
               </div>
-              {named.length > 0 && <p className="muted" role="status">
+              <p className="muted" role="status">
                 {named.length}개 항목 중 {total.pricedItems}개 반영
                 {loading > 0 && ` · 조회 중 ${loading}개`}
                 {missing > 0 && ` · 가격 미확인 ${missing}개`}
-              </p>}
+              </p>
               {total.quantityNeedsCheck > 0 && <p className="builder__pending">
                 {total.quantityNeedsCheck}개 항목의 수량이나 RAM 판매 묶음을 확인해 주세요. 이 항목은 합계에서 제외했습니다.
               </p>}
-              <p className="muted">비교용 가격이며 실제 구매 금액과 다를 수 있습니다.</p>
-            </div>
-            <div className="builder__price-tools">
+              {total.pricedItems > 0 && <p className="muted">비교용 가격이며 실제 구매 금액과 다를 수 있습니다.</p>}
+            </div>}
+            {catalogIds.length > 0 && <div className="builder__price-tools">
               <details className="builder-guide">
                 <summary>가격 기준</summary>
                 <p>가격을 확인한 제품의 단가에 수량을 곱해 더합니다. RAM은 같은 제품의 장착 수량을 모두 더해 판매 묶음이 맞을 때만 계산합니다.</p>
               </details>
               <button type="button" className="builder__refresh" onClick={refreshAll}
-                disabled={catalogIds.length === 0 || loading > 0}>
+                disabled={loading > 0}>
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M20 10a8.5 8.5 0 0 0-15-4l-2 3m0-6v6h6m-5 5a8.5 8.5 0 0 0 15 4l2-3m0 6v-6h-6" />
                 </svg>
                 가격 새로고침
               </button>
-            </div>
+            </div>}
             {nextStep}
           </div>
           <section id={compatibilityId} className="builder-card builder__compat" tabIndex={-1} aria-label="호환성">

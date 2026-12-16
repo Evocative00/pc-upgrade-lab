@@ -71,6 +71,8 @@ if (-not (Test-Path .\backend\src\main\resources\application-local.properties)) 
 ```
 
 예제의 `${DB_PASSWORD}`는 실제 비밀번호로 바꾸지 않는다. 개인 설정·비밀번호는 Git에 올리지 않는다.
+`http://127.0.0.1:5173/?debug#/pcs`로 열면 개발 서버에서만 화면 하단에 백엔드 연결 확인 도구가 표시된다.
+
 `/api/health`는 기본 통신 응답만 확인한다. DB 연결은 `http://localhost:8080/actuator/health`의 `components.db.status`가 `UP`인지 확인한다.
 
 처음 실행하면 V1 테이블이 생성되고, 이미 적용했다면 이력을 검사한다. 별도 테이블/마이그레이션이 있으면 이력을 먼저 확인한다.

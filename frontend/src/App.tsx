@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import './App.css'
 import { BackendStatus } from './components/BackendStatus.tsx'
-import { authKey, logout, refreshAuth, useAuth } from './features/auth/authStore.ts'
-import { closeLogin, openLogin, useLoginDialog } from './features/auth/loginDialog.ts'
+import { authKey, refreshAuth, useAuth } from './features/auth/authStore.ts'
+import { closeLogin, useLoginDialog } from './features/auth/loginDialog.ts'
 import { LoginDialog, LoginFailurePage, LoginSuccessPage } from './features/auth/pages/LoginPages.tsx'
 import { BootScreen } from './features/landing/BootScreen.tsx'
 import { hasSeenBoot, markBootSeen } from './features/landing/bootScript.ts'
@@ -61,57 +61,6 @@ function Page({ route }: { route: Route }) {
   }
 }
 
-// 로그인 상태. 인증 API가 아직 없는 서버(unavailable)에서는 아무것도 표시하지 않는다.
-// 소셜 로그인은 첫 로그인 때 계정을 만들므로 회원가입도 같은 로그인 화면을 쓴다.
-function AuthStatus() {
-  const auth = useAuth()
-  const [error, setError] = useState<string | null>(null)
-  const [loggingOut, setLoggingOut] = useState(false)
-
-  async function handleLogout() {
-    if (loggingOut) return
-    setLoggingOut(true)
-    setError(null)
-    try {
-      await logout()
-      navigate(paths.list())
-    } catch (logoutError) {
-      setError(logoutError instanceof Error ? logoutError.message : '로그아웃하지 못했습니다. 다시 시도해 주세요.')
-    } finally {
-      setLoggingOut(false)
-    }
-  }
-
-  if (auth.status === 'signedIn') {
-    return (
-      <div className="auth-status">
-        <span>{auth.user.name} 님</span>
-        <button
-          type="button"
-          className="link-button"
-          onClick={handleLogout}
-          disabled={loggingOut}
-        >
-          {loggingOut ? '로그아웃 중…' : '로그아웃'}
-        </button>
-        {error !== null && <span role="alert" className="error">{error}</span>}
-      </div>
-    )
-  }
-
-  if (auth.status === 'signedOut') {
-    return (
-      <div className="auth-status">
-        <button type="button" className="link-button" aria-haspopup="dialog" onClick={openLogin}>
-          로그인
-        </button>
-      </div>
-    )
-  }
-
-  return null
-}
-
 const pageNames: Record<Route['name'], string> = {
   home: '홈', list: '내 PC', new: '현재 PC 구성', detail: 'PC 상세', edit: 'PC 수정',
   upgrade: '업그레이드 플랜', upgradePc: '업그레이드 플랜', login: '로그인',
@@ -125,7 +74,7 @@ function App() {
   const [theme, setTheme] = useState(readLandingTheme)
   const [step] = usePlannerStep(route.name === 'upgradePc' ? 2 : 1)
   const planning = route.name === 'upgradePc' || ((route.name === 'new' || route.name === 'edit') && step > 1)
-  const pageTitle = planning ? (step === 2 ? '예산·목적' : step === 3 ? '현재 구성 진단' : '추천 플랜') : pageNames[route.name]
+  const pageTitle = planning ? (step === 2 ? '예산·목적' : step === 3 ? '현재 구성 진단·비교 기준' : '추천 플랜') : pageNames[route.name]
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -143,7 +92,7 @@ function App() {
 
   const loginRoute = route.name === 'login'
   const isAuthPage = route.name === 'loginSuccess' || route.name === 'loginFailure'
-  const loginDialog = (loginOpen || loginRoute) && <LoginDialog onDismiss={() => {
+  const loginDialog = (loginOpen || loginRoute) && <LoginDialog fromResult={isAuthPage} onDismiss={() => {
     closeLogin()
     if (loginRoute) window.location.replace(paths.home())
   }} />
@@ -172,41 +121,18 @@ function App() {
     return <><LandingPage theme={theme} toggleTheme={toggleTheme} />{loginDialog}</>
   }
 
-  // PC 구성 화면은 랜딩과 같은 왼쪽 탭 바를 쓰고, 메뉴·로그인이 겹치는 머리말은 숨긴다.
-  // 업그레이드 플랜·내 PC 화면도 구성 화면과 같은 틀을 쓴다.
+  // 로그인 결과와 잘못된 주소에서도 같은 메뉴를 쓰되 선택된 탭은 없다.
   const sideTab = planning || route.name === 'upgrade' ? 'upgrade'
     : route.name === 'new' ? 'new'
       : route.name === 'list' || route.name === 'detail' || route.name === 'edit' ? 'list' : null
-  if (sideTab !== null) {
-    return (
-      <>
-        <div className="app-side-nav">
-          <LandingTabs current={sideTab}>
-            <ThemeControl theme={theme} onClick={toggleTheme} className="app-theme" />
-          </LandingTabs>
-        </div>
-        <main className="app-main">
-          <Page key={authKey(auth)} route={route} />
-        </main>
-        <BackendStatus />
-        {loginDialog}
-      </>
-    )
-  }
 
   return (
     <>
-      <header className="app-header">
-        <a href={paths.home()} className="app-title">
-          PC 업그레이드 실험실
-        </a>
-        <nav className="app-nav">
-          <a href={paths.list()}>내 PC</a>
-          <a href={paths.new()}>PC 구성하기</a>
-          <a href={paths.upgrade()}>업그레이드 플랜</a>
-        </nav>
-        <AuthStatus />
-      </header>
+      <div className="app-side-nav">
+        <LandingTabs current={sideTab} onLoggedOut={sideTab === null ? () => navigate(paths.list()) : undefined}>
+          <ThemeControl theme={theme} onClick={toggleTheme} className="app-theme" />
+        </LandingTabs>
+      </div>
       <main className={isAuthPage ? 'app-main app-main--auth' : 'app-main'}>
         <Page key={isAuthPage ? 'auth' : authKey(auth)} route={route} />
       </main>

@@ -1,6 +1,5 @@
 /* 랜딩: 왼쪽 고정 탭 바와 화면 전체를 쓰는 스크롤 페이지. 앱에서 선택한 테마를 적용한다. */
 .landing {
-  --card: var(--surface);
   --landing-border: var(--border);
   --landing-border-soft: var(--border);
   --landing-border-strong: color-mix(in srgb, var(--text) 28%, var(--border));
@@ -8,7 +7,6 @@
   --landing-body: var(--text);
   --landing-muted: var(--text);
   --section-alt: color-mix(in srgb, var(--surface) 40%, var(--bg));
-  --nav-active: var(--accent-bg);
   --nav-hover: var(--code-bg);
   --cta-bg: var(--text-h);
   --cta-text: var(--bg);
@@ -70,161 +68,121 @@
   font-family: var(--landing-mono);
 }
 
-/* ── 탭 바 ── */
+/* 홈과 작업 화면이 같은 메뉴, 테마, 계정 배치를 사용한다. */
 .landing__tabs {
-  font-family: var(--sans);
+  --row-inset: 12px;
+  --icon-gap: 12px;
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 36px;
-  padding: 28px 18px 24px;
-  border-right: 1px solid var(--landing-border);
+  gap: 32px;
+  padding: 26px 16px 20px;
+  border-right: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 25%, var(--bg));
+  color: var(--text);
+  font-family: var(--sans);
+
+  > * { flex: none; }
+  svg { flex: none; }
+
+  :is(button, a):focus-visible {
+    outline: 2px solid var(--ice);
+    outline-offset: -2px;
+  }
+
+  @media (max-width: 1440px) {
+    --icon-gap: 10px;
+    padding-inline: 12px;
+  }
 
   @media (max-width: 640px) {
     height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
+    flex-flow: row wrap;
     align-items: center;
     gap: 12px;
     padding: 12px 16px;
     border-right: 0;
-    border-bottom: 1px solid var(--landing-border);
+    border-bottom: 1px solid var(--border);
   }
 }
 
 .landing__brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 8px;
-  color: var(--landing-title);
-  text-decoration: none;
-
-  svg {
-    flex: none;
-    color: var(--ice);
-  }
-}
-
-.landing__brand-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.landing__brand-name {
-  font-size: 16px;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--text-h);
+  font-size: 17px;
+  line-height: 1.4;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.045em;
+  text-decoration: none;
   white-space: nowrap;
-}
 
-@media (max-width: 1440px) {
-  .landing__brand {
-    gap: 10px;
-    padding: 0;
+  @media (max-width: 1440px) {
+    font-size: 15px;
+    gap: 8px;
   }
-
-  .landing__brand-name {
-    font-size: 14px;
-  }
-}
-
-.landing__brand-sub {
-  font-family: var(--landing-mono);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--landing-muted);
 }
 
 .landing__nav {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 4px;
 
   a {
-    position: relative;
+    text-decoration: none;
     display: flex;
     align-items: center;
-    gap: 12px;
-    height: 46px;
-    padding: 0 14px;
-    border-radius: 5px;
-    color: var(--landing-body);
-    text-decoration: none;
+    gap: var(--icon-gap);
+    height: 45px;
+    padding-inline: var(--row-inset);
+    border-radius: 6px;
+    color: inherit;
     font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
 
     &:hover {
-      background: var(--nav-hover);
-      color: var(--landing-title);
+      background: color-mix(in srgb, var(--text) 7%, transparent);
+      color: var(--text-h);
     }
 
-    &:focus-visible {
-      outline: 2px solid var(--ice);
-      outline-offset: -2px;
-    }
+    &[aria-current='page'] {
+      background: var(--accent-bg);
+      color: var(--text-h);
+      font-weight: 700;
 
-    span:first-of-type {
-      flex: 1;
-    }
-  }
-
-  a[aria-current='page'] {
-    background: var(--nav-active);
-    color: var(--landing-title);
-    font-weight: 600;
-
-    &::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      width: 3px;
-      height: 20px;
-      background: var(--ice);
-      border-radius: 0 2px 2px 0;
-    }
-
-    svg {
-      color: var(--ice);
-    }
-  }
-
-  @media (max-width: 1440px) {
-    a {
-      height: 44px;
-      padding: 0 12px;
-      font-size: 14px;
+      svg { color: var(--ice); }
     }
   }
 
   @media (max-width: 640px) {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     flex-basis: 100%;
-    width: 100%;
-
-    a {
-      min-width: 0;
-      gap: 6px;
-      padding-inline: 8px;
-      font-size: 13px;
-    }
-
-    a svg { flex: none; }
-    a span:first-of-type { white-space: nowrap; }
+    a { min-width: 0; gap: 6px; padding-inline: 8px; font-size: 13px; }
   }
 }
 
 .landing__account {
-  display: grid;
-  gap: 14px;
   margin-top: auto;
   min-width: 0;
+
+  button {
+    font: 500 14px/1.5 var(--sans);
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    &:hover:enabled { color: var(--text-h); background: var(--code-bg); }
+    &:disabled { cursor: wait; opacity: 0.6; }
+  }
 
   @media (max-width: 640px) {
     margin-top: 0;
@@ -232,90 +190,64 @@
   }
 }
 
-.landing-account {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 6px 0;
-  border-top: 1px solid var(--landing-border);
-
-  p {
-    font-size: 13px;
-    line-height: 1.6;
-    word-break: keep-all;
-  }
-
-  @media (max-width: 640px) {
-    padding: 8px;
-    border: 0;
-    background: none;
-
-    p,
-    .landing-account__providers {
-      display: none;
-    }
-  }
-}
-
-.landing-account__login {
+.landing-theme,
+.app-theme {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--landing-border-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--landing-title);
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
+  gap: var(--icon-gap);
+  width: 100%;
+  height: 42px;
+  padding: 0 var(--row-inset);
+}
 
-  &:hover,
-  &:focus-visible {
-    border-color: var(--ice);
+.theme-switch {
+  box-sizing: border-box;
+  margin-left: auto;
+  width: 30px;
+  padding: 3px;
+  background: var(--text);
+  border-radius: 12px;
+
+  &::after {
+    content: '';
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--bg);
   }
 
-  &:focus-visible {
-    outline: 2px solid var(--ice);
-    outline-offset: 2px;
+  [aria-checked='true'] & {
+    background: var(--ice);
+    &::after { transform: translateX(12px); }
   }
 }
 
-.landing-account__providers {
-  font-size: 12px;
-  color: var(--landing-muted);
-  text-align: center;
+.landing-account,
+.landing-account-bar {
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.landing-account .landing-account__login {
+  height: 42px;
+  border: 1px solid var(--border);
+  color: var(--text-h);
+  font-weight: 600;
 }
 
 .landing-account-bar {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--landing-border);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--icon-gap);
+  padding-inline: var(--row-inset) 6px;
   line-height: 1.4;
 }
 
-.landing-account__avatar {
-  display: grid;
-  place-items: center;
-  height: 32px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ice) 16%, var(--bg));
-  color: var(--ice);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.landing-account__who {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+.landing-account__who { display: grid; gap: 2px; }
 
 .landing-account__name,
 .landing-account__provider {
@@ -325,53 +257,26 @@
 }
 
 .landing-account__name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--landing-title);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-h);
 }
 
-.landing-account__provider {
-  font-size: 12px;
-  color: var(--landing-muted);
-}
+.landing-account__provider { font-size: 13px; }
 
 .landing-account__logout {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--landing-body);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:hover:enabled {
-    background: var(--nav-hover);
-    color: var(--landing-title);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--ice);
-    outline-offset: -2px;
-  }
-
-  &:disabled {
-    cursor: wait;
-    opacity: 0.6;
-  }
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
 }
 
 .landing-account__error {
   grid-column: 1 / -1;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #f87171;
-}
-
-.landing[data-theme='light'] .landing-account__error {
-  color: #c0262d;
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 /* ── 공통 ── */
@@ -692,18 +597,11 @@
 }
 
 .landing-build__title {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-
-  > span:first-child {
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--landing-title);
-  }
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--landing-title);
 }
 
-.landing-build__state,
 .landing-build__count {
   font-size: 13px;
   color: var(--landing-muted);
@@ -784,8 +682,6 @@
 /* 좁은 화면은 각 슬롯을 카드처럼 읽는다. 열 제목은 보조 기술에 남겨 둔다. */
 @media (max-width: 900px) {
   .landing-build__bar, .landing-build__foot { padding: 18px 16px; flex-wrap: wrap; gap: 12px; }
-  .landing-build__title { flex-wrap: wrap; gap: 6px 14px; }
-  .landing-build__state { flex-basis: 100%; }
   .landing-build__row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; padding: 18px 16px; }
   .landing-build__row > span { min-width: 0; overflow-wrap: anywhere; }
   .landing-build__row > span:nth-child(1) { grid-column: 1; grid-row: 1; font-weight: 700; }

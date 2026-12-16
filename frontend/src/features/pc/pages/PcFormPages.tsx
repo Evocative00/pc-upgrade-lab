@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { navigate, paths, plannerStepPath } from '../../../lib/router.ts'
 import { pageStateStore, pcStateKey } from '../../../lib/pageState.ts'
-import { markSignedOut } from '../../auth/authStore.ts'
+import { markSignedOut, useAuth } from '../../auth/authStore.ts'
 import { clearDraftFor, clearSavedDraftFor, loadDraft, saveDraft } from '../../auth/draftBridge.ts'
 import { openLogin } from '../../auth/loginDialog.ts'
 import { PcForm } from '../components/PcForm.tsx'
@@ -45,6 +45,7 @@ async function saveOrAskLogin(request: PcRequest, pcId: number | null, save: () 
 
 export function PcNewPage() {
   const mounted = useMountedPage()
+  const auth = useAuth()
   // 로그인 왕복 후 돌아오면 새 구성 초안을 폼에 채운다. 자동으로 저장하지는 않는다.
   const [draft, setDraft] = useState(() => {
     const saved = loadDraft()
@@ -68,7 +69,9 @@ export function PcNewPage() {
       fromLogin={draft !== null}
       head={<>
         <h1>현재 PC 구성</h1>
-        <p className="muted">알고 있는 부품만 입력하세요. 로그인 없이 진단할 수 있어요.</p>
+        <p className="muted">{auth.status === 'signedOut'
+          ? '알고 있는 부품만 입력해도 로그인 없이 진단할 수 있습니다.'
+          : '사용 중인 부품을 검색하거나 모델명을 직접 입력하세요.'}</p>
       </>}
       onReset={() => {
         if (window.confirm('작성 중인 구성을 초기화할까요? 계정에 저장된 PC는 삭제되지 않습니다.')) reset()

@@ -3,7 +3,7 @@ import { navigate, paths } from '../../../lib/router.ts'
 import { pageStateStore, pcStateKey } from '../../../lib/pageState.ts'
 import { clearDraftFor } from '../../auth/draftBridge.ts'
 import { openLogin } from '../../auth/loginDialog.ts'
-import { PartStatusBadge, PartStatusLegend } from '../components/PartStatusBadge.tsx'
+import { PartStatusBadge } from '../components/PartStatusBadge.tsx'
 import { PART_TYPES } from '../partCategories.ts'
 import {
   formatCapacity,
@@ -18,7 +18,6 @@ import { resolveVram } from '../gpuVram.ts'
 import { PcViewerButton } from '../../pc-viewer/PcViewerButton.tsx'
 
 // 계정에 저장된 PC 삭제. 작성 중인 구성 초기화(폼)와 다른 동작임을 문구로 구분한다.
-// 재훈 님의 삭제 확인 모달이 준비되면 window.confirm 대신 연결한다.
 function DeletePcButton({ id, name }: { id: number; name: string }) {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +59,7 @@ function DeletePcButton({ id, name }: { id: number; name: string }) {
 
   return (
     <>
-      <button type="button" className="button button--danger button--lg" onClick={handleDelete} disabled={deleting}>
+      <button type="button" className="button button--danger" onClick={handleDelete} disabled={deleting}>
         {deleting ? '삭제 중…' : '저장된 PC 삭제'}
       </button>
       {error !== null && <p role="alert" className="error">{error}</p>}
@@ -99,17 +98,19 @@ export function PcDetailPage({ id }: { id: number }) {
     )
   }
 
+  const groups = PART_TYPES.map(info => ({ info, parts: partsOfType(pc.parts, info.type) }))
+  const missing = groups.filter(group => group.parts.length === 0).map(group => group.info.label)
+
   return (
-    <>
+    <div className="pc-detail">
       <div className="page-head">
         <div>
           <a href={paths.list()} className="back-link">
-            ← 목록
+            ← 내 PC 목록
           </a>
           <h1>{pc.name}</h1>
         </div>
         <div className="actions">
-          <DeletePcButton id={pc.id} name={pc.name} />
           <a className="button button--ghost button--lg" href={paths.edit(pc.id)}>
             PC 구성 수정
           </a>
@@ -124,36 +125,22 @@ export function PcDetailPage({ id }: { id: number }) {
           <h2>부품 구성</h2>
           <PcViewerButton parts={pc.parts} />
         </div>
-        <PartStatusLegend />
 
-        <div className="table-wrap">
-          <table className="part-table">
-            <thead>
-              <tr>
-                <th scope="col">부품</th>
-                <th scope="col">모델</th>
-                <th scope="col">수량</th>
-                <th scope="col">상태</th>
-              </tr>
-            </thead>
-            <tbody>
-              {PART_TYPES.map((info) => {
-                const parts = partsOfType(pc.parts, info.type)
-
-                if (parts.length === 0) {
-                  return (
-                    <tr key={info.type}>
-                      <th scope="row">{info.label}</th>
-                      <td className="muted">—</td>
-                      <td className="muted">—</td>
-                      <td>
-                        <PartStatusBadge status="empty" />
-                      </td>
-                    </tr>
-                  )
-                }
-
-                return parts.map((part, index) => {
+        {pc.parts.length === 0 ? (
+          <p>저장된 부품이 없습니다. ‘PC 구성 수정’에서 부품을 추가하세요.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="part-table">
+              <thead>
+                <tr>
+                  <th scope="col">부품</th>
+                  <th scope="col">모델</th>
+                  <th scope="col">수량</th>
+                  <th scope="col">입력 상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map(({ info, parts }) => parts.map((part, index) => {
                   const capacity = formatCapacity(part)
                   const otherSpecs = formatOtherSpecs(part)
 
@@ -185,12 +172,23 @@ export function PcDetailPage({ id }: { id: number }) {
                       </td>
                     </tr>
                   )
-                })
-              })}
-            </tbody>
-          </table>
-        </div>
+                }))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {pc.parts.length > 0 && missing.length > 0 && (
+          <p className="pc-detail__missing"><span>미입력 부품</span>{missing.join(' · ')}</p>
+        )}
       </section>
-    </>
+      <div className="pc-detail__footer">
+        {pc.parts.length > 0 && <details>
+          <summary>입력 상태 안내</summary>
+          <p>카탈로그 연결은 해당 제품을 찾았다는 뜻입니다. 호환성은 PC 구성 화면에서 따로 확인하세요.</p>
+          <p>제품이 연결되지 않아도 직접 입력한 이름과 자동 인식한 원문은 저장됩니다.</p>
+        </details>}
+        <DeletePcButton id={pc.id} name={pc.name} />
+      </div>
+    </div>
   )
 }
