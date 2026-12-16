@@ -181,6 +181,7 @@ function PlanResults(props: RecommendationProps & {
   const hasChanges = PLAN_OPTIONS.some(key => displayed[key].items.some(item => item.choice) || options.plans[key].items.some(item => item.choice))
   const choices = useRecoveryChoices(props, props.board, !ready)
   const { budget } = choices
+  const recovery = <RecommendationRecovery {...props} choices={choices} />
   const shown = budget?.plan ?? plan
   const notices = [...new Map(shown.items.flatMap(item => item.choice?.attributions ?? [])
     .map(entry => [entry.url, entry])).values()]
@@ -209,6 +210,7 @@ function PlanResults(props: RecommendationProps & {
         <button type="button" aria-haspopup="dialog" onClick={() => setDialog('adjust')}>
           <PlanIcon name="tune" />구성 조정</button>
       </PlanChanges>
+      {choices.pair && recovery}
       {budget ? <div className="plan-explanation">
         <strong><span aria-label="선택한 플랜">{PLAN_OPTION_LABEL[option]}</span> 플랜 · 현재 예산에서는 교체 없음</strong>
         {metric && <span>{metric.label} · 현재 {metric.before}</span>}
@@ -216,6 +218,7 @@ function PlanResults(props: RecommendationProps & {
         {budget.comparison && <p>{budget.comparison.label} · {budget.comparison.before} → {budget.comparison.after}</p>}
       </div> : <>
         {ready && (changed.length ? <PlanPerformanceChart metric={metric} metrics={metrics} onMetric={onMetric}
+          scope={choices.pair ? `${changed.map(kind => UPGRADE_PART_LABEL[kind]).join('·')}만 교체` : undefined}
           performance={assessment} targetFps={goal.targetFps} /> : <div className="plan-explanation">
           <strong>{assessment.title}</strong>{metric && <span>{metric.label} · 현재 {metric.before}</span>}
           <p>{assessment.detail}</p>
@@ -225,7 +228,7 @@ function PlanResults(props: RecommendationProps & {
         <PlanPurchaseChecks compat={compat} plan={plan} onRetry={onRetryCompatibility} onExclude={exclude} onLinkParts={onLinkParts} />
       </>}
     </section>
-    <RecommendationRecovery {...props} choices={choices} />
+    {!choices.pair && recovery}
     <details className="plan-sources">
       <summary>추천 근거와 상세 내역</summary>
       <CandidateReviewPanel state={state} />

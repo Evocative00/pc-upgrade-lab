@@ -19,6 +19,7 @@ type Props = Selection & {
   metric?: ComparisonMetric
   performance: PlanPerformance
   targetFps: number
+  scope?: string
 }
 
 function MetricValues({ metric, targetFps }: { metric: ComparisonMetric; targetFps: number }) {
@@ -57,10 +58,10 @@ function estimateBasis(metric: ComparisonMetric, key: 'before' | 'after') {
   return [frame?.reason, frame?.cpuNote].filter(Boolean).join(' ')
 }
 
-function ChartHeading({ metric, performance }: Pick<Props, 'metric' | 'performance'>) {
+function ChartHeading({ metric, performance, scope }: Pick<Props, 'metric' | 'performance' | 'scope'>) {
   const title = metric?.game ? '예상 프레임' : metric?.seconds ? '예상 소요 시간' : '예상 성능'
   const heading = <span className="plan-chart-title">
-    <b>{title}</b>
+    <b>{scope && `${scope} · `}{title}</b>
     <span className={`plan-chart-status is-${performance.tone}`}>
       {performance.tone === 'good' && <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -83,12 +84,12 @@ function ChartHeading({ metric, performance }: Pick<Props, 'metric' | 'performan
 }
 
 /** 선택한 지표의 비교와 모든 게임·프로그램의 종합 판정을 구분한다. */
-export function PlanPerformanceChart({ metric, metrics, onMetric, performance, targetFps }: Props) {
+export function PlanPerformanceChart({ metric, metrics, onMetric, performance, targetFps, scope }: Props) {
   const note = metric?.verdict === 'BELOW' ? '이 화질에서는 목표 미달'
     : metric?.verdict === 'BORDERLINE' ? '이 화질에서는 목표 경계'
       : metric?.game && !metric.verdict ? '이 화질의 목표 달성 여부 미확인' : ''
   return <section className="plan-performance-chart" aria-label="예상 성능">
-    <ChartHeading metric={metric} performance={performance} />
+    <ChartHeading metric={metric} performance={performance} scope={scope} />
     {metric && <>
       <div className="plan-chart-criterion">
         <PlanMetricPicker metric={metric} metrics={metrics} onMetric={onMetric} label="예상 성능 비교 기준" />

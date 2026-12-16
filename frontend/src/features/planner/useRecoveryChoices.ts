@@ -29,6 +29,10 @@ export function useRecoveryChoices({ state, parts, goal, excludedIds, overrides,
   const budget = hasCandidates && !plan?.items.some(item => item.choice)
     ? previews.find(item => item.kind === 'BUDGET') : undefined
   const remaining = previews.filter(item => item !== budget)
-  return { reset, advice, alternative, budget, remaining, replacesCustom: !!displayed?.BALANCED.custom }
+  // 이미 교체안이 있을 때만 두 대안을 함께 올린다. 교체안이 없으면 증액은 본문에서 안내한다.
+  const keep = remaining.find(item => item.kind === 'GOAL' && item.totalKrw === 0)
+  const increase = remaining.find(item => item.kind === 'BUDGET')
+  const pair = keep && increase && remaining.length === 2 ? { keep, increase } : null
+  return { reset, advice, alternative, budget, remaining, pair, replacesCustom: !!displayed?.BALANCED.custom }
 }
 export type RecoveryChoices = ReturnType<typeof useRecoveryChoices>
