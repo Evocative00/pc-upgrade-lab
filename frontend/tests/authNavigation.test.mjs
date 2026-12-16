@@ -325,6 +325,77 @@ test('회원 PC 편집 초안은 원래 PC ID를 유지하고 로그인 이동�
   assert.equal(bridge.loadDraft().pcId, 17)
 })
 
+test('공통 메뉴는 전체 이름과 로그인 수단을 한 번 표시하고 스위치 상태와 현재 위치를 알린다', async () => {
+  const user = { id: 1, name: ' 고은하 ', email: null, provider: 'google' }
+  const h = harness({ user })
+  const { LandingAccount } = h.load('features/landing/LandingAccount.tsx')
+  const { LandingTabs, ThemeControl } = h.load('features/landing/LandingPage.tsx')
+  const account = () => elements(h.render(LandingAccount).tree)
+  assert.ok(!account().some(e => e.type === 'button'))
+  await h.load('features/auth/authStore.ts').refreshAuth()
+  const labels = account().filter(e => e.type === 'span' && typeof e.props.children === 'string')
+  assert.deepEqual(labels.map(e => e.props.children), ['고은하', 'Google 계정'])
+  assert.ok(account().some(e => e.type === 'button' && e.props['aria-label'] === '로그아웃'))
+  const tabs = h.render(LandingTabs, { current: 'upgrade' }).tree
+  const selected = elements(tabs).filter(e => e.props?.['aria-current'] === 'page')
+  assert.deepEqual(selected.map(e => e.props.href), ['#/upgrade'])
+  for (const theme of ['dark', 'light']) {
+    const toggle = h.render(ThemeControl, { theme }).tree
+    assert.equal(toggle.props.role, 'switch')
+    assert.equal(toggle.props['aria-checked'], theme === 'dark')
+  }
+})
+
+test('PC 상세는 실제 입력한 부품의 행과 수량을 보존하고 비어 있는 종류만 모아 표시한다', async () => {
+  const ram = { type: 'RAM', displayName: 'DDR4', rawName: null, quantity: 2, source: 'MANUAL',
+    matchStatus: 'UNMATCHED', catalogProductId: null, specs: { capacityBytes: 8589934592 } }
+  const h = harness({ detail: { id: 17, name: 'PC', parts: [ram, { ...ram, quantity: 1 }],
+    createdAt: '2026-10-30', updatedAt: '2026-10-30' } })
+  const { PcDetailPage } = h.load('features/pc/pages/PcDetailPage.tsx')
+  const { owner } = h.render(PcDetailPage, { id: 17 })
+  await nextTurn()
+  const { tree } = h.render(PcDetailPage, { id: 17 }, owner)
+  const rows = elements(find(tree, e => e.type === 'tbody')).filter(e => e.type === 'tr')
+  assert.deepEqual(rows.map(row => row.props.children[2].props.children), [2, 1])
+  const missing = find(tree, e => e.props?.className === 'pc-detail__missing').props.children[1]
+  assert.match(missing, /CPU.*메인보드.*그래픽카드/)
+  assert.doesNotMatch(missing, /RAM/)
+})
+
+test('로그인 취소 후 초안이 없으면 저장 실패 문구 없이 비회원 PC 구성으로 연결한다', async () => {
+  const h = harness()
+  const { LoginFailurePage } = h.load('features/auth/pages/LoginPages.tsx')
+  h.window.location.hash = '#/login/failure?reason=cancelled'
+  const page = h.render(LoginFailurePage, { reason: 'cancelled' })
+  const message = find(page.tree, e => e.props?.role === 'alert')
+  assert.doesNotMatch(message.props.children.join(''), /저장되지/)
+  const retry = find(page.tree, e => e.type?.name === 'LoginRetryLinks')
+  const links = h.render(retry.type, retry.props)
+  const formLink = (root) => {
+    const link = find(root.tree, e => e.type?.name === 'ReturnToForm')
+    return h.render(link.type, link.props).tree
+  }
+  assert.equal(formLink(links).props.href, '#/pcs/new')
+  find(links.tree, e => e.type === 'button').props.onClick()
+  const app = h.render(h.load('App.tsx').default)
+  const dialog = await renderLoginDialog(h, app)
+  assert.equal(formLink(dialog).props.href, '#/pcs/new')
+})
+
+test('로그인 결과의 공통 메뉴는 탭을 강조하지 않고 로그아웃 성공 후 내 PC로 돌아간다', async () => {
+  const h = harness({ user: { id: 1, name: '회원 A', email: null, provider: 'google' }, logoutStatus: 204 })
+  h.window.location.hash = '#/login/failure?reason=cancelled'
+  const app = h.render(h.load('App.tsx').default)
+  await nextTurn()
+  const tabs = find(app.tree, e => e.type?.name === 'LandingTabs')
+  const sidebar = h.render(tabs.type, tabs.props)
+  assert.ok(!elements(sidebar.tree).some(e => e.props?.['aria-current']))
+  const account = find(sidebar.tree, e => e.type?.name === 'LandingAccount')
+  const section = h.render(account.type, account.props)
+  await find(section.tree, e => e.props?.['aria-label'] === '로그아웃').props.onClick()
+  assert.equal(h.window.location.hash, '#/pcs')
+})
+
 test('탭 바 로그아웃 실패는 오류를 표시하고 회원과 현재 화면을 유지한다', async () => {
   const user = { id: 1, name: '회원 A', email: null, provider: 'google' }
   const h = harness({ user, logoutStatus: 500 })

@@ -74,9 +74,8 @@ export function providerLabel(provider: string): string {
   return `${providerNames[provider.toLowerCase()] ?? provider} 계정`
 }
 
-// 아바타에 넣을 이름 첫 글자. 이름이 비어 있으면 물음표.
-export function nameInitial(name: string): string {
-  return Array.from(name.trim())[0] ?? '?'
+export function accountName(name: string): string {
+  return name.trim() || '내 계정'
 }
 
 // 홈과 PC 화면에서 함께 쓰는 테마. 저장하지 못하면 다크로 시작한다.

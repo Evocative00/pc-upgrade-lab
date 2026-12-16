@@ -70,6 +70,17 @@
   --danger: #f87171;
 }
 
+/* 탭 아이콘과 같은 실루엣을 쓰고 앱 안에서는 선택한 테마를 따른다. */
+.lab-mark {
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: var(--ice);
+  mask: url('/favicon.svg') center / contain no-repeat;
+  vertical-align: middle;
+}
+
 #root {
   width: 1024px;
   max-width: 100%;

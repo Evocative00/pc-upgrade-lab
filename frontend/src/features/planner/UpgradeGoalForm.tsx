@@ -174,7 +174,7 @@ function GoalFields({ parts, goal, onChange, budgetText, onBudgetTextChange, gam
       </div>}
       {goal.purpose !== null && goal.purpose !== 'GAME' && <div className="planner-reveal" aria-label="작업 목표">
         {goal.purpose === 'OFFICE' && <p className="planner-warning" role="status">
-          사무·학업 전용 진단은 준비 중입니다. 예산에 맞는 CPU와 그래픽카드만 비교할 수 있습니다.
+          사무·학업은 예산에 맞는 CPU와 그래픽카드를 비교합니다. 프로그램별 실행 속도는 추정하지 않습니다.
         </p>}
         <h3>주로 사용하는 프로그램·작업 <small>최대 3개</small></h3>
         <div className="planner-chip-list">
@@ -239,9 +239,12 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
   const [gameInput, setGameInput] = usePageState(`${stateKey}gameInput`, '', isString)
   const validBudget = isBudgetInRange(Number(budgetText))
   const canContinue = validBudget && goalIsReady(goal)
-  const pcSummary = parts.slice(0, 5)
+  const pcSummary = parts.map((part, index) => <div key={`${index}-${part.type}`}>
+    <dt>{getPartTypeInfo(part.type).label}</dt>
+    <dd>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</dd>
+  </div>)
   return <div className="planner-shell">
-    <PlannerStepper current={2} choosePcHref={choosePcHref} canGo={(step) => step === 1 || canContinue}
+    <PlannerStepper current={2} budgetOnly={goal.purpose === 'OFFICE'} choosePcHref={choosePcHref} canGo={(step) => step === 1 || canContinue}
       onGo={(step) => step === 1 ? onBack() : step === 3 || step === 4 ? onStep(step) : undefined} />
     <header className="planner-heading"><h1>예산과 사용 목적</h1></header>
     <div className="planner-layout">
@@ -252,15 +255,18 @@ export function UpgradeGoalForm({ stateKey, pcName, parts, goal, budgetText, onB
         <dl><div><dt>예산</dt><dd className="planner-budget-total">{validBudget ? `₩${goal.budgetWon.toLocaleString('ko-KR')}` : '입력 확인 필요'}</dd></div>
           <div><dt>목표</dt><dd>{goal.purpose ? goalSummary(goal) : '사용 목적 미선택'}</dd></div></dl>
         <button type="button" className="button button--primary button--lg" disabled={!canContinue}
-          onClick={onNext}>진단 결과 보기 →</button>
-        <hr /><h3>{pcName.trim() || '이름 없는 PC'}</h3>
-        {pcSummary.length > 0 ? <dl>{pcSummary.map((part, index) => <div key={`${index}-${part.type}`}>
-          <dt>{getPartTypeInfo(part.type).label}</dt>
-          <dd>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</dd>
-        </div>)}</dl>
+          onClick={onNext}>{goal.purpose === 'OFFICE' ? '비교 기준 보기 →' : '진단 결과 보기 →'}</button>
+        <hr />
+        <div className="planner-aside__pc">
+          <h3>{pcName.trim() || '이름 없는 PC'}</h3>
+          <button type="button" className="link-button" onClick={onBack}>구성 수정</button>
+        </div>
+        {pcSummary.length > 0 ? <dl>{pcSummary.slice(0, 5)}</dl>
           : <p className="planner-warning">부품을 먼저 불러오거나 입력해 주세요.</p>}
-        {parts.length > 5 && <p className="muted">외 {parts.length - 5}개 부품</p>}
-        <button type="button" className="link-button" onClick={onBack}>기존 구성 수정하기</button>
+        {pcSummary.length > 5 && <details className="planner-aside__more">
+          <summary>나머지 부품 {pcSummary.length - 5}개</summary>
+          <dl>{pcSummary.slice(5)}</dl>
+        </details>}
       </aside>
     </div>
   </div>

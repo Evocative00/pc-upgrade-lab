@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
-import { PcMark } from '../../../components/PcMark.tsx'
 import { paths, type LoginFailureReason } from '../../../lib/router.ts'
 import { authClient, loginUrl, type AuthProvider } from '../authClient.ts'
 import { SocialLoginButton } from '../components/SocialLoginButton.tsx'
@@ -27,7 +26,7 @@ function DraftSummary({ draft }: { draft: PcDraft | null }) {
 }
 
 // 작성 화면을 유지한 채 로그인 방법을 고른다. 소셜 로그인으로 나갈 때만 최신 초안을 보관한다.
-export function LoginDialog({ onDismiss }: { onDismiss: () => void }) {
+export function LoginDialog({ onDismiss, fromResult = false }: { onDismiss: () => void; fromResult?: boolean }) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState(() => loadDraft())
@@ -81,8 +80,8 @@ export function LoginDialog({ onDismiss }: { onDismiss: () => void }) {
         </svg>
       </button>
       <div className="login-card__heading">
-        <h2 id={titleId}><PcMark />로그인</h2>
-        <p>PC 구성을 계정에 저장하고 다시 불러올 수 있습니다.</p>
+        <h2 id={titleId}><span className="lab-mark" aria-hidden="true" />로그인</h2>
+        <p>저장한 PC를 불러오거나 새 구성을 저장할 수 있습니다.</p>
       </div>
       <DraftSummary draft={draft} />
       <div className="login-card__providers" role="group" aria-label="소셜 계정으로 로그인">
@@ -93,8 +92,9 @@ export function LoginDialog({ onDismiss }: { onDismiss: () => void }) {
       {error !== null && <p className="login-card__error error" role="alert">{error}</p>}
       <p className="login-card__first-visit">처음 로그인하면 계정이 자동으로 만들어집니다.</p>
       <div className="login-card__guest">
-        <p>부품 검색과 진단은 로그인 없이 이용할 수 있습니다.</p>
-        <button type="button" className="login-card__continue link-button" onClick={onDismiss}>로그인 없이 계속하기</button>
+        {fromResult
+          ? <ReturnToForm draft={draft} onClick={onDismiss} className="login-card__continue link-button" />
+          : <button type="button" className="login-card__continue link-button" onClick={onDismiss}>로그인 없이 계속하기</button>}
       </div>
     </dialog>
   )
@@ -111,9 +111,7 @@ export function LoginSuccessPage() {
       if (ignore) return
       if (state.status === 'signedIn') {
         const draft = loadDraft()
-        setMessage(draft === null
-          ? `${state.user.name} 님, 로그인되었습니다.`
-          : `${state.user.name} 님, 로그인되었습니다. 작성 중이던 구성을 불러옵니다.`)
+        setMessage(draft === null ? '내 PC 목록으로 이동합니다.' : '작성 중이던 구성을 불러옵니다.')
         // 초안은 폼에 채워 보여 주기만 한다. 저장은 사용자가 저장 버튼을 눌러야 한다.
         window.location.replace(draftReturnPath(draft))
       } else {
@@ -128,7 +126,6 @@ export function LoginSuccessPage() {
 
   return (
     <section className="login-card login-card--result">
-      <div className="login-card__mark"><PcMark /></div>
       <h1>로그인 확인</h1>
       <p role="status">{message}</p>
       {failed && <LoginRetryLinks draft={loadDraft()} />}
@@ -141,25 +138,29 @@ export function LoginFailurePage({ reason }: { reason: LoginFailureReason }) {
 
   return (
     <section className="login-card login-card--result">
-      <div className="login-card__mark"><PcMark /></div>
       <h1>{reason === 'cancelled' ? '로그인을 취소했습니다' : '로그인하지 못했습니다'}</h1>
       <p role="alert">
-        {reason === 'cancelled'
-          ? '계정에 저장되지 않았습니다.'
-          : '로그인 중 문제가 발생해 계정에 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.'}
-        {draft !== null && ' 작성 중인 구성은 그대로 남아 있습니다.'}
+        {reason !== 'cancelled' && '잠시 후 다시 로그인해 주세요. '}
+        {draft === null
+          ? '로그인 없이도 부품을 검색하고 PC를 진단할 수 있습니다.'
+          : '작성 중인 구성은 이 탭에 남아 있습니다. 계정에는 저장되지 않았습니다.'}
       </p>
       <LoginRetryLinks draft={draft} />
     </section>
   )
 }
 
+// 재시도 화면에서 비회원의 빈 목록으로 되돌아가는 대신 구성을 이어 갈 수 있게 한다.
+function ReturnToForm({ draft, className, onClick }: { draft: PcDraft | null; className: string; onClick?: () => void }) {
+  return <a className={className} href={draft === null ? paths.new() : draftReturnPath(draft)} onClick={onClick}>
+    {draft === null ? 'PC 구성하기' : '작성 화면으로 돌아가기'}
+  </a>
+}
+
 function LoginRetryLinks({ draft }: { draft: PcDraft | null }) {
   return (
     <div className="actions">
-      <a className="button button--ghost" href={draftReturnPath(draft)}>
-        {draft === null ? '목록으로' : '작성 화면으로 돌아가기'}
-      </a>
+      <ReturnToForm draft={draft} className="button button--ghost" />
       <button type="button" className="button button--primary" onClick={openLogin}>
         다시 로그인
       </button>

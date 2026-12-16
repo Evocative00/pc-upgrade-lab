@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bootTimeline, finalBootLines, hasSeenBoot, markBootSeen, progressCells, progressLine } from '../src/features/landing/bootScript.ts'
 import { assembleSequence } from '../src/features/landing/landingAnimation.ts'
-import { assemblyStepAt, heroCopyAt, assemblyChapters, nameInitial, providerLabel, virtualBuildSlots } from '../src/features/landing/landingContent.ts'
+import { assemblyStepAt, heroCopyAt, assemblyChapters, accountName, providerLabel, virtualBuildSlots } from '../src/features/landing/landingContent.ts'
 
 const lineText = (line: { tag: string; text: string; fill: string; empty: string; post: string }) => line.tag + line.text + line.fill + line.empty + line.post
 
@@ -86,8 +86,8 @@ test('회원 표시와 가상 조립 예시는 확인이 필요한 규격과 검
   assert.equal(providerLabel('google'), 'Google 계정')
   assert.equal(providerLabel('KAKAO'), '카카오 계정')
   assert.equal(providerLabel('github'), 'github 계정')
-  assert.equal(nameInitial(' 김민준'), '김')
-  assert.equal(nameInitial(''), '?')
+  assert.equal(accountName(' 김민준 '), '김민준')
+  assert.equal(accountName('  '), '내 계정')
   assert.deepEqual(virtualBuildSlots.filter((row) => row.status === 'needs-check').map((row) => row.slot), ['파워'])
   assert.deepEqual(virtualBuildSlots.filter((row) => row.action === '교체').map((row) => row.slot), ['그래픽카드'])
   assert.equal(virtualBuildSlots.find(row => row.slot === '파워')?.action, '재검토')

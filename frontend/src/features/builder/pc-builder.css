@@ -82,14 +82,14 @@
   .muted { font-size: 13px; }
 }
 
-.builder-card__head, .builder__view-head {
+.builder__view-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 
-.builder-card__tag, .builder__view-head span {
+.builder__view-head span {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -115,10 +115,27 @@
     gap: 0;
   }
 
-  .legend {
-    margin: 8px 0 0;
+  .panel__head {
+    align-items: flex-start;
     padding-bottom: 12px;
     border-bottom: 1px solid var(--border);
+  }
+
+  .builder__status {
+    flex: 1;
+    min-width: 0;
+    summary {
+      width: fit-content;
+      margin-left: auto;
+      line-height: 24px;
+      cursor: pointer;
+      &:hover { color: var(--accent); }
+    }
+  }
+
+  .legend {
+    margin: 8px 0 0;
+    justify-content: flex-end;
     gap: 4px 14px;
   }
 
@@ -132,6 +149,7 @@
   .part-group:last-child { padding-bottom: 0; }
   .part-row { gap: 6px; }
   .part-row__icon { color: var(--text); }
+  .part-row__label + .part-row__action--remove { margin-left: auto; }
   .part-row:focus-within :is(.part-row__label, .part-row__icon) { color: var(--accent); }
 
   /* 검색 버튼과 직접 입력란을 같은 조작 단위로 묶는다. */
@@ -169,7 +187,7 @@
   gap: 12px;
   min-width: 0;
 
-  > .muted { padding: 0 2px; }
+  .builder__diagram-note { padding: 0 2px; }
 }
 
 .builder__view-head { padding: 17px 2px 0; }
@@ -338,7 +356,7 @@
     gap: 6px;
     font-size: 12px;
 
-    /* 상태 점: 왼쪽 범례 칩과 같은 색 */
+    /* 입력 상태 안내와 같은 색을 쓴다. */
     &::before {
       content: '';
       flex: none;

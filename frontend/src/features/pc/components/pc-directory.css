@@ -12,8 +12,7 @@
   container-type: inline-size;
 }
 
-.pc-directory__header { margin-bottom: 32px; }
-.pc-directory__header p { margin-top: 8px; }
+.pc-directory__header { margin-bottom: 24px; }
 .pc-directory__header .button { gap: 8px; }
 
 .pc-directory__list {
@@ -82,6 +81,23 @@
 .pc-directory__notice button { margin-top: 12px; }
 .pc-directory__total, .pc-directory__pager { margin-top: 16px; font-size: 13px; }
 .pc-directory__pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* 플랜에서는 날짜를 비교하는 표 대신 PC 이름과 다음 행동을 한 줄에 둔다. */
+.pc-directory[data-mode='upgrade'] {
+  max-width: 880px;
+  margin-top: clamp(8px, 6vh, 64px);
+
+  .pc-directory__list { border-top: 1px solid var(--border); }
+  .pc-directory__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 16px;
+    padding: 20px 16px;
+  }
+  .pc-directory__name { font-size: 17px; }
+  .pc-directory__date { padding-left: 38px; }
+  .pc-directory__date .visually-hidden { position: static; width: auto; height: auto; clip-path: none; }
+  .pc-directory__action { grid-area: 1 / 2 / 3; }
+}
 
 @container (max-width: 740px) {
   .pc-directory__columns { display: none; }

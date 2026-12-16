@@ -237,18 +237,21 @@ export function PcForm({ initial, pcId = null, submitLabel, onSubmit, onCancel, 
 
   const filledTypes = PART_TYPES.filter((info) =>
     partsOfType(drafts, info.type).some((draft) => getPartStatus(draft) !== 'empty')).length
+  const partCount = <>입력한 부품 {filledTypes}종{unlinkedCount > 0 && ` · 미연결 ${unlinkedCount}`}</>
 
   // 구성 화면에서는 이 입력란이 케이스 그림 왼쪽(부품 선택 칸 자리)에 들어간다.
   const partsPanel = (
     <section className="panel">
       <div className="panel__head">
         <h2>부품 입력</h2>
-        <span className="panel__count">
-          입력한 부품 {filledTypes}종
-          {unlinkedCount > 0 && ` · 미연결 ${unlinkedCount}`}
-        </span>
+        {visual ? filledTypes > 0 && (
+          <details className="builder__status">
+            <summary className="panel__count">{partCount}<span className="visually-hidden"> · 입력 상태 안내</span></summary>
+            <PartStatusLegend />
+          </details>
+        ) : <span className="panel__count">{partCount}</span>}
       </div>
-      <PartStatusLegend />
+      {!visual && <PartStatusLegend />}
 
       {PART_TYPES.map((info) => {
         const rows = partsOfType(drafts, info.type)

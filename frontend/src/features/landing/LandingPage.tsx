@@ -65,7 +65,7 @@ function HeroCopy({ percent, scrollAssembly, playbackState }: AssemblyCopyProps)
     <div className="hero-copy">
       <div className="hero-copy__intro" aria-hidden={finished} style={{ '--reveal': Number(copy.phase === 'intro') } as CSSProperties}>
         <h1 className="hero-copy__intro-title">내 PC, 어디부터<br />업그레이드할까?</h1>
-        <p className="hero-copy__intro-lead">지금 쓰는 부품을 기준으로 예산 안에서<br />바꿀 부품과 예상 성능을 비교해 보세요.</p>
+        <p className="hero-copy__intro-lead">예산과 사용 목적에 맞는 부품을 찾고<br />교체 전후의 예상 성능을 비교하세요.</p>
       </div>
       <div className="hero-copy__progress" aria-hidden="true" style={{ '--reveal': Number(copy.phase === 'progress'), '--fill': copy.percent / 100 } as CSSProperties}>
         <p className="hero-copy__meter"><span>조립</span><span>{copy.percent}%</span></p>
@@ -91,29 +91,29 @@ function HeroCopy({ percent, scrollAssembly, playbackState }: AssemblyCopyProps)
   )
 }
 
-// 왼쪽 탭 바. 랜딩과 PC 구성 화면이 같이 쓴다. current는 현재 화면의 탭이다.
-export function LandingTabs({ current, children }: { current: 'home' | 'new' | 'list' | 'upgrade'; children?: ReactNode }) {
+export function LandingTabs({ current, onLoggedOut, children }: {
+  current: 'home' | 'new' | 'list' | 'upgrade' | null
+  onLoggedOut?: () => void
+  children?: ReactNode
+}) {
   const page = (tab: typeof current) => (tab === current ? 'page' : undefined)
   return (
     <aside className="landing__tabs">
       <a href={paths.home()} className="landing__brand">
-        <PcMark size={32} />
-        <span className="landing__brand-text">
-          <span className="landing__brand-name">PC 업그레이드 실험실</span>
-          <span className="landing__brand-sub">UPGRADE LAB</span>
-        </span>
+        <span className="lab-mark" aria-hidden="true" />
+        <span>PC 업그레이드 실험실</span>
       </a>
       <nav className="landing__nav" aria-label="주요 메뉴">
         <a href={paths.home()} aria-current={page('home')}>
-          <Icon><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></Icon>
+          <Icon><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></Icon>
           <span>홈</span>
         </a>
         <a href={paths.new()} aria-current={page('new')}>
-          <Icon><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="8" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /><path d="M17 13v8M13 17h8" /></Icon>
+          <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 8h18M12 11v7m-3.5-3.5h7" /></Icon>
           <span>PC 구성하기</span>
         </a>
         <a href={paths.list()} aria-current={page('list')}>
-          <Icon><rect x="6" y="2.5" width="12" height="19" rx="2" /><circle cx="12" cy="9" r="3" /><path d="M9.5 17h5" /></Icon>
+          <PcMark />
           <span>내 PC</span>
         </a>
         <a href={paths.upgrade()} aria-current={page('upgrade')}>
@@ -123,7 +123,7 @@ export function LandingTabs({ current, children }: { current: 'home' | 'new' | '
       </nav>
       <div className="landing__account">
         {children}
-        <LandingAccount />
+        <LandingAccount onLoggedOut={onLoggedOut} />
       </div>
     </aside>
   )
@@ -132,13 +132,10 @@ export function LandingTabs({ current, children }: { current: 'home' | 'new' | '
 export function ThemeControl({ theme, onClick, className }: {
   theme: LandingTheme; onClick: () => void; className: string
 }) {
-  return <button type="button" className={className} onClick={onClick}>
-    <Icon size={18}>
-      {theme === 'dark'
-        ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>
-        : <path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z" />}
-    </Icon>
-    {theme === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환'}
+  return <button type="button" role="switch" aria-checked={theme === 'dark'} className={className} onClick={onClick}>
+    <Icon><path d="M20.5 14A9 9 0 0 1 10 3.5a8.6 8.6 0 1 0 10.5 10.5Z" /></Icon>
+    다크 모드
+    <span className="theme-switch" aria-hidden="true" />
   </button>
 }
 
@@ -155,7 +152,7 @@ export function LandingPage({ theme, toggleTheme }: { theme: LandingTheme; toggl
       <main className="landing__main">
         {compact ? (
           <section className="hero-compact">
-            <h1 className="hero-copy__title">조립은 편하게,<br />정보는 확실하게</h1>
+            <h1 className="hero-copy__title">내 PC, 어디부터<br />업그레이드할까?</h1>
             <DiagnosisLink />
           </section>
         ) : (
@@ -167,16 +164,13 @@ export function LandingPage({ theme, toggleTheme }: { theme: LandingTheme; toggl
             <div className="landing-build__head">
               <div className="landing-heading">
                 <h2>그래픽카드를 바꾸면 파워도 바꿔야 할까?</h2>
-                <p className="landing-heading__lead">아래 예시에서 새 그래픽카드는 케이스에 들어가지만, 기존 650W 파워는 권장 용량에 못 미칩니다.</p>
+                <p className="landing-heading__lead">이 구성은 그래픽카드가 케이스에 들어가지만, 기존 파워는 권장 용량보다 100W 부족합니다.</p>
               </div>
             </div>
 
             <div className="landing-build">
               <div className="landing-build__bar">
-                <div className="landing-build__title">
-                  <span>예시 구성</span>
-                  <span className="landing-build__state">호환성 검사</span>
-                </div>
+                <div className="landing-build__title">호환성 검사 예시</div>
                 <span className="landing-mono landing-build__count">{virtualBuildSlots.length}개 부품</span>
               </div>
               <div role="table" aria-label="가상 조립 예시">

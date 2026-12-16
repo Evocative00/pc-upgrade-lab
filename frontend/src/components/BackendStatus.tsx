@@ -5,7 +5,7 @@ type HealthResponse = {
   service: string
 }
 
-// 초기 환경설정 때 만든 백엔드 연결 확인 기능. 하단에 작게 둔다.
+// Vite 개발 서버에서 ?debug로 연 경우에만 연결 확인 도구를 표시한다.
 export function BackendStatus() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('아직 연결을 확인하지 않았습니다.')
@@ -53,7 +53,7 @@ export function BackendStatus() {
     }
   }
 
-  if (!import.meta.env.DEV) return null
+  if (!import.meta.env.DEV || !new URLSearchParams(window.location.search).has('debug')) return null
 
   return (
     <details className="backend-status app-footer">

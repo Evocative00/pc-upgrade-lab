@@ -1,46 +1,3 @@
-/* 머리말은 검은 바탕에 흰 글자 (블랙&화이트 시안) */
-.app-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border);
-  background: #111;
-  color: #e5e5e5;
-
-  a,
-  .link-button {
-    color: #fff;
-  }
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.app-nav {
-  display: flex;
-  gap: 16px;
-  font-size: 15px;
-
-  a {
-    text-decoration: none;
-  }
-}
-
-.auth-status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 14px;
-}
-
-.app-title {
-  font-family: var(--mono);
-  font-weight: 700;
-  color: #fff;
-  text-decoration: none;
-}
-
 .app-main {
   flex: 1;
   padding: 24px;
@@ -172,6 +129,8 @@
 
 .button--danger {
   color: var(--danger);
+  background: transparent;
+  border-color: transparent;
   &:hover:not(:disabled, .button--primary) {
     color: var(--danger);
     border-color: var(--danger);
@@ -252,7 +211,38 @@
 .legend__chip--auto::before { background: var(--detected); }
 .legend__chip--manual::before { background: var(--manual); }
 
-/* 상세 */
+/* 저장된 PC의 표와 목록은 같은 폭으로 맞춘다. */
+.pc-detail {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.pc-detail__missing {
+  display: flex;
+  gap: 16px;
+  padding: 6px 8px 0;
+  font-size: 14px;
+  word-break: keep-all;
+
+  span { flex: 0 0 120px; }
+}
+
+.pc-detail__footer {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: -8px;
+  font-size: 14px;
+  summary { cursor: pointer; }
+  details[open] summary { margin-bottom: 8px; }
+  button { margin-left: auto; }
+}
+
 .part-table {
   width: 100%;
   border-collapse: collapse;
@@ -270,6 +260,28 @@
     font-size: 13px;
     font-weight: 500;
   }
+
+  .badge {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.5;
+    &::before {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin: 0 8px 2px 0;
+      background: var(--manual);
+    }
+  }
+
+  .badge--linked::before { background: var(--linked); }
+  .badge--auto::before { background: var(--detected); }
+  .badge--model::before { background: transparent; box-shadow: inset 0 0 0 1px var(--detected); }
 
   tbody th {
     color: var(--text-h);
@@ -627,39 +639,16 @@ ul.error {
   letter-spacing: -0.035em;
 }
 
-/* PC 구성·업그레이드 플랜·PC 수정 화면의 왼쪽 탭 바. 폭·글자·간격은 랜딩과 같다(landing.css의 화면 폭 규칙을 그대로 따른다). */
-/* 탭 바 모양은 landing.css를 그대로 쓰고, .landing에만 있는 색 변수를 이 화면 색(밝은·어두운)에 맞춰 둔다. */
+/* 공통 메뉴의 화면 내 위치만 지정한다. 모양은 landing.css에서 관리한다. */
 .app-side-nav {
-  --card: var(--surface);
-  --landing-border: var(--border);
-  --landing-border-strong: color-mix(in srgb, var(--text) 20%, var(--border));
-  --landing-title: var(--text-h);
-  --landing-body: var(--text);
-  --landing-muted: var(--text);
-  --nav-active: var(--accent-bg);
-  --nav-hover: var(--code-bg);
-  --landing-mono: var(--mono);
-
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--side-nav-width);
   z-index: 3;
-  font-family: var(--sans);
-
-  .landing__tabs { overflow-y: auto; }
 
   @media (max-width: 640px) {
     position: static;
     width: auto;
-  }
-
-  /* 메뉴 이름이 두 줄로 꺾이지 않게 한다. */
-  .landing__nav span {
-    white-space: nowrap;
-  }
-
-  .landing__nav svg {
-    flex: none;
   }
 
   @media (max-width: 360px) {
@@ -788,23 +777,6 @@ ul.error {
   strong {
     color: var(--text-h);
   }
-}
-
-.landing-theme,
-.app-theme {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 14px;
-  font: 500 14px/1.5 var(--sans);
-  color: var(--text);
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-
-  &:hover { color: var(--text-h); background: var(--nav-hover); }
 }
 
 .page-head { align-items: center; }
