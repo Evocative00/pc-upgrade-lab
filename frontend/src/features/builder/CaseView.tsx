@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { chipLabel, slotInfo, type PickTarget, type RamModuleView, type SlotId } from './buildSlots.ts'
+import { GPU_BOX, type GpuDiagram } from './gpuDiagram.ts'
 
 type Box = { x: number; y: number; w: number; h: number }
 // fadeKey가 바뀐 자리만 다시 그려지고 페이드가 걸린다.
@@ -7,6 +8,7 @@ export type SlotView = { name: string; fadeKey: string }
 type Props = {
   slots: Partial<Record<SlotId, SlotView>>
   ramModules: RamModuleView[]
+  gpu?: GpuDiagram
   active: PickTarget | null
   onPick: (slot: SlotId, index?: number) => void
 }
@@ -97,12 +99,26 @@ function Slot({ id, label = slotInfo(id).label, part, active, onPick, empty, fil
   )
 }
 
-const GPU_FANS = [140, 240, 340]
+function GraphicsCard({ name, gpu }: { name: string; gpu?: GpuDiagram }) {
+  const width = gpu?.width ?? GPU_BOX.w
+  return <g transform={`translate(${GPU_BOX.x} ${GPU_BOX.y})`}>
+    <FilledBox x={0} y={0} w={width} h={GPU_BOX.h} rx={8} />
+    {gpu ? <>
+      <path d={`M12 36 H${width - 12}`} stroke={COLOR.fan} strokeWidth={46} strokeDasharray="2 3" />
+      {gpu.fanCenters.map(cx => <Fan key={cx} x={cx} y={36} radius={gpu.radius} />)}
+    </> : <>
+      <path d="M28 36 H116 M188 36 H276" stroke={COLOR.fan} strokeWidth={32} strokeDasharray="3 4" />
+      <text x={width / 2} y={36} className="case-slot__sub">GPU</text>
+    </>}
+    <Lines x={width / 2} y={81} lines={[name]} size={12} max={Math.floor((width - 12) / 12)} />
+  </g>
+}
+
 // 쉬라우드 칸: 파워(작게) | 저장장치 1 | 저장장치 2. 그림 비율은 원래 그림(360×518)과 같다.
 const PSU_BOX = { x: 84, y: 468, w: 96, h: 88 }
 const STORAGE_BOXES = { SSD: { x: 192, y: 468, w: 96, h: 88 }, HDD: { x: 300, y: 468, w: 96, h: 88 } } as const
 
-export function CaseView({ slots, ramModules, active, onPick }: Props) {
+export function CaseView({ slots, ramModules, gpu, active, onPick }: Props) {
   const slot = (id: SlotId) => ({ id, part: slots[id], active: active?.slot === id, onPick })
   const activeRam = active?.slot === 'RAM'
     ? active.diagramIndex ?? ramModules.findIndex(module => module.draftKey === active.draftKey) : -1
@@ -189,13 +205,9 @@ export function CaseView({ slots, ramModules, active, onPick }: Props) {
           </>} />
       })}
 
-      <Slot {...slot('GPU')}
-        empty={<EmptyBox x={88} y={298} w={304} h={96} text="그래픽카드" sub="PCIE X16" />}
-        filled={(part) => <>
-          <FilledBox x={88} y={298} w={304} h={96} rx={8} />
-          {GPU_FANS.map((cx) => <Fan key={cx} x={cx} y={336} radius={27} />)}
-          <Lines x={240} y={381} lines={[part.name]} size={12} />
-        </>} />
+      <Slot {...slot('GPU')} label={gpu ? `그래픽카드 · 팬 ${gpu.fanCenters.length}개` : undefined}
+        empty={<EmptyBox {...GPU_BOX} text="그래픽카드" sub="PCIE X16" />}
+        filled={part => <GraphicsCard name={part.name} gpu={gpu} />} />
 
       <Slot {...slot('PSU')}
         empty={<EmptyBox {...PSU_BOX} text="파워" />}
