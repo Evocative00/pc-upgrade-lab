@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { PriceHistorySeries, PriceInsight } from '../src/features/catalog/priceInsightClient.ts'
 import {
-  chartGeometry, formatChangeRate, formatKst, insightOffer, priceAssessment, reasonText, saleConfigurationLabel,
+  chartGeometry, formatChangeRate, formatKst, formatPriceRange, insightOffer, priceAssessment, priceHistoryView,
+  reasonText, saleConfigurationLabel,
 } from '../src/features/catalog/priceInsightPresentation.ts'
 
 function series(externalId: string, points: [string, number][], saleUnit: 'PRODUCT' | 'RAM_KIT' = 'PRODUCT'): PriceHistorySeries {
@@ -85,6 +86,47 @@ test('shows the judged sale configuration and links only evidence for that exact
   assert.equal(insightOffer({ ...latest, amountKrw: 21_000 }, history)?.evidenceUrl, null)
 })
 
+test('RX 9070의 두 관측을 같은 가격이라도 각각 최근 날짜, 금액, 근거 순으로 보여 준다', () => {
+  const card = series('9070', [['2026-10-08T10:18:00Z', 1_099_000], ['2026-10-10T08:10:00Z', 1_099_000]])
+  card.points[1].evidenceUrl = 'https://example.com/later'
+  const { count, groups, chart } = priceHistoryView([card])
+  assert.equal(count, 2)
+  assert.equal(chart, null)
+  assert.deepEqual(groups[0].points.map(p => [formatKst(p.observedAt), p.amountKrw, p.evidenceUrl]), [
+    ['2026-10-10 17:10 KST', 1_099_000, 'https://example.com/later'],
+    ['2026-10-08 19:18 KST', 1_099_000, 'https://example.com'],
+  ])
+  assert.equal(card.points[0].observedAt, '2026-10-08T10:18:00Z')
+  assert.equal(formatPriceRange(1_099_000, 1_099_000), '1,099,000원')
+  assert.equal(formatPriceRange(407_000, 454_000), '407,000원 ~ 454,000원')
+})
+
+test('관측 1~3건은 판매 구성별로 바로 표시하고 4건부터 그래프도 그린다', () => {
+  const first = series('A', [['2026-10-01T00:00:00Z', 10_000]])
+  const kit = series('B', [['2026-10-01T00:00:00Z', 19_000], ['2026-10-02T00:00:00Z', 20_000]], 'RAM_KIT')
+  assert.deepEqual(priceHistoryView([]), { count: 0, groups: [], chart: null })
+  assert.equal(priceHistoryView([first]).chart, null)
+  const sparse = priceHistoryView([first, kit])
+  assert.equal(sparse.chart, null)
+  assert.equal(sparse.count, 3)
+  assert.deepEqual(sparse.groups.map(group => group.points.length), [1, 2])
+  assert.equal(sparse.groups[1].label, 'DANAWA B · SKU-B · 2개 모듈 키트')
+  const longer = priceHistoryView([first, kit, series('C', [['2026-10-03T00:00:00Z', 10_000]])])
+  assert.equal(longer.chart?.lines.length, 3)
+  assert.deepEqual(longer.chart?.lines.map(line => line.key), longer.groups.map(group => group.key))
+})
+
+test('긴 이력은 전체 기간을 그리며 각 판매 구성의 최근 10건을 제공한다', () => {
+  const card = series('1', Array.from({ length: 12 }, (_, i) =>
+    [`2026-10-${String(i + 1).padStart(2, '0')}T00:00:00Z`, 1000 + i]))
+  const { groups, chart } = priceHistoryView([card])
+  assert.equal(chart?.lines[0].dots.length, 12)
+  assert.equal(groups[0].count, 12)
+  assert.equal(groups[0].points.length, 10)
+  assert.equal(groups[0].points[0].amountKrw, 1011)
+  assert.equal(groups[0].points[9].amountKrw, 1002)
+})
+
 test('chart breaks lines across missing days and keeps sale configurations separate', () => {
   const geometry = chartGeometry([
     series('A', [['2026-10-08T00:00:00Z', 100], ['2026-10-09T00:00:00Z', 110], ['2026-10-12T00:00:00Z', 120],
@@ -134,4 +176,5 @@ test('does not generate a chart from a large otherwise valid history response', 
     externalId: String(index), points: Array(5_000).fill(row.points[0]),
   }))
   assert.equal(chartGeometry(history), null)
+  assert.deepEqual(priceHistoryView(history), { count: 160_000, groups: [], chart: null })
 })
