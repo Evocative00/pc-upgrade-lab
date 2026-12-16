@@ -803,6 +803,54 @@ test('추천 복구로 예산을 올리면 추천 플랜과 입력값이 함께 
   assert.deepEqual(calls.map((call) => call.type), ['RAM'])
 })
 
+test('4K 편집에서 일부 부품만 바꿀 수 있으면 성능표 앞에서 무교체와 증액을 비교하고 두 안을 각각 적용한다', async () => {
+  const sample = catalogWithCpu('CPU').items[0]
+  const kit = { ...sample, type: 'RAM', id: 'kit', manufacturer: 'G.SKILL', modelName: 'Ripjaws V DDR4-3200 32GB (2x16GB)',
+    currentPrice: { ...sample.currentPrice, amountKrw: 356_000 } }
+  const card = { ...sample, type: 'GPU', id: 'a580', manufacturer: 'ASRock', modelName: 'Intel Arc A580 Challenger 8GB OC',
+    currentPrice: { ...sample.currentPrice, amountKrw: 407_000 } }
+  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async type => {
+    const items = [kit, card].filter(item => item.type === type)
+    return { items, page: 0, size: 100, totalElements: items.length, totalPages: 1, attributions: [],
+      specifications: { kit: { moduleCount: 2, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR4' },
+        a580: { vramBytes: 8 * GIB } } }
+  } })
+  const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
+  const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
+  const store = h.load('lib/pageState.ts').pageStateStore()
+  const original = { ...defaultGoal(), purpose: 'CREATION', programs: ['Premiere Pro'], videoResolution: '4K', budgetWon: 750_000 }
+  store.write('pc:1:goal', original, defaultGoal, isUpgradeGoal)
+  const goal = () => store.read('pc:1:goal', defaultGoal, isUpgradeGoal)
+  const parts = [part('CPU', 'Core i7-12700F', { cores: 12 }), part('GPU', 'GeForce GTX 1660 SUPER', { vramBytes: 6 * GIB }),
+    part('RAM', 'DDR4', { capacityBytes: 8 * GIB }, 2)]
+  const paint = () => h.paint(UpgradePlanner, { stateKey: 'pc:1:', pcName: '편집 PC', parts, onBackToPc() {} })
+  paint()
+  await settle()
+  const initial = paint()
+  const summary = byLabel(initial, '선택한 플랜 요약')
+  const pair = byLabel(summary, '목표 조정과 예산 추가 비교')
+  const order = elements(summary)
+  assert.ok(order.indexOf(pair) < order.indexOf(byLabel(summary, '예상 성능')))
+  assert.match(text(byLabel(summary, '예상 성능')), /메모리만 교체 · 예상.*목표 미달/)
+  assert.match(text(pair), /현재 PC 유지.*교체비 0원.*편집 4K\(2160p\) 유지.*예산 13,000원 추가/)
+  assert.match(text(pair), /A580.*407,000원/)
+  assert.match(text(pair), /Ripjaws.*356,000원/)
+  assert.deepEqual(goal(), original)
+  clickRecovery(initial, '763,000원으로 다시 추천')
+  const changed = paint()
+  assert.deepEqual(goal(), { ...original, budgetWon: 763_000 })
+  assert.match(text(changed), /750,000원 → 763,000원/)
+  assert.match(text(byLabel(changed, '선택한 플랜 교체 내역')), /A580/)
+  assert.doesNotMatch(text(changed), /편집 FHD\(1080p\) 적용/)
+  clickRecovery(changed, '이전 조건으로 복원')
+  const restored = paint()
+  assert.deepEqual(goal(), original)
+  assert.match(text(byLabel(restored, '선택한 플랜 요약')), /예산 잔액 394,000원/)
+  clickRecovery(restored, '편집 FHD(1080p) 적용')
+  assert.match(text(paint()), /현재 PC 유지/)
+  assert.deepEqual(goal(), { ...original, videoResolution: 'FHD' })
+})
+
 test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지하고 4K로 복원하면 다시 조회한 가격을 쓴다', async () => {
   let price = 5_010_000
   const { paint, calls, goal } = premierePlanner({

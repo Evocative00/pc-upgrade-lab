@@ -4,7 +4,7 @@ import { PLAN_OPTION_LABEL, type PlanOption, type PlanOverrides } from './upgrad
 import type { UpgradePlanState } from './useUpgradePlan.ts'
 import type { RecoveryChoices } from './useRecoveryChoices.ts'
 import type { RecoveryPreview } from './recoveryPreview.ts'
-import { won } from './planPricing.ts'
+import { priceLabel } from './planPresentation.ts'
 import { RESOLUTION_TEXT } from './resolutionText.ts'
 
 export type RecoveryProps = {
@@ -25,7 +25,7 @@ export type RecoveryProps = {
 const workloads = { LIGHT: '가벼움', MEDIUM: '보통', HEAVY: '무거움' }
 
 function changedSetting(before: UpgradeGoal, after: UpgradeGoal): [string, string] {
-  if (before.budgetWon !== after.budgetWon) return [won(before.budgetWon), won(after.budgetWon)]
+  if (before.budgetWon !== after.budgetWon) return [priceLabel(before.budgetWon), priceLabel(after.budgetWon)]
   if (before.targetFps !== after.targetFps) return [`${before.targetFps} FPS`, `${after.targetFps} FPS`]
   if (before.resolution !== after.resolution) return [RESOLUTION_TEXT[before.resolution], RESOLUTION_TEXT[after.resolution]]
   if (before.videoResolution !== after.videoResolution)
@@ -43,6 +43,49 @@ export function AppliedRecovery({ previous, goal, undo }: {
   </div>
 }
 
+function ComparisonNote({ comparison }: Pick<RecoveryPreview, 'comparison'>) {
+  return comparison && <small className="recovery-comparison">
+    {comparison.label}
+    <span>선택한 플랜 · {comparison.before} <b>→ 적용 시 · {comparison.after}</b></span>
+  </small>
+}
+
+function RecoveryPair({ pair, goal, apply }: {
+  pair: NonNullable<RecoveryChoices['pair']>; goal: UpgradeGoal; apply: RecoveryProps['onApplyRecovery']
+}) {
+  const { keep, increase } = pair
+  const [from, to] = changedSetting(goal, keep.goal)
+  const extra = increase.goal.budgetWon - goal.budgetWon
+  return <section className="recovery-pair" aria-label="목표 조정과 예산 추가 비교">
+    <div className="recovery-paths">
+      <div className="recovery-path">
+        <div>
+          <span>현재 PC 유지</span>
+          <strong>교체비 {priceLabel(keep.totalKrw)}</strong>
+        </div>
+        <button type="button" onClick={() => apply(keep)}>{to} 적용</button>
+      </div>
+      <div className="recovery-path">
+        <div>
+          <span>{from} 유지</span>
+          <strong>예산 {priceLabel(extra)} 추가</strong>
+        </div>
+        <button type="button" onClick={() => apply(increase)}>{priceLabel(increase.totalKrw)}으로 다시 추천</button>
+      </div>
+    </div>
+    <div className="recovery-foot">
+      <details>
+        <summary>예산 추가 시 교체 부품 {increase.products.length}종</summary>
+        <ul>{increase.plan.items.map(({ kind, choice }) => choice && <li key={kind}>
+          <span>{choice.name}</span><b>{priceLabel(choice.priceKrw)}</b>
+        </li>)}</ul>
+      </details>
+      <span>두 대안 모두 조정한 조건에서 목표 충족이 예상됩니다. 교체 전 가격과 호환성을 확인하세요.</span>
+    </div>
+    <ComparisonNote comparison={increase.comparison} />
+  </section>
+}
+
 function Suggestion({ proposal, goal, apply }: {
   proposal: RecoveryPreview; goal: UpgradeGoal; apply: RecoveryProps['onApplyRecovery']
 }) {
@@ -53,13 +96,10 @@ function Suggestion({ proposal, goal, apply }: {
   return <div className="recovery-suggestion">
     <div>
       <strong>{description}</strong>
-      <span>{proposal.totalKrw ? `예상 교체비 ${won(proposal.totalKrw)}` : '현재 구성으로 충족 예상'}
-        {budget && <b className="planner-over"> · {won(proposal.goal.budgetWon - goal.budgetWon)} 부족</b>}</span>
+      <span>{proposal.totalKrw ? `예상 교체비 ${priceLabel(proposal.totalKrw)}` : '현재 구성으로 충족 예상'}
+        {budget && <b className="planner-over"> · {priceLabel(proposal.goal.budgetWon - goal.budgetWon)} 부족</b>}</span>
       {proposal.products.length > (proposal.kind === 'GPU' ? 1 : 0) && <small>교체 구성 · {proposal.products.join(' + ')}</small>}
-      {proposal.comparison && <small className="recovery-comparison">
-        {proposal.comparison.label}
-        <span>선택한 플랜 · {proposal.comparison.before} <b>→ 적용 시 · {proposal.comparison.after}</b></span>
-      </small>}
+      <ComparisonNote comparison={proposal.comparison} />
     </div>
     <button type="button" className="button button--ghost" onClick={() => apply(proposal)}>{label}</button>
   </div>
@@ -67,8 +107,9 @@ function Suggestion({ proposal, goal, apply }: {
 
 export function RecommendationRecovery({ state, goal, onResetOverrides, onLinkParts, onEditGoal,
   onDiagnosis, onOptionChange, onApplyRecovery, choices }: RecoveryProps & { choices: RecoveryChoices }) {
-  const { reset, advice, alternative, budget, remaining, replacesCustom } = choices
+  const { reset, advice, alternative, budget, remaining, pair, replacesCustom } = choices
   const action = advice?.action
+  if (pair) return <RecoveryPair pair={pair} goal={goal} apply={onApplyRecovery} />
   return <>
     {reset && <div className="recovery-applied">
       <span>현재 후보에 적용할 수 없는 직접 선택이 남아 있습니다.</span>
@@ -78,7 +119,7 @@ export function RecommendationRecovery({ state, goal, onResetOverrides, onLinkPa
       <div className="recovery-heading">
         <div role="status">
           <h2>{budget ? '예산을 유지하려면' : advice.title}</h2>
-          <p>{alternative ? `현재 예산에서 ${PLAN_OPTION_LABEL[alternative.option]} 플랜으로 목표 충족이 예상됩니다. 교체비는 ${won(alternative.totalKrw)}입니다.`
+          <p>{alternative ? `현재 예산에서 ${PLAN_OPTION_LABEL[alternative.option]} 플랜으로 목표 충족이 예상됩니다. 교체비는 ${priceLabel(alternative.totalKrw)}입니다.`
             : !remaining.length ? advice.detail
             : remaining.every(item => item.totalKrw === 0) ? '목표를 아래와 같이 조정하면 부품을 교체하지 않아도 됩니다.'
             : '아래 조건에서 성능 목표 충족이 예상됩니다. 적용 후 가격과 호환성을 확인하세요.'}</p>

@@ -13,6 +13,7 @@ import {
   shortPartName, priceTotal, ramModuleViews, slotInfo, slotOfDraft, type PickTarget, type SlotId,
 } from './buildSlots.ts'
 import { CaseView, type SlotView } from './CaseView.tsx'
+import { gpuDiagram } from './gpuDiagram.ts'
 import { PcViewerButton } from '../pc-viewer/PcViewerButton.tsx'
 import { incompatibleByDraft } from './compatibility.ts'
 import { buildCompatibilityGuide, compatibilityScope, type CompatibilityGuide, type GuideItem } from './compatibilityGuide.ts'
@@ -204,7 +205,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
             <PcViewerButton parts={named} entries={details} />
           </div>
           <div className="builder__view">
-            <CaseView slots={views} ramModules={ram.modules}
+            <CaseView slots={views} ramModules={ram.modules} gpu={gpuDiagram(slots.GPU, details)}
               active={activeTarget} onPick={(slot, index) => onTarget(diagramTarget(drafts, slot, index))} />
           </div>
           <div className="builder__diagram-note">

@@ -74,7 +74,7 @@ export function viewerProductId(part: PartInput) {
 
 type Match = { design?: DesignKey; badge?: ViewItem['badge'] }
 
-function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, model?: CatalogModel): Match {
+export function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, model?: CatalogModel): Match {
   if (part.type === 'MOTHERBOARD' && part.recognitionLevel === 'MODEL' && part.matchStatus === 'UNMATCHED' &&
       !part.catalogProductId && part.catalogModelId && model?.id === part.catalogModelId) {
     const design = matchBoardModel(model)

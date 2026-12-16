@@ -45,6 +45,10 @@ export function priceAssessment(insight: PriceInsight) {
 const krw = new Intl.NumberFormat('ko-KR')
 export const formatKrw = (amount: number | null) => amount === null ? '미확인' : `${krw.format(amount)}원`
 
+export function formatPriceRange(min: number | null, max: number | null): string {
+  return min === max ? formatKrw(min) : `${formatKrw(min)} ~ ${formatKrw(max)}`
+}
+
 /** 원본 UTC 시각을 한국 시간으로 표시한다. */
 export function formatKst(utc: string, withTime = true): string {
   const parts = new Intl.DateTimeFormat('ko-KR', {
@@ -89,6 +93,25 @@ export type ChartGeometry = {
 const DAY_MS = 86_400_000
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000
 const MAX_CHART_POINTS = 5_000
+const INLINE_RECORD_LIMIT = 3
+
+function seriesKey(item: PriceHistorySeries) {
+  return JSON.stringify([item.sourceName, item.externalId, item.sourceUrl, item.saleSku, item.saleUnit, item.moduleCount])
+}
+
+/** 전체 이력 건수로 표시 방식을 정한다. 가격 판단의 비교 기간이나 고유 관측일 수와는 별개다. */
+export function priceHistoryView(series: PriceHistorySeries[]) {
+  const count = series.reduce((sum, item) => sum + item.points.length, 0)
+  if (!count || count > MAX_CHART_POINTS) return { count, groups: [], chart: null }
+  const groups = series.map(item => ({
+    key: seriesKey(item),
+    label: saleConfigurationLabel(item),
+    sourceUrl: item.sourceUrl,
+    count: item.points.length,
+    points: [...item.points].sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt)).slice(0, 10),
+  }))
+  return { count, groups, chart: count <= INLINE_RECORD_LIMIT ? null : chartGeometry(series) }
+}
 
 /**
  * 판매 구성별 선을 만든다. 표시하는 한국 날짜에 관측이 없는 날이 끼면 선을 끊는다.
@@ -126,7 +149,7 @@ export function chartGeometry(series: PriceHistorySeries[], width = 560, height 
     }
     if (current.length > 1) segments.push(current.join(' '))
     return {
-      key: JSON.stringify([item.sourceName, item.externalId, item.sourceUrl, item.saleSku, item.saleUnit, item.moduleCount]),
+      key: seriesKey(item),
       label: saleConfigurationLabel(item),
       segments,
       dots: points.map((point) => ({ x: x(Date.parse(point.observedAt)), y: y(point.amountKrw) })),

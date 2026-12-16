@@ -6,6 +6,10 @@ import {
   applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
   chipLabel, shortPartName, priceTotal, ramLabel, ramModuleViews, slotInfo, slotOfDraft,
 } from '../src/features/builder/buildSlots.ts'
+import { GPU_BOX, gpuDiagram } from '../src/features/builder/gpuDiagram.ts'
+import { renderProducts } from '../src/features/catalog/productRenders.ts'
+import { gpuProfiles, isGpuKey } from '../src/features/pc-viewer/gpuProfiles.ts'
+import { viewerItems } from '../src/features/pc-viewer/viewerModel.ts'
 import { createManualDraft, toPartInputs, withEmptyRows } from '../src/features/pc/partDraft.ts'
 import { isPickTarget } from '../src/features/pc/pcFormState.ts'
 import type { CatalogDetail, CatalogPriceStatus, CatalogProduct, ReferenceEstimate } from '../src/features/catalog/catalogTypes.ts'
@@ -86,6 +90,73 @@ test('그림용 짧은 부품 이름은 모델명만 남긴다', () => {
   assert.equal(shortPartName('GPU', 'AMD Radeon RX 7900 XTX'), 'RX 7900 XTX')
   assert.equal(shortPartName('MOTHERBOARD', 'ASUS PRIME B650M-A WIFI (Rev 1.0)'), 'ASUS PRIME B650M-A WIFI')
   assert.equal(shortPartName('CPU', '알 수 없는 CPU'), '알 수 없는 CPU')
+})
+
+const renderedCards = ['ventus1660', 'ventus3080', 'pulse7900', 'pulse9070', 'pulse7600',
+  'challengerA580', 'challengerB580', 'ventus'] as const
+
+function gpuEntry(key: typeof renderedCards[number]) {
+  const { manufacturer, canonicalId, modelName, partNumber, vramGiB } = renderProducts[key]
+  const card = detail('GPU', undefined, 'local-' + key)
+  card.product = { ...card.product, manufacturer, canonicalId, modelName, partNumber,
+    identityKind: key === 'ventus' ? 'PHYSICAL_VARIANT' : 'LEGACY_UNCLASSIFIED' }
+  card.specification = { vramBytes: vramGiB * gib }
+  return { status: 'done' as const, detail: card }
+}
+
+test('GPU 도면은 3D와 같은 제품의 팬 개수를 쓰고 좌우 대칭으로 카드 안에 배치한다', () => {
+  for (const key of renderedCards) {
+    const entry = gpuEntry(key)
+    const { id, modelName } = entry.detail.product
+    const draft = named('GPU', modelName, { catalogProductId: id, matchStatus: 'MATCHED' })
+    const entries = { [id]: entry }
+    const design = viewerItems([draft], entries, 'user').find(item => item.type === 'GPU')?.design
+    assert.ok(isGpuKey(design))
+    assert.equal(design, key)
+    const diagram = gpuDiagram(draft, entries)
+    assert.ok(diagram && diagram.width <= GPU_BOX.w)
+    const { width, fanCenters, radius } = diagram
+    assert.equal(fanCenters.length, gpuProfiles[design].fans)
+    assert.equal(fanCenters[0] + fanCenters.at(-1)!, width)
+    assert.ok(fanCenters.every((x, i) => x > radius && x < width - radius && (!i || x - fanCenters[i - 1] > 2 * radius)))
+  }
+})
+
+test('1660 SUPER에서 3080으로 바꾸면 이전 상세를 재사용하지 않고 조회 후 2팬에서 긴 3팬으로 바뀐다', () => {
+  const first = gpuEntry('ventus1660')
+  const next = gpuEntry('ventus3080')
+  const draft = createManualDraft('GPU')
+  const target = { slot: 'GPU' as const, draftKey: draft.key }
+  const rows = applyCatalogSelection([draft], target, first.detail.product)
+  const changed = applyCatalogSelection(rows, target, next.detail.product)
+  const entries = { [first.detail.product.id]: first }
+  const replacement = assignSlots(changed).GPU
+  assert.equal(gpuDiagram(replacement, entries), undefined)
+  const loaded = { ...entries, [next.detail.product.id]: next }
+  const before = gpuDiagram(assignSlots(rows).GPU, loaded)
+  const after = gpuDiagram(replacement, loaded)
+  assert.ok(before && after)
+  assert.equal(before.fanCenters.length, 2)
+  assert.equal(after.fanCenters.length, 3)
+  assert.ok(after.width > before.width)
+  const manual = applyManualSelection(changed, target, next.detail.product.modelName)
+  assert.equal(gpuDiagram(assignSlots(manual).GPU, loaded), undefined)
+})
+
+test('미연결·모델 단독·로딩·조회 오류·제원 불일치는 제품 이름이 같아도 GPU 팬 수를 표시하지 않는다', () => {
+  const entry = gpuEntry('ventus1660')
+  const { id, modelName } = entry.detail.product
+  const draft = named('GPU', modelName, { catalogProductId: id, matchStatus: 'MATCHED' })
+  const entries = { [id]: entry }
+  assert.equal(gpuDiagram(undefined, entries), undefined)
+  assert.equal(gpuDiagram(named('GPU', modelName), entries), undefined)
+  assert.equal(gpuDiagram({ ...draft, recognitionLevel: 'MODEL' }, entries), undefined)
+  assert.equal(gpuDiagram({ ...draft, specs: { vramBytes: 16 * gib } }, entries), undefined)
+  assert.equal(gpuDiagram(draft, { [id]: { status: 'loading' } }), undefined)
+  assert.equal(gpuDiagram(draft, { [id]: { status: 'error', message: '조회 실패' } }), undefined)
+  assert.equal(gpuDiagram(draft, { [id]: gpuEntry('ventus3080') }), undefined)
+  entry.detail.product.canonicalId = 'unknown'
+  assert.equal(gpuDiagram(draft, entries), undefined)
 })
 
 test('RAM 그림은 실제 장착 수량만 사용하며 카탈로그 묶음 장수를 더하지 않는다', () => {

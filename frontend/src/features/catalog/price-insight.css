@@ -15,7 +15,7 @@
   h4[data-tone="GOOD_PRICE"] { color: var(--linked); }
   h4[data-tone="WAIT"] { color: var(--manual); }
 }
-.price-insight__latest, .price-insight__point, .price-insight__error {
+.price-insight__latest, .price-insight__error {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -26,19 +26,29 @@
   a { margin-inline-start: auto; }
 }
 .price-insight__basis .catalog-specs { margin-top: 8px; }
-.price-insight__chart {
+.price-insight__history {
   min-width: 0;
-  margin: 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+  h4 span { font-size: 13px; font-weight: 500; color: var(--text); margin-left: 3px; }
+  figure { margin: 0; }
   svg { display: block; width: 100%; height: auto; max-height: 164px; margin-top: 8px; }
   ul { list-style: none; padding: 0; margin: 0; }
-  figcaption, li { margin-top: 8px; }
+  figcaption, figure + ul { margin-top: 8px; }
+  li + li { margin-top: 16px; }
   details { margin-top: 4px; }
 }
-.price-insight__point {
-  padding-block: 4px;
-  border-top: 1px solid var(--border);
-  span { margin-inline-start: auto; color: var(--text-h); }
+.price-insight__rows {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  text-align: left;
+  th, td { padding: 8px 10px; }
+  th { padding-block: 5px; font-size: 12px; font-weight: 500; background: var(--code-bg); }
+  td { border-bottom: 1px solid var(--border); }
+  :is(th, td):nth-child(2) { text-align: right; }
+  td:nth-child(2) { font-size: 15px; font-weight: 650; color: var(--text-h); }
+  :is(th, td):last-child { width: 14%; text-align: right; white-space: nowrap; }
+  time { color: var(--text-h); font-size: 14px; }
 }
 .price-insight__note { font-size: 12px; }

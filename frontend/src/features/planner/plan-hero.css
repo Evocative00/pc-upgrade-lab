@@ -144,6 +144,64 @@
 .plan-offer-actions button:hover { background: var(--code-bg); }
 .plan-offer-actions .plan-main-action { border-color: transparent; background: var(--result-action); color: var(--result-ink); }
 .plan-offer-actions .plan-main-action:hover { background: color-mix(in srgb, var(--result-action), var(--text-h) 12%); }
+.recovery-pair {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.recovery-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-block: 16px;
+  border-block: 1px solid var(--result-line);
+}
+.recovery-path {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: clamp(16px, 2.5cqi, 32px);
+}
+.recovery-path + .recovery-path {
+  padding-right: 0;
+  padding-left: clamp(16px, 2.5cqi, 32px);
+  border-left: 1px solid var(--result-line);
+}
+.recovery-path strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-h);
+  font-size: clamp(17px, 1.75cqi, 21px);
+  line-height: 1.35;
+  letter-spacing: -.035em;
+}
+.recovery-path button {
+  min-height: 40px;
+  padding: 9px clamp(10px, 1.35cqi, 16px);
+  border: 1px solid var(--result-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--result-accent);
+  font: 650 14px/1.4 var(--sans);
+}
+.recovery-path button:is(:hover, :focus-visible) { border-color: var(--result-accent); background: var(--accent-bg); }
+.recovery-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  justify-content: space-between;
+  margin-top: 9px;
+}
+.recovery-foot summary { width: fit-content; font-weight: 600; color: var(--result-text); }
+.recovery-foot summary:hover { color: var(--result-accent); }
+.recovery-foot details[open] { width: 100%; }
+.recovery-foot ul { list-style: none; margin: 8px 0 2px; padding: 10px 16px; background: var(--surface); }
+.recovery-foot li { display: flex; justify-content: space-between; gap: 10px; padding-block: 3px; color: var(--text-h); }
+.recovery-foot li b { flex-shrink: 0; }
+.recovery-pair .recovery-comparison { display: block; margin-top: 8px; font-size: 13px; }
+@container (max-width: 800px) {
+  .recovery-path { flex-direction: column; align-items: stretch; }
+}
 .plan-explanation { font-size: 14px; line-height: 1.55; color: var(--text); }
 .plan-explanation strong { color: var(--text-h); font-size: 16px; margin-right: 14px; }
 .plan-explanation p { margin: 4px 0; }
