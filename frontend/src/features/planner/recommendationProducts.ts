@@ -1,5 +1,6 @@
 import type { CatalogClient } from '../catalog/catalogClient.ts'
-import { hasObservedReferencePrice, isCurrentPriceIncluded } from '../catalog/catalogPresentation.ts'
+import { catalogIdentity, referenceOnly } from '../catalog/productIdentity.ts'
+import { projectPrice } from '../catalog/projectPrice.ts'
 import type { CatalogAttribution, CatalogDetail, CatalogProduct, CatalogSpecification } from '../catalog/catalogTypes.ts'
 import { productScore, ramModules, UPGRADE_PART_KINDS, type PricedProduct, type UpgradePartKind } from './upgradeRecommendation.ts'
 import { gpuRenderScore } from './workloadRanking.ts'
@@ -9,48 +10,18 @@ export type CatalogCounts = { total: number; noPrice: number; noScore: number; i
 type ProductDetail = Pick<CatalogDetail, 'product' | 'specification' | 'attributions'>
 type CatalogKind = UpgradePartKind | 'MOTHERBOARD'
 
-// 검색 응답과 상세 응답의 ID·종류·판매 단위를 함께 확인한다.
-// active(is_active)는 판매 중 여부가 아니다. 카탈로그 상품은 기본이 미검증·비활성이고(중앙 가격 자료 227종 모두 false)
-// 시드도 활성 상품을 거부하므로, 이 값으로 걸러내면 추천 후보가 하나도 남지 않는다. 판매 여부는 가격 자료로만 판단한다.
-function observedPriceKind(product: CatalogProduct): Exclude<PricedProduct['priceKind'], 'ESTIMATE'> | null {
-  const status = product.priceStatus
-  if (status?.origin !== 'SHARED' || status.lookupStatus !== 'OK' || !status.checkedAt) return null
-  if (status.freshness === 'EXPIRED') {
-    return status.includedInTotal === false && hasObservedReferencePrice(product) ? 'PAST' : null
-  }
-  // 서버가 합계에 포함한 판매가 중 경고 대상만 구분한다. 브라우저 시계로 다시 판정하지 않는다.
-  if (!isCurrentPriceIncluded(product)) return null
-  return status.freshness === 'STALE' ? 'STALE' : 'CURRENT'
-}
-
-function recommendationPrice(product: CatalogProduct) {
-  const kind = observedPriceKind(product)
-  const observed = kind ? product.currentPrice : null
-  const estimate = observed ? null : product.referenceEstimate
-  const price = observed ?? estimate
-  if (!price || !Number.isSafeInteger(price.amountKrw) || price.amountKrw <= 0) return null
-  return { kind, observed, estimate, price }
-}
-
-function referenceOnly(product: CatalogProduct) {
-  return product.role === 'INSTALLED_PC_REFERENCE' || product.identityKind === 'MODEL_REFERENCE'
-}
-
 function classifyProduct(detail: ProductDetail, listed = detail.product): PricedProduct | 'noPrice' | 'invalidKit' {
   const { product, specification } = detail
-  const pricing = recommendationPrice(product)
-  if (!pricing) return 'noPrice'
-  const { kind, observed, estimate, price } = pricing
+  const price = projectPrice(product)
+  if (!price) return 'noPrice'
   if (product.type === 'RAM') {
     const modules = ramModules(specification)
-    if (!modules || estimate && estimate.moduleCount !== modules.quantity) return 'invalidKit'
+    if (!modules || price.moduleCount !== undefined && price.moduleCount !== modules.quantity) return 'invalidKit'
   }
+  const identity = product.type === 'MOTHERBOARD' ? undefined : catalogIdentity(product, listed)
   return { id: product.id, name: `${product.manufacturer} ${product.modelName}`, priceKrw: price.amountKrw,
+    ...(identity && { catalogIdentity: identity }),
     ...(referenceOnly(product) || referenceOnly(listed) ? { referenceOnly: true } : {}),
-    priceKind: kind ?? 'ESTIMATE', priceSource: observed?.sourceName ?? null,
-    priceUrl: observed?.sourceUrl ?? null, observedAt: observed?.observedAt ?? null,
-    ...(estimate && { estimateBasis: estimate.basis }),
-    ...(estimate?.sourceDate && { estimateDate: estimate.sourceDate }),
     specification, attributions: detail.attributions }
 }
 
@@ -119,11 +90,12 @@ async function loadCatalogKinds(client: CatalogClient, signal: AbortSignal, kind
         }
         if (product.type !== kind) continue
         // 여러 페이지에 같은 ID가 있어도 후보 또는 제외 사유 하나만 집계한다.
-        if ((product.currentPrice || product.referenceEstimate) && hasScore(kind, product)) {
+        const price = projectPrice(product)
+        if (price && hasScore(kind, product)) {
           skipped.delete(product.id)
           found.set(product.id, { product, specification, attributions: result.attributions })
         } else if (!found.has(product.id)) {
-          skipped.set(product.id, recommendationPrice(product) ? 'noScore' : 'noPrice')
+          skipped.set(product.id, price ? 'noScore' : 'noPrice')
         }
       }
       if (page + 1 >= result.totalPages) break

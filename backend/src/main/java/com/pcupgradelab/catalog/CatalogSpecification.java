@@ -12,7 +12,7 @@ import java.util.function.Function;
 public sealed interface CatalogSpecification permits CatalogSpecification.Cpu,
         CatalogSpecification.Motherboard, CatalogSpecification.Ram, CatalogSpecification.Gpu,
         CatalogSpecification.Monitor, CatalogSpecification.Storage, CatalogSpecification.Psu,
-        CatalogSpecification.Case {
+        CatalogSpecification.Case, CatalogSpecification.Cooler {
     PartType type();
 
     /**
@@ -411,6 +411,28 @@ public sealed interface CatalogSpecification permits CatalogSpecification.Cpu,
             }
             maxPowerW = CatalogSpecificationValues.positiveInt(maxPowerW, "maxPowerW");
         }
+    }
+
+    /** 팬을 장착한 공랭 쿨러의 공표 치수. 목록은 확인한 소켓이며 빈 목록은 미확인이다. */
+    record Cooler(String coolingType, BigDecimal heightMm, BigDecimal widthMm, BigDecimal depthMm,
+                  Integer fanDiameterMm, List<String> supportedSockets) implements CatalogSpecification {
+        public Cooler {
+            coolingType = CatalogSpecificationValues.code(coolingType, "coolingType", 16);
+            if (!"AIR".equals(coolingType)) throw new IllegalArgumentException("coolingType must be AIR");
+            heightMm = CatalogSpecificationValues.positiveDecimal(heightMm, "heightMm", 8, 2);
+            widthMm = CatalogSpecificationValues.positiveDecimal(widthMm, "widthMm", 8, 2);
+            depthMm = CatalogSpecificationValues.positiveDecimal(depthMm, "depthMm", 8, 2);
+            fanDiameterMm = CatalogSpecificationValues.positiveSmallInt(fanDiameterMm, "fanDiameterMm");
+            if (supportedSockets == null) throw new IllegalArgumentException("supportedSockets is required");
+            supportedSockets = supportedSockets.stream()
+                    .map(code -> CatalogSpecificationValues.compactCode(code, "supportedSockets", 32)).toList();
+            if (supportedSockets.stream().anyMatch(code -> code == null || !code.matches("[A-Z0-9][A-Z0-9_+.-]*"))
+                    || new HashSet<>(supportedSockets).size() != supportedSockets.size()) {
+                throw new IllegalArgumentException("supportedSockets must contain distinct socket codes");
+            }
+        }
+
+        @Override public PartType type() { return PartType.COOLER; }
     }
 
     private static List<String> supportedFormFactors(boolean known, List<String> values, String field,

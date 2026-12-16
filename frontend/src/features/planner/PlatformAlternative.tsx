@@ -10,7 +10,7 @@ import { checkPlatformBatch, type CheckedPlatform, type PlatformBatch } from './
 import { installedMemory } from './platformMemory.ts'
 import { summarizeReplacementCompatibility } from './planCompatibility.ts'
 import type { PricedProduct, UpgradePartKind } from './upgradeRecommendation.ts'
-import { priceBasis } from './planPricing.ts'
+import { won } from './planPricing.ts'
 import { assessPerformance } from './planPerformance.ts'
 import { PlanSummary } from './PlanSummary.tsx'
 import { PriceLine } from './UpgradePriceLine.tsx'
@@ -21,11 +21,9 @@ type Props = {
   products: UpgradeProducts
   selected: UpgradePartKind[]
   excludedIds: string[]
-  includeEstimates: boolean
   onLinkParts: () => void
 }
 
-const won = (price: number) => `₩${price.toLocaleString('ko-KR')}`
 type Catalog = Awaited<ReturnType<typeof loadPlatformProducts>>
 
 export function PlatformAlternative({ emphasize, ...props }: Props & { emphasize: boolean }) {
@@ -73,20 +71,17 @@ function PlatformCatalog({ products, selected, retry, ...props }: Props & { retr
   return <PlatformResults {...props} catalog={loaded.catalog} />
 }
 
-function PlatformResults({ parts, goal, catalog, excludedIds, includeEstimates, onLinkParts }:
+function PlatformResults({ parts, goal, catalog, excludedIds, onLinkParts }:
   Omit<Props, 'products' | 'selected'> & { catalog: Catalog }) {
-  const [estimates, setEstimates] = useState(includeEstimates)
-  const options = useMemo(() => buildPlatformOptions({ parts, goal, ...catalog, excludedIds, includeEstimates: estimates }),
-    [parts, goal, catalog, excludedIds, estimates])
+  const options = useMemo(() => buildPlatformOptions({ parts, goal, ...catalog, excludedIds }),
+    [parts, goal, catalog, excludedIds])
   return <>
     <div className="platform-scope">
       <span>RAM 재사용 우선 · 같은 조건에서는 낮은 비용순 · 예산 {won(goal.budgetWon)} 이내</span>
-      <label><input type="checkbox" checked={estimates} onChange={(e) => setEstimates(e.currentTarget.checked)} />
-        참고 추정가까지 비교</label>
     </div>
     {options.reason ? <p role="status">{options.reason}</p>
       : !options.candidates.length && options.lowestKrw !== null ? <p role="status">
-        최저 교체 비용은 {won(options.lowestKrw)}입니다({priceBasis(options.lowestPriceKinds)}). 예산이{' '}
+        최저 교체 비용은 {won(options.lowestKrw)}입니다. 예산이{' '}
         <strong className="planner-over">{won(options.lowestKrw - goal.budgetWon)}</strong> 부족합니다.
         예산을 넘는 조합은 호환성을 검사하지 않았습니다.
       </p>

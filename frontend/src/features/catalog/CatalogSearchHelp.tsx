@@ -2,6 +2,7 @@ import type { PartType } from '../pc-scan/types.ts'
 
 const EXAMPLES: Partial<Record<PartType, string>> = {
   CPU: '9600X 또는 245K',
+  COOLER: 'NH-U12S 또는 AK400',
   MOTHERBOARD: 'B650M MORTAR WIFI',
   RAM: 'Trident Z5 Neo',
   GPU: 'RTX 5060 VENTUS',

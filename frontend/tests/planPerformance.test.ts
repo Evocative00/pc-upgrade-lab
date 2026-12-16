@@ -25,7 +25,7 @@ const am4Cpu = part('CPU', 'Ryzen 5 5600', { cores: 6 })
 const ddr4 = part('RAM', 'DDR4', { capacityBytes: 8 * GiB }, 2)
 
 function product(name: string, specification: PricedProduct['specification']): PricedProduct {
-  return { name, id: name, specification, priceKind: 'PAST', priceKrw: 200_000, priceSource: null, priceUrl: null }
+  return { name, id: name, specification, priceKrw: 200_000 }
 }
 
 test('게임별 권장 사양과 프레임이 모두 확인되어야 전체 목표 충족으로 표시한다', () => {

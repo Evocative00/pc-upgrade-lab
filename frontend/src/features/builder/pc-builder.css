@@ -369,6 +369,8 @@
   color: var(--text-h);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+
+  small { display: block; color: var(--text); font-size: 12px; }
 }
 
 .builder-guide {
@@ -444,7 +446,6 @@
   margin-left: auto;
 }
 
-.builder__price--sub { font-size: 15px; color: var(--text); }
 .builder__pending { color: var(--manual); font-size: 13px; line-height: 1.55; }
 
 .builder__compat {

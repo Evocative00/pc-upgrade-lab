@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 import { CompatibilityReport } from '../builder/CompatibilityReport.tsx'
 import type { PartInput, PartType } from '../pc-scan/types.ts'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
@@ -6,7 +6,8 @@ import { getCapacityBytes } from '../pc/partDraft.ts'
 import type { ComparisonMetric } from './planComparison.ts'
 import { COMPAT_CLASS, COMPAT_TEXT, type PartCompat, type PlanCompatibility } from './planCompatibility.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
-import { PRICE_LABEL } from './planPricing.ts'
+import { won } from './planPricing.ts'
+import { purchaseGuide } from './purchaseChecks.ts'
 import { PriceLine } from './UpgradePriceLine.tsx'
 import {
   KEEP, PLAN_OPTION_LABEL, ramModules, UPGRADE_PART_LABEL, type PlanItem, type PlanOverrides,
@@ -16,13 +17,12 @@ import type { UpgradePlanState } from './useUpgradePlan.ts'
 import { METRIC_LABEL } from './workloadRanking.ts'
 
 type BuildProps = {
+  metric?: ComparisonMetric
   parts: PartInput[]
   finalParts: PartInput[]
   compat: PlanCompatibility
   plan: UpgradePlan
   state: UpgradePlanState
-  heading: RefObject<HTMLHeadingElement | null>
-  checks: RefObject<HTMLDivElement | null>
   overrides: PlanOverrides
   onOverride: (kind: UpgradePartKind, value: string | null) => void
   onExclude: (productIds: string[]) => void
@@ -65,8 +65,7 @@ function PartEditor({ item, candidates, direct, original, onOverride }: {
       <option hidden disabled value={current}>{action}</option>
       {item.choice && <option value={KEEP}>{original.length ? '지금 부품 유지' : '추가 취소'}</option>}
       {candidates.filter(product => product.id !== current).map(product => <option key={product.id} value={product.id}>
-        {product.name} · ₩{product.priceKrw.toLocaleString('ko-KR')}
-        {product.priceKind !== 'CURRENT' && ` · ${PRICE_LABEL[product.priceKind]}`}
+        {product.name} · {won(product.priceKrw)}
         {product.ratio !== null && ` · ${ratioText(item, product)}`}
         {product.meetsTarget === false ? ' · 목표 미달' : ''}
       </option>)}
@@ -79,7 +78,8 @@ function PartEditor({ item, candidates, direct, original, onOverride }: {
   </div>
 }
 
-export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, onOverride, onExclude, onLinkParts, heading, checks, onReviewPlan }: BuildProps) {
+export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, onOverride, onExclude, onLinkParts, onReviewPlan, metric }: BuildProps) {
+  const [showAll, setShowAll] = useState(false)
   // 한 종류를 통째로 바꾸는 편집기는 한 번만 그린다. 부품별 판정은 원래 인덱스와 연결한다.
   const groups = new Map<PartType, number[]>()
   finalParts.forEach((part, index) => {
@@ -90,19 +90,23 @@ export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, 
   for (const { kind } of plan.items) {
     if (!groups.has(kind) && state.options?.candidates[kind]?.length) groups.set(kind, [])
   }
+  const editable = new Set<PartType>(plan.items.filter(item => state.options?.candidates[item.kind]?.length).map(item => item.kind))
+  const expandable = editable.size > 0 && groups.size > editable.size
+  const compact = expandable && !showAll
   return <div className="planner-final">
     <div className="plan-build-heading">
-      <h2 ref={heading} tabIndex={-1}>최종 구성 <small>{PLAN_OPTION_LABEL[plan.option]}{plan.custom && ' · 직접 수정'}</small></h2>
+      <h2>{compact ? '교체할 부품' : '최종 구성'} <small>{PLAN_OPTION_LABEL[plan.option]}{plan.custom && ' · 직접 수정'}</small></h2>
       <span className={plan.totalKrw > plan.budgetWon ? 'planner-over' : undefined}>
-        {plan.totalKrw > 0 ? `교체 비용 ₩${plan.totalKrw.toLocaleString('ko-KR')}` : '현재 구성 유지'}
-        {plan.totalKrw > plan.budgetWon && ` · 예산 ₩${(plan.totalKrw - plan.budgetWon).toLocaleString('ko-KR')} 초과`}
+        {plan.totalKrw > 0 ? `교체 비용 ${won(plan.totalKrw)}` : '현재 구성 유지'}
+        {plan.totalKrw > plan.budgetWon && ` · 예산 ${won(plan.totalKrw - plan.budgetWon)} 초과`}
       </span>
-      <button type="button" className="link-button" onClick={onReviewPlan}>요약으로 돌아가기 <span aria-hidden="true">↑</span></button>
+      <button type="button" className="button button--primary" onClick={onReviewPlan}>결과 보기</button>
     </div>
     <table className="plan-build-table" aria-label="최종 부품과 호환성">
       <thead><tr><th scope="col">부품</th><th scope="col">제품 및 수량</th><th scope="col">호환성</th>
         <th scope="col">교체 비용</th><th scope="col">직접 변경</th></tr></thead>
       {[...groups].map(([type, indexes]) => {
+        if (compact && !editable.has(type)) return null
         const item = plan.items.find(entry => entry.kind === type)
         const candidates = item ? state.options?.candidates[item.kind] : null
         const original = parts.filter(part => part.type === type)
@@ -137,13 +141,19 @@ export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, 
         </tbody>
       })}
     </table>
-    <div ref={checks} className="plan-checks" role="region" aria-label="최종 구성 호환성" tabIndex={-1}>
-      <CompatibilityReport guide={compat.guide} onLinkParts={onLinkParts}>
+    <div className="plan-adjust-note">
+      <span>제품을 선택하면 이 플랜에 바로 반영됩니다.</span>
+      {expandable && <button type="button" className="link-button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        {showAll ? '교체할 부품만 보기' : '전체 구성 보기'}</button>}
+    </div>
+    {metric && compat.result?.status !== 'INCOMPATIBLE' && <div className="plan-adjust-impact">
+      <span>{metric.label}</span>
+      <strong>{metric.before} → {metric.after}</strong>
+    </div>}
+    <div className="plan-checks" role="region" aria-label="최종 구성 호환성">
+      <CompatibilityReport guide={purchaseGuide(compat.guide, plan)} onLinkParts={onLinkParts}>
         {compat.badReplacedIds.length > 0 && <button type="button" className="button button--primary"
-          onClick={() => {
-            heading.current?.focus({ preventScroll: true })
-            onExclude(compat.badReplacedIds)
-          }}>다른 제품으로 다시 추천</button>}
+          onClick={() => onExclude(compat.badReplacedIds)}>다른 제품으로 다시 추천</button>}
       </CompatibilityReport>
     </div>
   </div>
@@ -151,11 +161,10 @@ export function FinalBuild({ parts, finalParts, compat, plan, state, overrides, 
 
 const FRAME_TARGET = { MEETS: '목표 충족', BORDERLINE: '목표 경계', BELOW: '목표 미달' }
 
-export function FrameChange({ metrics, goal, blocked }: {
-  metrics: ComparisonMetric[]; goal: UpgradeGoal; blocked: boolean
+export function FrameChange({ metrics, goal }: {
+  metrics: ComparisonMetric[]; goal: UpgradeGoal
 }) {
   if (!metrics.length) return null
-  if (blocked) return <p className="plan-part-warning">부품 조합을 수정하면 게임별 예상 프레임을 비교할 수 있습니다.</p>
   return <details className="planner-details planner-frame-change">
     <summary>게임별 예상 프레임 전체 보기 · {goal.resolution} {goal.targetFps} FPS 목표</summary>
     <table aria-label="게임별 화질에 따른 예상 프레임">

@@ -8,7 +8,7 @@ export type CandidateReview = CatalogCounts & Record<Exclude<PlatformMatch, 'MAT
   regression: number
   workloadRegression: number
   noProgress: number
-  estimatesHeld: number
+  referenceOnly: number
   alternatives: number
   kept: number
   withinBudget: number
@@ -19,7 +19,7 @@ export function startReview(counts: CatalogCounts | undefined, loaded: number): 
   return {
     total: loaded, noPrice: 0, noScore: 0, invalidKit: 0, ...counts,
     UNKNOWN_PC: 0, CONFLICT_PC: 0, UNSUPPORTED_PC: 0, UNKNOWN_PRODUCT: 0, MISMATCH: 0,
-    excluded: 0, noGain: 0, regression: 0, workloadRegression: 0, noProgress: 0, estimatesHeld: 0, alternatives: 0,
+    excluded: 0, noGain: 0, regression: 0, workloadRegression: 0, noProgress: 0, referenceOnly: 0, alternatives: 0,
     kept: 0, withinBudget: 0, lowestKrw: null,
   }
 }
@@ -27,6 +27,7 @@ export function startReview(counts: CatalogCounts | undefined, loaded: number): 
 export function noCandidateReason(kind: UpgradePartKind, review: CandidateReview): string {
   const standard = kind === 'RAM' ? 'DDR 규격' : 'CPU 소켓'
   if (!review.total) return '조회된 상품 없음'
+  if (review.referenceOnly === review.total) return '장착 모델 확인용 항목만 있습니다'
   if (review.CONFLICT_PC) return `내 PC의 ${standard} 정보가 서로 다릅니다`
   if (review.UNSUPPORTED_PC) return '데스크톱 교체 대상이 아닌 규격입니다'
   if (review.UNKNOWN_PC) return `내 PC의 ${standard} 확인 필요`
@@ -50,7 +51,7 @@ export function reviewDetails(review: CandidateReview): string {
     [review.MISMATCH, '규격 불일치'], [review.excluded, '호환 검사 후 제외'],
     [review.regression, '예상 FPS 하락'], [review.workloadRegression, '선택한 작업 성능 하락'],
     [review.noProgress, '부족한 작업 사양 개선 미확인'],
-    [review.noGain, '개선 폭 부족'], [review.estimatesHeld, '추정가 보류'], [review.alternatives, '더 나은 대안 있음'],
+    [review.noGain, '개선 폭 부족'], [review.referenceOnly, '장착 모델 확인용'], [review.alternatives, '더 나은 대안 있음'],
   ]
   return counts.filter(([count]) => count > 0).map(([count, label]) => `${label} ${count}개`).join(' · ')
 }

@@ -1,0 +1,77 @@
+.plan-options {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  color: var(--text-h);
+}
+.plan-options-context,
+.plan-options .plan-criterion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+.plan-options-context { justify-content: space-between; margin-bottom: 16px; }
+.plan-options .plan-criterion b { color: var(--text-h); }
+.plan-options .plan-criterion select {
+  padding: 7px 32px 7px 11px;
+  max-width: min(48vw, 440px);
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-h);
+}
+.plan-options .plan-criterion select:hover { border-color: var(--accent); }
+.plan-options table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.plan-options tr { border-top: 1px solid var(--border); }
+.plan-options :is(th, td) {
+  padding: 15px 18px 15px 0;
+  font-weight: 500;
+  vertical-align: top;
+  text-align: left;
+}
+.plan-options tr > :first-child { width: 13%; color: var(--text); font-weight: 550; }
+.plan-options tr > :last-child { padding-right: 0; }
+.plan-options thead span, .plan-options small {
+  display: block;
+  color: var(--text);
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.plan-options strong { font-size: 16px; line-height: 1.4; letter-spacing: -.02em; }
+.plan-options .is-current { color: var(--accent); }
+.plan-options .is-good { color: var(--linked); }
+.plan-options .is-caution { color: var(--manual); }
+.plan-options .is-danger { color: var(--danger); }
+.plan-options .is-neutral { color: var(--text); }
+.plan-fps-axis {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin-block: 10px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.plan-fps-axis span { position: absolute; height: 100%; background: var(--accent); min-width: 2px; }
+.plan-fps-axis i { position: absolute; background: var(--text-h); width: 2px; top: -3px; bottom: -3px; }
+.plan-options tfoot :is(th, td) { padding-bottom: 0; vertical-align: middle; }
+.plan-option-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-option-actions .button {
+  flex: 1 1 122px;
+  display: grid;
+  justify-items: center;
+  padding: 9px 8px;
+  white-space: normal;
+  line-height: 1.4;
+}
+.plan-option-actions .button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.plan-option-actions small { margin-top: 2px; font-size: 12px; }
+.plan-options p { margin-top: 16px; color: var(--text); font-size: 13px; }
+.plan-options p + p { margin-top: 4px; }

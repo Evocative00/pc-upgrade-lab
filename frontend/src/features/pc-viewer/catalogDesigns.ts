@@ -1,4 +1,6 @@
-import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { CatalogDetail, CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { PartInput } from '../pc-scan/types.ts'
+import { components } from './componentDesigns.ts'
 
 // 판매 상품, 모델 참조 행, 독립 모델의 공통 ID는 각각 다른 네임스페이스다.
 // 기하 모듈은 뷰어가 열린 다음에만 로드한다.
@@ -21,6 +23,11 @@ export const cases = {
 } as const
 
 export const boards = {
+  proB760: {
+    type: 'MOTHERBOARD', canonicalId: '04008807-a4e5-3ff0-b042-1b8d8e692170', sku: null, modelId: null,
+    name: 'MSI PRO B760M-P DDR4', size: 'Micro-ATX · 243.84 × 243.84 mm',
+    source: 'https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Specification',
+  },
   tuf: {
     type: 'MOTHERBOARD', canonicalId: 'f5d69333-0ab1-382d-bc72-9434811daccf', sku: null,
     modelId: '3650ed66-d0bf-3906-9a1c-a77544ce34cf',
@@ -52,18 +59,21 @@ export const boards = {
   },
 } as const
 
-// 승인 목록에 쿨러 상품이 없으므로 예시와 단독 미리보기에서만 사용한다.
+// 품번이 없는 Noctua 제품도 이름만으로 연결하지 않는다. 제품 공통 ID와 상세 응답을 함께 대조한다.
 export const coolers = {
   u12s: {
-    type: 'COOLER', canonicalId: null, sku: null, name: 'Noctua NH-U12S', size: '125 × 158 × 71 mm',
+    type: 'COOLER', canonicalId: 'da83964c-92c5-4a66-ac1b-0f2f86b33cf8', sku: null,
+    name: 'Noctua NH-U12S', size: '125 × 158 × 71 mm',
     source: 'https://www.noctua.at/en/products/nh-u12s/specifications',
   },
   ak400: {
-    type: 'COOLER', canonicalId: null, sku: 'R-AK400-BKNNMN-G-2', name: 'DeepCool AK400 ZERO DARK', size: '127 × 155 × 97 mm',
+    type: 'COOLER', canonicalId: 'e892d604-c891-4839-86a3-24b3e58c00a9', sku: 'R-AK400-BKNNMN-G-2',
+    name: 'DeepCool AK400 ZERO DARK', size: '127 × 155 × 97 mm',
     source: 'https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml',
   },
   l9a: {
-    type: 'COOLER', canonicalId: null, sku: null, name: 'Noctua NH-L9a-AM5', size: '114 × 37 × 92 mm',
+    type: 'COOLER', canonicalId: '6afe7ec4-8c1b-4b3e-bf2d-3a278bbd05c9', sku: null,
+    name: 'Noctua NH-L9a-AM5', size: '114 × 37 × 92 mm',
     source: 'https://www.noctua.at/en/products/nh-l9a-am5/specifications',
   },
 } as const
@@ -71,7 +81,7 @@ export const coolers = {
 export type CaseKey = keyof typeof cases
 export type BoardKey = keyof typeof boards
 export type CoolerKey = keyof typeof coolers
-export const previews = { ...cases, ...boards, ...coolers }
+export const previews = { ...cases, ...boards, ...coolers, ...components }
 export type PreviewKey = keyof typeof previews
 
 function sameName(product: CatalogModel | CatalogProduct, name: string) {
@@ -86,10 +96,19 @@ export function matchBoardModel(model: CatalogModel): BoardKey | undefined {
   })
 }
 
-export function matchCatalogDesign(product: CatalogProduct): CaseKey | BoardKey | undefined {
-  if (product.type === 'CASE' && product.identityKind === 'PHYSICAL_VARIANT') {
-    return (Object.keys(cases) as CaseKey[]).find(key => {
-      const item = cases[key]
+// 시연 보드는 독립 모델이나 검증된 판매 품번이 없는 초기 상품이다.
+// 상세 응답과 수집 제원 중 확인된 항목이 하나라도 다르면 공통 외형을 유지한다.
+const proB760Specs = {
+  socketCode: 'LGA1700', chipset: 'B760', formFactor: 'MICRO_ATX',
+  memoryType: 'DDR4', memoryFormFactor: 'DIMM', memorySlotCount: 4, maxMemoryBytes: 128 * 1024 ** 3, supportsEcc: false,
+} as const
+
+export function matchCatalogDesign(part: PartInput, { product, specification }: CatalogDetail): PreviewKey | undefined {
+  if (product.type === 'CASE' || product.type === 'COOLER') {
+    if (product.identityKind !== 'PHYSICAL_VARIANT') return
+    const options = product.type === 'CASE' ? cases : coolers
+    return (Object.keys(options) as (CaseKey | CoolerKey)[]).find(key => {
+      const item = previews[key]
       return product.canonicalId === item.canonicalId && product.partNumber === item.sku && sameName(product, item.name)
     })
   }
@@ -100,7 +119,16 @@ export function matchCatalogDesign(product: CatalogProduct): CaseKey | BoardKey 
     if (key === 'tuf' && product.identityKind === 'MODEL_REFERENCE') {
       return product.canonicalId === '688c711d-70d2-39f5-9642-d1c2a87d4bb7'
     }
+    if (product.canonicalId !== item.canonicalId) return false
+    if (key === 'proB760') {
+      if (product.identityKind !== 'LEGACY_UNCLASSIFIED' || product.manufacturer !== 'MSI' ||
+        product.role === 'INSTALLED_PC_REFERENCE' || product.modelId != null ||
+        part.recognitionLevel != null || part.catalogModelId != null) return false
+      return Object.entries(proB760Specs).every(([field, expected]) =>
+        (specification[field] == null || specification[field] === expected) &&
+        (part.specs[field] == null || part.specs[field] === expected))
+    }
     const kind = key === 'tuf' ? 'PHYSICAL_VARIANT' : key === 'edge' ? 'LEGACY_UNCLASSIFIED' : 'MODEL_REFERENCE'
-    return product.canonicalId === item.canonicalId && product.identityKind === kind
+    return product.identityKind === kind
   })
 }

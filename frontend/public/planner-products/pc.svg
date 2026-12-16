@@ -1,0 +1,48 @@
+<svg viewBox="0 0 236 230" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="upl-tower" x2=".75" y2="1">
+<stop stop-color="#515f6d"/>
+<stop offset="1" stop-color="#19202a"/>
+</linearGradient>
+<linearGradient id="upl-glass" x2=".4" y2="1">
+<stop stop-color="#435668"/>
+<stop offset="1" stop-color="#111b26"/>
+</linearGradient>
+<g id="upl-fan">
+<circle r="20" fill="#1b2531" stroke="#10161e" stroke-width="4"/>
+<circle r="18.8" stroke="#8bc6d8" stroke-width="1.4" fill="none"/>
+<path transform="rotate(0)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(40)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(80)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(120)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(160)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(200)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(240)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(280)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<path transform="rotate(320)" d="M0 0C2-6 0-14 5-17L12-12Q6-13 4 0Z" fill="#496379"/>
+<circle r="5" fill="#243341"/>
+</g>
+</defs>
+<ellipse cx="119" cy="203" rx="95" ry="11" fill="#172635" opacity=".18"/>
+<path d="M22 38 91 15l124 18-58 26Z" fill="url(#upl-tower)"/>
+<g transform="matrix(1 .135 0 1 22 38)">
+<rect width="135" height="154" rx="3" fill="#131a24"/>
+<rect x="5" y="5" width="125" height="141" rx="3" fill="url(#upl-glass)"/>
+<path d="M9 10h91v97H9z" fill="#1b2631"/>
+<use href="#upl-fan" x="31" y="37"/>
+<rect x="52" y="17" width="35" height="48" rx="3" fill="#657482"/>
+<use href="#upl-fan" x="69" y="41"/>
+<path d="M94 20v42m7-42v42" stroke="#87cde1" stroke-width="4"/>
+<rect x="10" y="78" width="96" height="17" rx="3" fill="#5d7083"/>
+<path stroke="#a6d3e5" stroke-width="2" d="M17 82h40"/>
+<rect x="7" y="110" width="121" height="33" fill="#394655"/>
+<path d="M5 5h40L5 129Z" fill="#fff" opacity=".055"/>
+</g>
+<g transform="matrix(.91 -.4 0 1 157 56)">
+<rect width="64" height="154" rx="3" fill="url(#upl-tower)"/>
+<rect x="4" y="5" width="56" height="145" rx="2" fill="#101823"/>
+<use href="#upl-fan" x="32" y="31"/>
+<use href="#upl-fan" x="32" y="78"/>
+<use href="#upl-fan" x="32" y="125"/>
+</g>
+</svg>

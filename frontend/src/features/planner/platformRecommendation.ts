@@ -7,7 +7,8 @@ import type { UpgradeGoal } from './plannerGoal.ts'
 import type { UpgradeProducts } from './recommendationProducts.ts'
 import { currentSocket, ddrGeneration, platformMatch } from './upgradePlatform.ts'
 import {
-  buildUpgradeOptions, currentPartScore, planTargets, productScore, ramModules, replaceWithProduct, withReplacedPart,
+  buildUpgradeOptions, compareProductNames, compareRamLayout, currentPartScore, planTargets, productScore,
+  ramModules, replaceWithProduct, withReplacedPart,
   type PricedProduct, type UpgradeOptions,
 } from './upgradeRecommendation.ts'
 
@@ -16,7 +17,6 @@ export type PlatformInput = {
   goal: UpgradeGoal
   products: UpgradeProducts
   boards: PricedProduct[]
-  includeEstimates?: boolean
   excludedIds?: string[]
 }
 
@@ -35,19 +35,18 @@ export type PlatformOption = {
 export type PlatformOptions = {
   candidates: PlatformOption[]
   lowestKrw: number | null
-  lowestPriceKinds: PricedProduct['priceKind'][]
   reason: string | null
 }
 
 const GIB = 1024 ** 3
-const none = (reason: string): PlatformOptions => ({ candidates: [], lowestKrw: null, lowestPriceKinds: [], reason })
+const none = (reason: string): PlatformOptions => ({ candidates: [], lowestKrw: null, reason })
 
 // CPU가 실제로 부족하고 메인보드 유지로 해결하지 못하는 경우에만 추가 비교를 제안한다.
 export function needsPlatformAlternative(parts: PartInput[], goal: UpgradeGoal, options: UpgradeOptions): boolean {
   const cpu = options.plans.BALANCED.items.find((item) => item.kind === 'CPU')
   if (!cpu?.target.needed || !currentSocket(parts)) return false
   const review = options.reviews.CPU
-  if (!review || review.total === review.noPrice + review.noScore || review.UNKNOWN_PC ||
+  if (!review || review.total === review.referenceOnly + review.noPrice + review.noScore || review.UNKNOWN_PC ||
     review.CONFLICT_PC || review.UNSUPPORTED_PC) return false
   return !options.candidates.CPU?.some((product) => product.meetsTarget && product.priceKrw <= goal.budgetWon)
 }
@@ -82,16 +81,12 @@ function withBoard(parts: PartInput[], board: PartInput) {
     ? parts.map((part) => part.type === 'MOTHERBOARD' ? board : part) : [...parts, board]
 }
 
-function byPrice(a: PricedProduct, b: PricedProduct) {
-  return a.priceKrw - b.priceKrw || a.id.localeCompare(b.id)
-}
-
 /**
  * 현 보드용 3개 안과 독립된 비교다. 새 소켓의 CPU와 보드를 한 묶음으로만 바꾼다.
  * RAM은 보드마다 재사용 또는 목표 용량을 채우는 최저가 키트 하나를 고른다.
  * 서버 호환성 검사 전이므로 여기서 반환한 후보만으로 호환을 확정하지 않는다.
  */
-export function buildPlatformOptions({ parts, goal, boards, products, includeEstimates = false, excludedIds = [] }: PlatformInput): PlatformOptions {
+export function buildPlatformOptions({ parts, goal, boards, products, excludedIds = [] }: PlatformInput): PlatformOptions {
   const targets = planTargets(parts, goal)
   if (!targets.CPU?.needed) return none('현재 CPU에서 확인된 부족 항목이 없습니다.')
   const socket = currentSocket(parts)
@@ -104,16 +99,17 @@ export function buildPlatformOptions({ parts, goal, boards, products, includeEst
   if (!memory.capacityBytes || !memory.quantity) return none('메모리 교체 비용을 계산하려면 현재 모듈별 용량과 개수를 입력해 주세요.')
   const minimum = Math.max(memory.capacityBytes, (targets.RAM?.minScore ?? 0) * GIB)
   const excluded = new Set(excludedIds)
-  const eligible = (p: PricedProduct) => !p.referenceOnly && !excluded.has(p.id) && Number.isSafeInteger(p.priceKrw) &&
-    p.priceKrw > 0 && (includeEstimates || p.priceKind !== 'ESTIMATE')
-  const kits = (products.RAM ?? []).filter(eligible).sort(byPrice)
+  const eligible = (p: PricedProduct) => !p.referenceOnly && !excluded.has(p.id) && Number.isSafeInteger(p.priceKrw) && p.priceKrw > 0
+  const kits = (products.RAM ?? []).filter(eligible).sort((a, b) =>
+    a.priceKrw - b.priceKrw || compareRamLayout(a, b, memory.quantity) ||
+    compareProductNames(a.name, b.name) || a.id.localeCompare(b.id))
   const boardChoices = boards.filter(eligible).flatMap((board) => {
     const part = boardPart(board)
     if (!part || board.id === installedBoards[0]?.catalogProductId || part.specs.socketCode === socket) return []
     const ram = memoryForBoard(board, memory, minimum, kits, part)
     return ram === undefined ? [] : [{ board, part, ram }]
   })
-  if (!boardChoices.length) return none('새 소켓에 맞는 메인보드와 메모리 구성을 현재 가격 범위에서 찾지 못했습니다.')
+  if (!boardChoices.length) return none('새 소켓에 맞는 메인보드와 메모리 구성을 찾지 못했습니다.')
 
   const cpuMetric = goal.purpose === 'GAME' ? 'GAME' : 'WORK'
   const score = currentPartScore('CPU', parts, cpuMetric)
@@ -130,7 +126,7 @@ export function buildPlatformOptions({ parts, goal, boards, products, includeEst
   const retained = dual ? parts.filter((part) => part.type !== 'GPU' || part === primary) : parts
   const graphics: (PricedProduct | null)[] = targets.GPU?.needed
     ? (buildUpgradeOptions({ parts, targets, cpuMetric, budgetWon: goal.budgetWon, kinds: ['GPU'],
-      productsByKind: { GPU: products.GPU?.filter(eligible) }, includeEstimates }).candidates.GPU ?? [])
+      productsByKind: { GPU: products.GPU?.filter(eligible) } }).candidates.GPU ?? [])
     : [null]
   if (!graphics.length) return none('같이 교체해야 하는 그래픽카드의 가격과 성능을 확인할 수 없습니다.')
 
@@ -138,7 +134,6 @@ export function buildPlatformOptions({ parts, goal, boards, products, includeEst
   const before = frameGoal ? gameGoalChecks(parts, frameGoal).estimates : []
   const candidates: PlatformOption[] = []
   let lowestKrw = Infinity
-  let lowestPriceKinds: PricedProduct['priceKind'][] = []
   for (const cpu of (products.CPU ?? []).filter(eligible)) {
     const cpuSocket = cpu.specification?.socketCode
     if (typeof cpuSocket !== 'string' || cpuSocket === socket || cpu.id === cpus[0].catalogProductId) continue
@@ -184,10 +179,7 @@ export function buildPlatformOptions({ parts, goal, boards, products, includeEst
         if (!checkedMemory.get(kit)) continue
         const totalKrw = cpu.priceKrw + board.priceKrw + (ram?.priceKrw ?? 0) + (gpu?.priceKrw ?? 0)
         if (!Number.isSafeInteger(totalKrw)) continue
-        if (totalKrw < lowestKrw) {
-          lowestKrw = totalKrw
-          lowestPriceKinds = [cpu, board, ram, gpu].flatMap((p) => p ? [p.priceKind] : [])
-        }
+        lowestKrw = Math.min(lowestKrw, totalKrw)
         if (totalKrw > goal.budgetWon) continue
         const key = JSON.stringify([cpu.id, board.id, ram?.id, gpu?.id])
         candidates.push({ key, parts: finalParts, cpu, board, ram, gpu, totalKrw, integratedGraphics, uncertain })
@@ -196,7 +188,10 @@ export function buildPlatformOptions({ parts, goal, boards, products, includeEst
       break
     }
   }
-  candidates.sort((a, b) => Number(!!a.ram) - Number(!!b.ram) || a.totalKrw - b.totalKrw || a.key.localeCompare(b.key))
-  return Number.isFinite(lowestKrw) ? { candidates, lowestKrw, lowestPriceKinds, reason: null }
-    : none('현재 가격 범위에서 목표를 충족하는 CPU와 메인보드 조합을 찾지 못했습니다.')
+  candidates.sort((a, b) => Number(!!a.ram) - Number(!!b.ram) || a.totalKrw - b.totalKrw ||
+    compareRamLayout(a.ram, b.ram, memory.quantity) || compareProductNames(a.cpu.name, b.cpu.name) ||
+    compareProductNames(a.board.name, b.board.name) || compareProductNames(a.ram?.name ?? '', b.ram?.name ?? '') ||
+    compareProductNames(a.gpu?.name ?? '', b.gpu?.name ?? '') || a.key.localeCompare(b.key))
+  return Number.isFinite(lowestKrw) ? { candidates, lowestKrw, reason: null }
+    : none('목표를 충족하는 CPU와 메인보드 조합을 찾지 못했습니다.')
 }

@@ -181,7 +181,7 @@ function CatalogBrowser({ mode, type, criteria, current, onClose, onSelect, onSe
           <p role="status">{result ? <>{keyword ? '검색 결과' : '등록 ' + noun} <strong>{result.totalElements}개</strong></>
             : search.status === 'error' ? '조회 실패' : composing ? '검색어 입력 중' : '검색 중…'}
             {result && result.items.length > 1 && <span className="catalog-shortcuts" aria-hidden="true">↑ ↓ 후보 이동</span>}</p>
-          {mode === 'product' && <span>판매가 · 참고가</span>}
+          {mode === 'product' && <span>가격</span>}
         </div>
         {search.status === 'error' ? <CatalogSearchError message={search.message} onRetry={() => searchFor(query, request?.page ?? 0)} />
           : result && result.items.length === 0 ? <CatalogSearchHelp type={type} keyword={keyword} mode={mode} onShowModels={onShowModels} />
@@ -222,7 +222,8 @@ function CatalogBrowser({ mode, type, criteria, current, onClose, onSelect, onSe
           : 'kind' in candidate && onSelectModel ? <CatalogModelPreview model={candidate} current={current} onSelect={onSelectModel} />
           : failure ? <div className="catalog-search-error"><p className="error" role="alert">{failure}</p>
               <button type="button" className="button" onClick={refresh}>상세 다시 조회</button></div>
-          : preview ? <CatalogProductDetail detail={preview} onSelect={onSelect} onSelectModel={onSelectModel} onRefresh={refresh} current={current} />
+          : preview && !('kind' in candidate) ? <CatalogProductDetail detail={preview} listed={candidate}
+              onSelect={onSelect} onSelectModel={onSelectModel} onRefresh={refresh} current={current} />
           : <p className="catalog-loading" role="status">{candidate.modelName} 상세 조회 중…</p>}
       </div>
     </div>

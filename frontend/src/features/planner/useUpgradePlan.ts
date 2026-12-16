@@ -57,7 +57,7 @@ function useProducts(kindKey: string): { load: ProductLoad; retry: () => void } 
 }
 
 /** 상품과 조건이 같으면 안을 전환해도 세 가지 추천 조합을 다시 계산하지 않는다. */
-export function useUpgradePlan({ parts, goal, option, overrides, otherOverrides, excludedIds, enabled, compareMore, includeEstimates }: {
+export function useUpgradePlan({ parts, goal, option, overrides, otherOverrides, excludedIds, enabled, compareMore }: {
   parts: PartInput[]
   goal: UpgradeGoal
   option: PlanOption
@@ -66,7 +66,6 @@ export function useUpgradePlan({ parts, goal, option, overrides, otherOverrides,
   excludedIds: string[]
   enabled: boolean
   compareMore?: boolean
-  includeEstimates?: boolean
 }): UpgradePlanState {
   const { targets, selected, satisfied } = useMemo(() => {
     const targets = planTargets(parts, goal)
@@ -77,9 +76,9 @@ export function useUpgradePlan({ parts, goal, option, overrides, otherOverrides,
   // 입력 확인만 필요한 경우 조회할 품목 없이도 현재 구성과 안내를 표시한다.
   const load = enabled && !keep && !selected.length ? EMPTY_CATALOG : catalog
   const options = useMemo(() => load.status === 'ready' ? buildUpgradeOptions({
-    parts, productsByKind: load.products, counts: load.counts, kinds: selected, targets, includeEstimates,
+    parts, productsByKind: load.products, counts: load.counts, kinds: selected, targets,
     budgetWon: goal.budgetWon, cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', excludedIds }) : null,
-  [parts, load, selected, targets, goal.budgetWon, goal.purpose, excludedIds, includeEstimates])
+  [parts, load, selected, targets, goal.budgetWon, goal.purpose, excludedIds])
   const displayedPlans = useMemo(() => {
     if (!options) return
     const display = (key: PlanOption) => applyOverrides(options.plans[key],

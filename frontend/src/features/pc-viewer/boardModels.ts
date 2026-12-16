@@ -3,18 +3,25 @@ import {
   MeshStandardMaterial, Path, PlaneGeometry, RingGeometry, Shape, SRGBColorSpace,
 } from 'three'
 import { geometryBatches } from './geometryBatches.ts'
+import type { BoardKey as Board } from './catalogDesigns.ts'
+import { drawProB760, drawProB760Back } from './proB760Artwork.ts'
+import { proB760Cap, proB760Cover, proB760Hardware, proB760Holes } from './proB760.ts'
+import { proB760Ports, proB760Shield } from './proB760Ports.ts'
 
-type Board = 'tuf' | 'b650m' | 'b860m' | 'proRS' | 'edge'
 type Point = [number, number]
 type Layout = {
-  height: number; depth: number; socket: Point; dimms: number[]; pcieY: number
+  height: number; depth: number; socket: Point; dimms: number[]; pcieY: number; pcieStartMm?: number
   m2: Point; power: Point; eps: Point
 }
 
 // 기판의 왼쪽 위에서 잰 mm를 조립 좌표 [Y, Z]로 변환한다. 공식 외곽 규격과
 // 배치도를 참고한 표시용 슬롯 위치이며 장착 가능 여부 판정에 사용하지 않는다.
+function positions(height: number, depth: number) {
+  return (x: number, y: number): Point => [(height / 2 - y) / 100, (x - depth / 2) / 100]
+}
+
 function layout(height: number, depth: number, cpu: number, ram: number, ssd: number, atx: number, eps: number): Layout {
-  const at = (x: number, y: number): Point => [(height / 2 - y) / 100, (x - depth / 2) / 100]
+  const at = positions(height, depth)
   return {
     height: height / 100, depth: depth / 100, socket: at(cpu, 69.8),
     dimms: Array.from({ length: depth < 200 ? 2 : 4 }, (_, i) => at(ram + 8 * i, 0)[1]),
@@ -22,7 +29,20 @@ function layout(height: number, depth: number, cpu: number, ram: number, ssd: nu
   }
 }
 
+// MSI 정면 사진의 PCB 네 변을 243.84 mm 정사각형으로 정규화했다.
+// https://www.msi.com/Motherboard/PRO-B760M-P-DDR4/Gallery
+function proB760Layout(): Layout {
+  const side = 243.84
+  const at = positions(side, side)
+  return {
+    height: side / 100, depth: side / 100, socket: at(125.3, 82.2),
+    dimms: [182.5, 191.8, 201.1, 210.4].map(x => at(x, 0)[1]),
+    pcieY: at(0, 162.3)[0], pcieStartMm: 42, m2: at(96.4, 143.8), power: at(235.6, 78.5), eps: at(49.7, 7.6),
+  }
+}
+
 export const boardLayout: Record<Board, Layout> = {
+  proB760: proB760Layout(),
   tuf: layout(305, 244, 106, 167, 92, 76, 32),
   b650m: layout(243.84, 243.84, 108, 170, 94, 76, 30),
   b860m: layout(243.84, 243.84, 106, 168, 87, 75, 33),
@@ -31,6 +51,7 @@ export const boardLayout: Record<Board, Layout> = {
 }
 
 const designs = {
+  proB760: { model: 'PRO B760M-P DDR4', title: 'PRO', metal: 0x242529, accent: 0x9ca0a3 },
   tuf: { model: 'TUF GAMING B860-PLUS WIFI', title: 'TUF GAMING', metal: 0x45474c, accent: 0xe3bb52 },
   b650m: { model: 'MAG B650M MORTAR WIFI', title: 'MORTAR', metal: 0x383b40, accent: 0xbfc3c8 },
   b860m: { model: 'MAG B860M MORTAR WIFI', title: 'MORTAR', metal: 0x22252a, accent: 0xceea58 },
@@ -73,6 +94,12 @@ function workshop(key: Board, generic: boolean) {
     trim: metal('coated accents', theme.accent, .35),
     gold: metal('gold contacts', 0xd6a458, .66),
     ink: metal('silkscreen', 0xffffff, .1),
+  }
+  if (key === 'proB760') {
+    palette.trim.color.setHex(0x717277)
+    palette.steel.roughness = .28
+    palette.black.color.setHex(0x151619)
+    palette.pcb.roughness = .71
   }
   const print = generic ? undefined : texture(palette.ink, 1024, 1024)
   // 인쇄 마스크는 투명 블렌딩 없이 잘라 낸다. DOM 없는 테스트에서는 전사지만 숨긴다.
@@ -141,7 +168,8 @@ function workshop(key: Board, generic: boolean) {
     add, box, disc, bolt, slab, label, build, layout: boardLayout[key] }
 }
 
-type Tools = ReturnType<typeof workshop>
+export type BoardTools = ReturnType<typeof workshop>
+type Tools = BoardTools
 
 // 보조 IC와 큰 저항은 옆에서 봐도 단차가 보인다. 1mm 미만의 납땜 패드와
 // 참조 번호는 기판에 그려 부품 수가 늘어도 드로 콜이 증가하지 않게 한다.
@@ -266,20 +294,55 @@ function substrate(t: Tools) {
   outline.moveTo(0, 0).lineTo(w, 0).lineTo(w, -h).lineTo(0, -h).closePath()
   const cols = key === 'edge' ? [6, w - 6] : [6, 157, w - 6]
   const rows = key === 'edge' ? [7, h - 6] : [7, 162, h - 6]
-  for (const x of cols) for (const y of rows) {
+  const mounts = key === 'proB760' ? proB760Holes(t) : cols.flatMap(x => rows.map(y => [x, y]))
+  for (const [x, y] of mounts) {
     const hole = new Path()
     hole.absarc(x, -y, 1.9, 0, Math.PI * 2, true)
     outline.holes.push(hole)
     t.add(p.steel, new RingGeometry(1.9, 3.78, 24).translate(x, -y, .87))
+    if (key === 'proB760') {
+      t.add(p.steel, new RingGeometry(1.9, 3.78, 24).rotateY(Math.PI).translate(x, -y, -.86))
+      if (![7, 164, 209, 229].includes(y)) continue
+    }
     for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4
-      t.disc(p.slot, x + 2.92 * Math.cos(a), y + 2.92 * Math.sin(a), .94, .26, .14, 6)
+      if (key === 'proB760') {
+        t.add(p.slot, new PlaneGeometry(.74, 1.08).rotateZ(a)
+          .translate(x + 3.03 * Math.cos(a), -y + 3.03 * Math.sin(a), .93))
+      } else t.disc(p.slot, x + 2.92 * Math.cos(a), y + 2.92 * Math.sin(a), .94, .26, .14, 6)
     }
   }
   const board = new ExtrudeGeometry(outline, { depth: 1.6, bevelEnabled: false, curveSegments: 12 }).translate(0, 0, -.8)
   const uv = board.getAttribute('uv')
   const pos = board.getAttribute('position')
   for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / w, 1 + pos.getY(i) / h)
+  if (key === 'proB760') {
+    // ExtrudeGeometry의 뒷면 삼각형만 분리해 제품명이 거꾸로 투영되지 않도록 한다.
+    // 기존 구멍과 두께는 유지하며, 양쪽을 덮는 평면을 추가하지 않는다.
+    const front: number[] = [], rear: number[] = []
+    const normal = board.getAttribute('normal')
+    for (let i = 0; i < pos.count; i += 3) {
+      const face = normal.getZ(i) < -.99 ? rear : front
+      face.push(i, i + 1, i + 2)
+    }
+    const back = metal('PCB underside', 0x1a1c1e, .16, .67)
+    board.setIndex(rear)
+    t.add(back, board.toNonIndexed())
+    board.setIndex(front)
+    t.add(p.pcb, board.toNonIndexed())
+    board.dispose()
+    const pads = texture(back, 1024, 1024)
+    if (pads) {
+      pads.scale(1024 / w, 1024 / h)
+      drawProB760Back(pads)
+    }
+    const ctx = texture(p.pcb, 2048, 2048)
+    if (ctx) {
+      ctx.scale(2048 / w, 2048 / h)
+      drawProB760(ctx, t.generic)
+    }
+    return
+  }
   t.add(p.pcb, board)
   const chips = surfaceParts(t)
   const artwork = texture(p.pcb, 1536, 1536)
@@ -433,6 +496,7 @@ function socketAndVrm(t: Tools) {
 function connectors(t: Tools) {
   const { key, layout, palette: p, mm, box, width, height } = t
   const compact = key === 'edge'
+  const pro = key === 'proB760'
   const [, sy] = mm(layout.socket)
   const [, py] = mm([layout.pcieY, 0])
   // DIMM의 키와 양끝 래치, 접점은 빈 슬롯에서도 보인다.
@@ -442,14 +506,19 @@ function connectors(t: Tools) {
     box(p.slot, x, sy, 3.47, 5.94, 136.6, 5.25)
     for (const side of [-1, 1]) {
       box(housing, x + side * 2, sy, 6.1, 2, 136.5, 10.5)
-      box(housing, x, sy + side * 67.8, 8.2, 6.9, 3.5, 14.6)
-      box(p.gray, x, sy + side * 67.8, 15.6, 6.4, 3, 1.75)
+      const end = sy + side * (pro ? 69.4 : 67.8)
+      box(housing, x, end, 8.2, 6.9, 3.5, 14.6)
+      box(p.gray, x, end, 15.6, 6.4, 3, 1.75)
+      if (pro) box(housing, x, end + 2.3 * side, 12.7, 6, 3.2, 4.8)
     }
     box(housing, x, sy + 4, 8, 3, 1.3, 4.2)
-    for (let j = 0; j < 64; j++) box(p.gold, x, sy - 63 + j * 2, 6.18, 1.25, .46, .12)
+    for (let j = 0; j < 64; j++) {
+      t.add(p.gold, new PlaneGeometry(1.25, .46).translate(x, -(sy - 63 + j * 2), 6.24))
+    }
   })
   function pci(y: number, length: number, armored = false) {
-    const x = 14 + length / 2
+    const start = layout.pcieStartMm ?? 14
+    const x = start + length / 2
     box(p.slot, x, y, 2.7, length, 8.6, 3.7)
     for (const s of [-1, 1]) {
       box(p.black, x, y + s * 2.9, 6.3, length, 3.3, 10.9)
@@ -458,15 +527,20 @@ function connectors(t: Tools) {
         box(p.steel, x, y + s * 3.3, 11.8, length, 3, .65)
       }
     }
-    box(p.black, 26.45, y, 8, 1.55, 3, 6)
-    for (let i = 0; i < length - 2; i += 2) box(p.gold, 15 + i, y, 4.63, .6, 2, .14)
+    box(p.black, start + 12.45, y, 8, 1.55, 3, 6)
+    for (let i = 0; i < length - 2; i += 2) {
+      t.add(p.gold, new PlaneGeometry(.6, 2).translate(start + 1 + i, -y, 4.7))
+    }
     if (length > 80) {
       box(p.gray, x + length / 2 + 4, y, 7, 8.4, 8, 8)
       box(p.black, x + length / 2 + 7, y, 12.4, 8, 8.3, 3.25)
     }
   }
   pci(py, 88, true)
-  if (!compact) {
+  if (pro) {
+    pci(py + 40.64, 24)
+    pci(py + 60.96, 24)
+  } else if (!compact) {
     if (key === 'b650m') pci(py + 20.32, 24)
     if (key === 'tuf') pci(py + 40.64, 24)
     pci(py + (key === 'tuf' ? 101.6 : 60.96), key === 'b650m' || key === 'tuf' ? 88 : 39)
@@ -488,6 +562,7 @@ function connectors(t: Tools) {
   pins(...mm(layout.power), 12, true)
   const [ex, ey] = mm(layout.eps)
   pins(ex, ey, 4)
+  if (pro) return
   if (!compact) pins(ex + (key === 'proRS' ? 16 : 20), ey, key === 'proRS' ? 2 : 4)
   if (key === 'b860m') pins(46, height - 7, 4, false, p.gray)
   for (const x of compact ? [151] : [65, 144, width - 24]) {
@@ -520,7 +595,7 @@ function chipset(t: Tools) {
   const { key, palette: p, width, height, box, slab, disc, label, bolt } = t
   const large = key === 'tuf'
   const x = width - 58, y = large ? 227 : 196
-  const title = { tuf: 'TUF', b650m: 'MAG', b860m: 'MAG', proRS: 'Pro RS', edge: '' }[key]
+  const title = { tuf: 'TUF', b650m: 'MAG', b860m: 'MAG', proRS: 'Pro RS', edge: '', proB760: '' }[key]
   slab(p.dark, x, y, 62, 48, .9, 6)
   slab(p.sink, x, y, 59, 44, 5, 10, 9)
   for (let i = 0; i < 6; i++) box(p.trim, x - 21 + i * 3.1, y + 7, 10.14, i === 0 ? 2.2 : .9, 21, .33, -.47)
@@ -573,6 +648,13 @@ function primaryDrive(t: Tools) {
   disc(p.steel, x - 40, y, 3, 2.48, 4.4)
   disc(p.slot, x - 40, y, 5.27, 1.4, .24)
   const root = t.build(t.theme.model)
+  if (key === 'proB760') {
+    proB760Cover(t, x, y)
+    root.add(t.build('BOARD_M2_COVER'))
+    proB760Cap(t)
+    root.add(t.build('BOARD_SOCKET_CAP'))
+    return root
+  }
   const compact = key === 'edge'
   const top = compact ? 16 : 10
   slab(p.sink, x, y, 94, 22.4, compact ? 1 : 7, top)
@@ -596,11 +678,25 @@ function primaryDrive(t: Tools) {
   return root
 }
 
+export function createProB760Panel(genericCase: boolean) {
+  const t = workshop('proB760', true)
+  proB760Shield(t)
+  // GLB의 범용 I/O 패널은 실제 기판보다 뒤에 있다. 해당 위치에 단자 면도 함께 배치한다.
+  if (genericCase) proB760Ports(t)
+  const panel = t.build('PRO B760M-P I/O shield')
+  panel.userData.part = 'MOTHERBOARD'
+  return panel
+}
+
 export function createBoardModel(key: Board, generic = false): Group {
   const t = workshop(key, generic)
   substrate(t)
-  socketAndVrm(t)
   connectors(t)
+  if (key === 'proB760') {
+    proB760Hardware(t)
+    return primaryDrive(t)
+  }
+  socketAndVrm(t)
   if (key !== 'edge') chipset(t)
   else {
     const [x, y] = t.mm(t.layout.m2)

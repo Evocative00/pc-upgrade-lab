@@ -4,25 +4,17 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { isPriceStatus } from '../src/features/catalog/catalogClient.ts'
 
 // 실제 TSX 이벤트를 실행한다. 서버·카탈로그·수집기만 대체하고 화면별 훅 상태와
 // 자식 컴포넌트의 마운트/정리를 유지해 목록 이동과 검사 결과 보존을 확인한다.
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url))
 const GIB = 1024 ** 3
 
-test('추천 행에 서버가 구분한 가격 종류와 한국 관측일 또는 추정 근거가 표시된다', () => {
+test('추천 행에는 비교 가격 하나만 표시한다', () => {
   const h = harness()
   const { PriceLine } = h.load('features/planner/UpgradeRecommendationPanel.tsx')
-  const product = { priceKrw: 200000, priceSource: '판매처 예시', priceUrl: 'https://example.com/product' }
-  const current = text(h.paint(PriceLine, { product: { ...product, priceKind: 'CURRENT' } }))
-  const stale = text(h.paint(PriceLine, { product: { ...product, priceKind: 'STALE', observedAt: '2026-10-10T23:00:00Z' } }))
-  const past = text(h.paint(PriceLine, { product: { ...product, priceKind: 'PAST', observedAt: '2026-10-11T00:00:00Z' } }))
-  const estimate = text(h.paint(PriceLine, { product: { ...product, priceKind: 'ESTIMATE', estimateBasis: 'LAUNCH_PRICE' } }))
-  assert.match(current, /현재가 · 관측일 미상 · 판매처 예시/)
-  assert.match(stale, /48시간 경과 판매가 · 2026-10-11 관측 · 판매처 예시/)
-  assert.match(past, /지난 판매가 · 2026-10-11 관측 · 판매처 예시/)
-  assert.match(estimate, /참고 추정가 · 출시가/)
-  assert.doesNotMatch(estimate, /판매처 예시/)
+  assert.equal(text(h.paint(PriceLine, { product: { priceKrw: 200000 } })), '₩200,000')
 })
 
 test('게임 진단에는 VRAM 비교 추정과 공식 예시 모델 확인을 구분해 표시한다', () => {
@@ -190,12 +182,13 @@ test('같은 GPU 상품을 재사용해도 Blender와 영상 편집의 추천과
   paint('Blender')
   await settle()
   const render = paint('Blender')
-  assert.match(text(render), /GPU 렌더 점수 약 8\.7배/)
-  assert.match(text(render), /GPU 약 5~9초/)
-  assert.match(text(find(render, node => node.props?.['aria-checked'] === true)), /RTX 5060/)
+  assert.match(text(byLabel(render, '선택한 플랜 교체 내역')), /RTX 5060/)
+  assert.match(text(byLabel(render, '예상 성능')), /GPU 약 5~9초/)
+  assert.match(text(openPlanDialog(() => paint('Blender'), '구성 조정')), /GPU 렌더 점수 약 8\.7배/)
+  finishAdjustment(() => paint('Blender'))
   const video = paint('Premiere Pro')
-  assert.match(text(video), /GPU 상대 점수 약 4\.2배/)
-  assert.match(text(find(video, node => node.props?.['aria-checked'] === true)), /RX 7700 XT/)
+  assert.match(text(byLabel(video, '선택한 플랜 교체 내역')), /RX 7700 XT/)
+  assert.match(text(openPlanDialog(() => paint('Premiere Pro'), '구성 조정')), /GPU 상대 점수 약 4\.2배/)
   assert.deepEqual(h.calls.map(call => call.type), ['GPU'])
 })
 
@@ -216,7 +209,7 @@ test('개발 추가 비교는 CPU만 조회하며 Docker의 동시 실행 수 �
   const tree = paint()
   assert.deepEqual(h.calls.map(call => call.type), ['CPU'])
   assert.match(text(tree), /Docker·가상 머신 · 컴파일 시간/)
-  assert.match(text(tree), /예상 컴파일 처리량 약 1\.8배/)
+  assert.match(text(openPlanDialog(paint, '구성 조정')), /예상 컴파일 처리량 약 1\.8배/)
   assert.doesNotMatch(text(tree), /CPU와 그래픽카드의 추가 성능/)
 })
 
@@ -236,26 +229,32 @@ test('빈 상품 목록에는 0원 비교안 대신 재조회가 보이고, 다�
   assert.match(text(tree), /비교할 상품 정보가 부족합니다/)
   assert.match(text(tree), /선택한 용도의 진단 자료가 없어/)
   assert.doesNotMatch(text(tree), /₩0|최종 구성/)
-  assert.equal(elements(tree).some((item) => item.props?.role === 'radio'), false)
+  assert.equal(elements(tree).some(item => item.type === 'button' && text(item) === '플랜 비교'), false)
   ready = true
   button(tree, '다시 조회').props.onClick()
   h.paint(UpgradePlanner, props)
   await settle()
   tree = h.paint(UpgradePlanner, props)
-  assert.match(text(tree), /세 가지 안의 교체 부품이 같습니다/)
-  const radios = elements(tree).filter((item) => item.props?.role === 'radio')
-  assert.deepEqual(radios.map((item) => item.props.tabIndex), [-1, 0, -1])
-  for (const radio of radios) {
-    assert.match(text(radio), /^(가성비|추천|최고 성능).*₩400,000/)
-  }
-  assert.match(text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약')), /₩400,000/)
+  const paint = () => h.paint(UpgradePlanner, props)
+  assert.match(text(byLabel(tree, '선택한 플랜 요약')), /400,000원/)
+  const modal = openPlanDialog(paint, '플랜 비교')
+  assert.match(text(modal), /가성비 · 추천 · 최고 성능 플랜은 교체 부품이 같아/)
+  assert.equal(comparisonColumns(modal).length, 1)
+  assert.match(text(comparisonColumns(modal)[0]), /400,000원/)
+  const choices = ['가성비', '추천', '최고 성능'].map(label => planButton(modal, label))
+  assert.deepEqual(choices.map(item => item.props['aria-pressed']), [false, true, false])
   let focused, prevented = false
-  radios[1].props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented = true },
-    currentTarget: { parentElement: { querySelectorAll() { return radios.map((_, i) => ({ focus() { focused = i } })) } } } })
+  const buttons = choices.map((_, i) => ({
+    focus() { focused = i }, closest: () => ({ querySelectorAll: () => buttons }),
+  }))
+  choices[1].props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented = true }, currentTarget: buttons[1] })
   assert.equal(focused, 2)
   assert.ok(prevented)
-  tree = h.paint(UpgradePlanner, props)
-  assert.match(text(find(tree, (item) => item.props?.role === 'radio' && item.props['aria-checked'])), /^최고 성능/)
+  assert.equal(text(byLabel(paint(), '선택한 플랜')), '추천')
+  choices[focused].props.onClick()
+  tree = paint()
+  assert.equal(elements(tree).some(node => node.type === 'dialog'), false)
+  assert.equal(text(byLabel(tree, '선택한 플랜')), '최고 성능')
 })
 
 async function gamePlanner({ parts, game, resolution, products }) {
@@ -293,9 +292,11 @@ test('발로란트 4K 60 FPS는 예산 증액 없이 CPU를 유지하고 목표�
     },
   })
   const tree = paint()
-  assert.match(summary(tree), /₩668,760.*목표 충족 예상/)
-  const selected = find(tree, node => node.props?.role === 'radio' && node.props['aria-checked'])
-  assert.match(text(selected), /^추천.*RTX 5060/)
+  assert.match(summary(tree), /668,760원/)
+  assert.match(summary(tree), /목표 충족 예상/)
+  assert.equal(text(byLabel(tree, '선택한 플랜')), '추천')
+  const selected = byLabel(tree, '선택한 플랜 교체 내역')
+  assert.match(text(selected), /RTX 5060/)
   assert.doesNotMatch(text(selected), /9800X3D/)
   assert.ok(!elements(tree).some(node => node.props?.['aria-label'] === '추천 조건 안내'))
 })
@@ -311,10 +312,13 @@ test('목표를 확인할 수 없는 GPU만 남으면 자동 구매를 보류하
     },
   })
   const tree = paint()
-  assert.match(summary(tree), /교체 없음.*자동 교체를 보류/)
-  const swap = find(tree, node => node.props?.['aria-label'] === '그래픽카드 변경')
+  assert.match(summary(tree), /교체 없음/)
+  assert.match(summary(tree), /자동 교체를 보류/)
+  const swap = byLabel(openPlanDialog(paint, '구성 조정'), '그래픽카드 변경')
   swap.props.onChange({ target: { value: 'rx7600' } })
-  assert.match(summary(paint()), /₩493,440.*추가 확인 필요/)
+  const manual = finishAdjustment(paint)
+  assert.match(summary(manual), /493,440원/)
+  assert.match(summary(manual), /추가 확인 필요/)
 })
 
 test('배틀그라운드에서 메모리 부족과 GPU 측정 자료 공백을 함께 해결하고 직접 유지 후 복원한다', async () => {
@@ -331,15 +335,19 @@ test('배틀그라운드에서 메모리 부족과 GPU 측정 자료 공백을 �
   })
   const tree = paint()
   assert.deepEqual(calls.map(call => call.type).sort(), ['GPU', 'RAM'])
-  assert.match(summary(tree), /₩644,590.*목표 충족 예상/)
-  const swap = find(tree, node => node.props?.['aria-label'] === '그래픽카드 변경')
+  assert.match(summary(tree), /644,590원/)
+  assert.match(summary(tree), /목표 충족 예상/)
+  const swap = byLabel(openPlanDialog(paint, '구성 조정'), '그래픽카드 변경')
   assert.equal(swap.props.value, 'gpu3060')
   const keep = find(swap, node => node.type === 'option' && text(node) === '지금 부품 유지')
   swap.props.onChange({ target: { value: keep.props.value } })
-  const manual = paint()
-  assert.match(summary(manual), /₩172,000.*추가 확인 필요/)
+  const manual = finishAdjustment(paint)
+  assert.match(summary(manual), /172,000원/)
+  assert.match(summary(manual), /추가 확인 필요/)
   button(manual, '추천대로 되돌리기').props.onClick()
-  assert.match(summary(paint()), /₩644,590.*목표 충족 예상/)
+  const restored = paint()
+  assert.match(summary(restored), /644,590원/)
+  assert.match(summary(restored), /목표 충족 예상/)
   assert.equal(calls.length, 2)
 })
 
@@ -369,8 +377,40 @@ test('지원 게임의 목표 경계와 호환성 검사 재시도는 추천 상
   button(tree, '호환성 다시 검사').props.onClick()
   tree = h.paint(UpgradePlanner, props)
   assert.match(summary(tree), /검사 중/)
-  assert.match(summary(tree), /₩400,000/)
+  assert.match(summary(tree), /400,000원/)
   assert.equal(h.calls.length, before)
+})
+
+test('결과에서 조건을 수정할 때 취소와 같은 값은 보존하고 유효한 적용만 예산과 직접 선택에 반영한다', async () => {
+  const { paint, store, stateKey, load, goal } = premierePlanner({ budgetWon: 900_000, ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
+  const { KEEP, isPlanOverrides } = load('features/planner/upgradeRecommendation.ts')
+  const overrides = () => store.read(`${stateKey}planOverrides`, {}, isPlanOverrides)
+  const initial = goal()
+  store.write(`${stateKey}planOverrides`, { RAM: KEEP }, {}, isPlanOverrides)
+  paint()
+  await settle()
+  const open = () => button(paint(), '조건 변경').props.onClick()
+  const edit = value => byLabel(paint(), '업그레이드 예산').props.onChange({ target: { value } })
+  const apply = () => button(paint(), '추천 결과 보기').props
+  open()
+  edit('990')
+  assert.ok(apply().disabled)
+  edit('1500000')
+  assert.deepEqual(goal(), initial)
+  button(paint(), '취소').props.onClick()
+  assert.deepEqual(goal(), initial)
+  open()
+  assert.equal(byLabel(paint(), '업그레이드 예산').props.value, '900000')
+  button(paint(), '1080p').props.onClick()
+  button(paint(), '4K').props.onClick()
+  apply().onClick()
+  assert.deepEqual(overrides(), { RAM: KEEP })
+  open()
+  edit('1500000')
+  apply().onClick()
+  assert.deepEqual(goal(), { ...initial, budgetWon: 1_500_000 })
+  assert.deepEqual(overrides(), {})
+  assert.equal(elements(paint()).some(node => node.type === 'dialog'), false)
 })
 
 test('선택된 추천 안을 다시 눌러도 직접 바꾼 부품을 유지하며 되돌리기에서만 초기화한다', async () => {
@@ -386,12 +426,16 @@ test('선택된 추천 안을 다시 눌러도 직접 바꾼 부품을 유지하
   const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 5600')], onBackToPc() {} }
   h.paint(UpgradePlanner, props)
   await new Promise(setImmediate)
-  let tree = h.paint(UpgradePlanner, props)
-  const selected = find(tree, (node) => node.props?.role === 'radio' && node.props['aria-checked'])
-  assert.match(text(selected), /직접 수정.*현재 구성 유지/)
-  assert.doesNotMatch(text(selected), /₩400,000/)
+  const paint = () => h.paint(UpgradePlanner, props)
+  const modal = openPlanDialog(paint, '플랜 비교')
+  const selected = planButton(modal, '추천')
+  assert.equal(selected.props['aria-pressed'], true)
+  assert.match(text(selected), /직접 수정/)
+  const column = columnFor(modal, '추천')
+  assert.match(text(column), /현재 구성 유지/)
+  assert.doesNotMatch(text(column), /400,000원/)
   selected.props.onClick()
-  tree = h.paint(UpgradePlanner, props)
+  const tree = paint()
   assert.deepEqual(pageStateStore().read(`${stateKey}planOverrides`, {}, isPlanOverrides), overrides)
   button(tree, '추천대로 되돌리기').props.onClick()
   assert.deepEqual(pageStateStore().read(`${stateKey}planOverrides`, {}, isPlanOverrides), {})
@@ -423,11 +467,9 @@ test('진단에서 먼저 시작한 상품 조회를 추천 단계와 세 가지
   assert.match(text(h.paint(UpgradePlanner, props)), /제품과 가격을 불러오는 중/)
   release()
   await new Promise(setImmediate)
-  tree = h.paint(UpgradePlanner, props)
   for (const label of ['가성비', '최고 성능', '추천']) {
-    find(tree, (node) => node.props?.role === 'radio' && text(node).startsWith(label)).props.onClick()
-    tree = h.paint(UpgradePlanner, props)
-    assert.ok(text(find(tree, (node) => node.props?.role === 'radio' && node.props['aria-checked'])).startsWith(label))
+    tree = choosePlan(() => h.paint(UpgradePlanner, props), label)
+    assert.equal(text(byLabel(tree, '선택한 플랜')), label)
   }
   assert.equal(calculations, 1)
   assert.deepEqual(h.calls.map((call) => call.type), ['CPU', 'GPU'])
@@ -476,33 +518,23 @@ test('호환성 보고서는 조치를 한 번만 보여 주고 검사 원문과
   assert.doesNotMatch(text(render({ status: 'loading' })), /현재 BIOS|검사 내역/)
 })
 
-test('혼합 가격의 재확인 금액은 현재가를 빼고, 펼치면 전체 합계의 근거가 표시된다', () => {
+test('교체 비용은 한 금액으로 표시하고 예산 잔액과 초과를 구분한다', () => {
   const h = harness()
   const { PlanSummary } = h.load('features/planner/PlanSummary.tsx')
   const { summarizeReplacementCompatibility } = h.load('features/planner/planCompatibility.ts')
   const props = {
     label: '기본안', costLabel: '교체 비용', budgetWon: 1200000, totalKrw: 1188860,
-    products: [{ priceKind: 'STALE', priceKrw: 668860 }, { priceKind: 'CURRENT', priceKrw: 120000 },
-      { priceKind: 'PAST', priceKrw: 400000 }],
+    products: [{ priceKrw: 668860 }, { priceKrw: 120000 }, { priceKrw: 400000 }],
     performance: { tone: 'good', title: '사양 기준 충족', detail: '제원 충족' },
     compat: summarizeReplacementCompatibility([], [], { status: 'idle' }),
   }
-  const paint = () => h.paint(PlanSummary, props)
-  let tree = paint()
-  const disclosure = (root) => find(root, (item) => item.props?.['aria-controls'])
-  assert.equal(disclosure(tree).props['aria-expanded'], false)
-  assert.match(text(disclosure(tree)), /구매가 재확인 2개 · ₩1,068,860/)
-  disclosure(tree).props.onClick()
-  tree = paint()
-  const breakdown = find(tree, (item) => item.props?.id === disclosure(tree).props['aria-controls'])
-  assert.equal(breakdown.props.hidden, false)
-  assert.match(text(breakdown), /현재가 1개 ₩120,000.*48시간 경과 판매가 1개 ₩668,860.*지난 판매가 1개 ₩400,000/)
+  const tree = h.paint(PlanSummary, props)
   assert.match(text(tree), /₩1,188,860.*예산 잔액 ₩11,140/)
-  disclosure(tree).props.onClick()
-  assert.equal(disclosure(paint()).props['aria-expanded'], false)
+  assert.doesNotMatch(text(tree), /재확인|현재가|지난 판매가|추정가/)
+  assert.match(text(h.paint(PlanSummary, { ...props, budgetWon: 1_000_000 })), /예산 ₩188,860 초과/)
 })
 
-test('교체안의 성능이 충분해도 비호환이면 같은 조합의 모든 비교 카드에 경고를 표시한다', async () => {
+test('성능이 충분해도 비호환인 구성은 한 열에 묶고 같은 부품을 쓰는 모든 플랜에 경고를 공유한다', async () => {
   const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => catalogWithCpu(type) })
   const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
   const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
@@ -519,10 +551,14 @@ test('교체안의 성능이 충분해도 비호환이면 같은 조합의 모�
   await settle()
   const tree = paint()
   const summary = find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약')
-  assert.match(text(summary), /부품 변경 후 재평가 필요.*비호환 1건.*지원하지 않는 CPU/)
-  const radios = elements(tree).filter((item) => item.props?.role === 'radio')
-  assert.equal(radios.length, 3)
-  for (const choice of radios) assert.match(text(choice), /비호환 · 부품 변경 필요/)
+  assert.match(text(summary), /부품 변경 후 재평가 필요.*비호환 1건/)
+  assert.match(text(summary), /지원하지 않는 CPU/)
+  assert.doesNotMatch(text(summary), /목표 충족 예상/)
+  const modal = openPlanDialog(paint, '플랜 비교')
+  assert.equal(comparisonColumns(modal).length, 1)
+  for (const label of ['가성비', '추천', '최고 성능']) {
+    assert.match(text(columnFor(modal, label)), /판정 보류.*비호환 · 부품 변경 필요.*지원하지 않는 CPU/)
+  }
   compatibility.useCompatibility = () => ({ status: 'loading' })
   const changed = paint()
   assert.doesNotMatch(text(changed), /비호환 · 부품 변경 필요/)
@@ -572,7 +608,7 @@ test('메인보드 대안은 열 때만 조회하고 호환성 재시도·다른
   button(tree, '호환성 다시 검사').props.onClick()
   tree = await refresh()
   assert.match(text(tree), /₩426,080/)
-  assert.match(text(tree), /현재가 기준 · 예산 잔액 ₩373,920/)
+  assert.match(text(tree), /예산 잔액 ₩373,920/)
   assert.match(text(tree), /기존 메모리 재사용 예상/)
   const platform = text(find(tree, (node) => node.props?.['aria-label'] === '메인보드 교체 대안 요약'))
   assert.match(platform, /확인 필요 1건.*BIOS 버전 확인 필요/)
@@ -594,14 +630,14 @@ test('메인보드 대안은 열 때만 조회하고 호환성 재시도·다른
 })
 
 function premierePlanner({ ram, budgetWon = 920_000, videoResolution = '4K', noPrice = false,
-  saleAmount = () => 939_000, onBackToPc = () => {} }) {
+  saleAmount = () => 939_000, referenceAmount = 919_000, onBackToPc = () => {} }) {
   const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async (type) => {
     if (type !== 'RAM') return catalogWithCpu(type)
     const sample = catalogWithCpu('CPU').items[0]
     const sale = { ...sample, type, manufacturer: '판매처', modelName: 'DDR5 32GB', id: 'sale',
       currentPrice: noPrice ? null : { ...sample.currentPrice, amountKrw: saleAmount() } }
     const reference = { ...sale, id: 'ref', manufacturer: '참고', currentPrice: null,
-      referenceEstimate: noPrice ? null : { amountKrw: 919_000, moduleCount: 2 } }
+      referenceEstimate: noPrice ? null : { amountKrw: referenceAmount, moduleCount: 2 } }
     const spec = { moduleCount: 2, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR5' }
     return { items: [sale, reference], page: 0, size: 100, totalElements: 2, totalPages: 1, attributions: [],
       specifications: { sale: spec, ref: spec } }
@@ -623,7 +659,7 @@ test('선택한 작업 기준을 충족하면 상품 조회 없이 구성 유지
   const tree = paint()
   await settle()
   assert.equal(calls.length, 0)
-  assert.match(text(tree), /확인한 기준은 현재 구성으로 충족합니다/)
+  assert.match(text(tree), /현재 PC 유지/)
   assert.match(text(tree), /Premiere Pro · RAM·VRAM 기준 충족/)
   assert.match(text(tree), /RAM 16GB · VRAM 4GB/)
   assert.doesNotMatch(text(tree), /확인 필요: CPU|상품 정보가 부족|제품과 가격을 불러오는 중/)
@@ -633,7 +669,7 @@ test('선택한 작업 기준을 충족하면 상품 조회 없이 구성 유지
   await settle()
   assert.deepEqual(calls.map((call) => call.type), ['CPU', 'GPU'])
   button(paint(), '현재 구성 유지').props.onClick()
-  assert.match(text(paint()), /확인한 기준은 현재 구성으로 충족합니다/)
+  assert.match(text(paint()), /현재 PC 유지/)
 })
 
 test('RAM 규격 불명·규격 불일치·가격 누락을 각각 다른 사유로 표시한다', async () => {
@@ -658,35 +694,35 @@ function clickRecovery(tree, label) {
 }
 
 test('추천 복구로 예산을 올리면 추천 플랜과 입력값이 함께 바뀌고 상품 재조회 없이 이전 조건으로 복원된다', async () => {
-  const { paint, calls, store, stateKey, load, goal } = premierePlanner({ ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
+  const { paint, calls, store, stateKey, load, goal } = premierePlanner({ budgetWon: 900_000, ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
   const { isPlanOption } = load('features/planner/upgradeRecommendation.ts')
   const { isString } = load('lib/pageState.ts')
   const budget = () => store.read(`${stateKey}budgetText`, '', isString)
   const option = () => store.read(`${stateKey}planOption`, null, isPlanOption)
-  const selected = (tree) => text(find(tree, (item) => item.props?.role === 'radio' && item.props['aria-checked']))
+  const selected = tree => text(byLabel(tree, '선택한 플랜'))
   const initialGoal = goal()
   store.write(`${stateKey}planOption`, 'VALUE', 'BALANCED', isPlanOption)
-  store.write(`${stateKey}budgetText`, '920000', '', isString)
+  store.write(`${stateKey}budgetText`, '900000', '', isString)
   paint()
   await settle()
   const initial = paint()
   assert.match(selected(initial), /^가성비/)
-  assert.doesNotMatch(text(initial), /편집 FHD 적용/)
-  clickRecovery(initial, '₩939,000으로 다시 추천')
+  assert.match(text(initial), /편집 FHD 적용/)
+  clickRecovery(initial, '919,000원으로 다시 추천')
   const changed = paint()
   assert.match(selected(changed), /^추천/)
   assert.equal(option(), 'BALANCED')
-  assert.equal(budget(), '939000')
-  assert.deepEqual(goal(), { ...initialGoal, budgetWon: 939_000 })
+  assert.equal(budget(), '919000')
+  assert.deepEqual(goal(), { ...initialGoal, budgetWon: 919_000 })
   const summary = text(find(changed, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
-  assert.match(summary, /₩939,000/)
-  assert.match(summary, /16GB → 32GB/)
+  assert.match(summary, /919,000원/)
+  assert.match(text(byLabel(changed, '예상 성능')), /현재16GB교체 후32GB/)
   clickRecovery(changed, '이전 조건으로 복원')
   const restored = paint()
   assert.match(selected(restored), /^가성비/)
-  assert.match(text(restored), /₩19,000 부족/)
+  assert.match(text(restored), /19,000원 부족/)
   assert.equal(option(), 'VALUE')
-  assert.equal(budget(), '920000')
+  assert.equal(budget(), '900000')
   assert.deepEqual(goal(), initialGoal)
   await settle()
   assert.deepEqual(calls.map((call) => call.type), ['RAM'])
@@ -695,7 +731,7 @@ test('추천 복구로 예산을 올리면 추천 플랜과 입력값이 함께 
 test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지하고 4K로 복원하면 다시 조회한 가격을 쓴다', async () => {
   let price = 5_010_000
   const { paint, calls, goal } = premierePlanner({
-    ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }), budgetWon: 200_000, saleAmount: () => price,
+    ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }), budgetWon: 200_000, saleAmount: () => price, referenceAmount: 5_020_000,
   })
   const original = goal()
   paint()
@@ -705,7 +741,7 @@ test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지
   clickRecovery(initial, '편집 FHD 적용')
   const maintained = paint()
   assert.deepEqual(goal(), { ...original, videoResolution: 'FHD' })
-  assert.match(text(maintained), /확인한 기준은 현재 구성으로 충족합니다/)
+  assert.match(text(maintained), /현재 PC 유지/)
   await settle()
   assert.deepEqual(calls.map((call) => call.type), ['RAM'])
   price = 180_000
@@ -717,8 +753,8 @@ test('추천 복구로 편집 목표를 FHD로 낮추면 현재 구성을 유지
   assert.deepEqual(goal(), original)
   assert.deepEqual(calls.map((call) => call.type), ['RAM', 'RAM'])
   const summary = text(find(restored, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
-  assert.match(summary, /₩180,000/)
-  assert.match(summary, /16GB → 32GB/)
+  assert.match(summary, /180,000원/)
+  assert.match(text(byLabel(restored, '예상 성능')), /현재16GB교체 후32GB/)
   assert.doesNotMatch(text(restored), /이전 조건으로 복원|편집 FHD 적용/)
 })
 
@@ -752,34 +788,28 @@ for (const selection of ['KEEP', 'removed-product']) {
     paint()
     await settle()
     const initial = paint()
-    assert.equal(button(initial, '관측가 우선으로 복원').props.disabled, true)
+    assert.doesNotMatch(text(initial), /관측가 우선|추정가까지 비교/)
     clickRecovery(initial, '추천대로 되돌리기')
     const restored = paint()
     assert.deepEqual(store.read(key, {}, isPlanOverrides), {})
     assert.doesNotMatch(text(restored), /추천대로 되돌리기/)
     assert.match(text(restored), /내 PC 정보 확인/)
-    clickRecovery(restored, '관측가 우선으로 복원')
-    assert.equal(store.read(`${stateKey}includeEstimates`, true, isBoolean), false)
     assert.deepEqual(calls.map((call) => call.type), ['RAM'])
   })
 }
 
-test('추정가 전환은 현재 상품 목록에서 예산 내 조합을 다시 계산하고 복원한다', async () => {
-  const { paint, calls } = premierePlanner({ ram: part('RAM', '미상', { capacityBytes: 16 * GIB, smbiosMemoryType: 34 }) })
+test('판매가만 비교하던 이전 설정도 무시하고 첫 조회에서 예산 내 RAM 키트를 찾는다', async () => {
+  const { paint, calls, store, stateKey, load } = premierePlanner({ ram: part('RAM', '미상', { capacityBytes: 16 * GIB, smbiosMemoryType: 34 }) })
+  const { isBoolean } = load('lib/pageState.ts')
+  store.write(`${stateKey}includeEstimates`, false, true, isBoolean)
   paint()
   await settle()
-  const initial = paint()
-  assert.match(text(initial), /₩19,000 부족/)
-  assert.match(text(find(initial, (item) => item.props?.['aria-label'] === '추천 조건 안내')), /₩919,000/)
-  const summary = (tree) => text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
-  assert.match(summary(initial), /교체 없음/)
-  clickRecovery(initial, '참고 추정가까지 비교')
-  const expanded = paint()
-  assert.match(summary(expanded), /₩919,000/)
-  assert.match(summary(expanded), /16GB → 32GB/)
-  assert.match(summary(expanded), /참고 추정가 포함/)
-  clickRecovery(expanded, '관측가 우선으로 복원')
-  assert.match(summary(paint()), /교체 없음/)
+  const tree = paint()
+  const summary = text(find(tree, (item) => item.props?.['aria-label'] === '선택한 플랜 요약'))
+  assert.match(summary, /919,000원/)
+  assert.match(summary, /예산 잔액 1,000원/)
+  assert.match(text(byLabel(tree, '예상 성능')), /현재16GB교체 후32GB/)
+  assert.doesNotMatch(text(tree), /19,000원 부족|참고 추정가|관측가 우선|추정가 보류|지난 판매가/)
   assert.deepEqual(calls.map((call) => call.type), ['RAM'])
 })
 
@@ -839,7 +869,7 @@ test('조건 화면을 다녀온 뒤 새 가격을 받기 전에는 이전 플�
 })
 
 function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
-  realPlanner = false, realCatalog = false, storageValues = new Map(), initialHash = '#/pcs/new',
+  realPlanner = false, realCatalog = false, realBuilder = false, realCompatibility = false, storageValues = new Map(), initialHash = '#/pcs/new',
   searchCatalog = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0, attributions: [] }),
   searchModels = async () => ({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
   getCatalog, getPc, onPlannerImport = () => {},
@@ -897,6 +927,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
       }
       return active.values[i].value
     },
+    useCallback(callback, deps) { return react.useMemo(() => callback, deps) },
     useId: () => `id-${active.id}-${active.index++}`,
     useEffect: effect,
     useLayoutEffect: effect,
@@ -910,7 +941,7 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
   const stubs = {
     'authStore.ts': { useAuth: () => ({ status: 'signedIn', user: { id: 1 } }), authKey: () => 'user-1' },
     'pcApi.ts': { pcRepository: { get: getPc, async list(page, size) { calls.push({ page, size }); return list(page, size) } } },
-    'catalogClient.ts': { catalogClient: { get: getCatalog, async search(type, keyword, options) {
+    'catalogClient.ts': { isPriceStatus, catalogClient: { get: getCatalog, async search(type, keyword, options) {
       calls.push({ type, keyword, page: options.page })
       return searchCatalog(type, keyword, options)
     } } },
@@ -920,6 +951,8 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
     } } },
     'useCompatibility.ts': { useCompatibility: () => ({ status: 'idle' }) },
     'PcBuilder.tsx': { PcBuilder: () => null },
+    'PcViewerButton.tsx': { PcViewerButton: () => null },
+    'CaseView.tsx': { CaseView: () => null },
     'CatalogPicker.tsx': { CatalogPicker: () => null },
     'PartStatusBadge.tsx': { PartStatusBadge: () => null, PartStatusLegend: () => null },
     'UpgradePlanner.tsx': { UpgradePlanner: ({ onBackToPc }) => jsx.jsx('section', {
@@ -938,6 +971,8 @@ function harness({ list = async () => ({ items: [], page: 0, size: 20, totalElem
     } },
   }
   if (realPlanner) delete stubs['UpgradePlanner.tsx']
+  if (realCompatibility) delete stubs['useCompatibility.ts']
+  if (realBuilder) delete stubs['PcBuilder.tsx']
   if (realCatalog) delete stubs['CatalogPicker.tsx']
   function resolve(filename) {
     if (path.extname(filename)) return filename
@@ -1021,6 +1056,74 @@ function find(tree, predicate) {
 }
 const button = (tree, label) => find(tree, (node) => node.type === 'button' && text(node) === label)
 const settle = () => new Promise((done) => setImmediate(done))
+const byLabel = (tree, label) => find(tree, node => node.props?.['aria-label'] === label)
+const planButton = (tree, label) => byLabel(tree, `${label} 플랜 선택`)
+
+function openPlanDialog(paint, title) {
+  const tree = paint()
+  assert.equal(elements(tree).some(node => node.type === 'dialog'), false)
+  button(tree, title).props.onClick()
+  const dialog = find(paint(), node => node.type === 'dialog')
+  assert.equal(text(find(dialog, node => node.props?.id === dialog.props['aria-labelledby'])), title)
+  return dialog
+}
+
+function finishAdjustment(paint) {
+  button(find(paint(), node => node.type === 'dialog'), '결과 보기').props.onClick()
+  const result = paint()
+  assert.equal(elements(result).some(node => node.type === 'dialog'), false)
+  return result
+}
+
+function choosePlan(paint, label) {
+  planButton(openPlanDialog(paint, '플랜 비교'), label).props.onClick()
+  const result = paint()
+  assert.equal(elements(result).some(node => node.type === 'dialog'), false)
+  assert.ok(text(byLabel(result, '선택한 플랜')).startsWith(label))
+  return result
+}
+
+// 같은 부품을 선택한 플랜은 한 열의 비용·성능·호환성 정보를 공유한다.
+function comparisonColumns(tree) {
+  const table = byLabel(tree, '플랜별 비용과 성능 비교')
+  const rows = elements(table).filter(node => node.type === 'tr')
+    .map(row => elements(row).filter(node => node.type === 'th' || node.type === 'td').slice(1))
+  for (const row of rows) assert.equal(row.length, rows[0].length)
+  return rows[0].map((_, index) => rows.map(row => row[index]))
+}
+
+function columnFor(tree, label) {
+  const choice = planButton(tree, label)
+  const column = comparisonColumns(tree).find(cells => elements(cells).includes(choice))
+  assert.ok(column, label)
+  return column
+}
+
+test('구성 요약은 조회 중과 가격 누락을 구분하고 새로고침 후 부분 합계를 전체 합계로 바꾼다', async () => {
+  const cpu = catalogWithCpu('CPU').items[0]
+  const gpu = { ...cpu, type: 'GPU', id: 'gpu', modelName: 'Arc B580', currentPrice: null, priceStatus: null }
+  const h = harness({ realBuilder: true, getCatalog: async id => ({
+    product: id === cpu.id ? cpu : { ...gpu }, specification: {}, attributions: [], sources: [],
+  }) })
+  const { PcBuilder } = h.load('features/builder/PcBuilder.tsx')
+  const { createManualDraft, linkCatalog } = h.load('features/pc/partDraft.ts')
+  const drafts = [cpu, gpu].map(product => linkCatalog(createManualDraft(product.type), product))
+  const paint = () => h.paint(PcBuilder, { drafts, compatibility: { status: 'idle' }, target: null })
+  const summary = tree => text(find(tree, node => node.props?.['aria-label'] === '구성 요약'))
+  const pending = summary(paint())
+  assert.match(pending, /조회 중 2개/)
+  assert.doesNotMatch(pending, /가격 미확인 2개/)
+  await settle()
+  const partial = paint()
+  assert.match(summary(partial), /부분 합계.*400,000원.*2개 항목 중 1개 반영 · 가격 미확인 1개/)
+  gpu.referenceEstimate = { amountKrw: 454_000 }
+  button(partial, '가격 새로고침').props.onClick()
+  await settle()
+  const complete = summary(paint())
+  assert.match(complete, /구성 합계.*854,000원.*2개 항목 중 2개 반영/)
+  assert.doesNotMatch(complete, /부분 합계|미확인 1개|현재가|추정가|참고가/)
+})
+
 function part(type, displayName, specs = {}, quantity = 1) {
   return { type, displayName, rawName: null, specs, quantity, source: 'MANUAL', catalogProductId: null, matchStatus: 'UNMATCHED' }
 }
@@ -1427,6 +1530,41 @@ test('재검색 중에는 이전 후보를 선택할 수 없고 늦은 목록 �
   assert.equal(resultRow(paint(), '7600').props['aria-pressed'], true)
 })
 
+test('카탈로그의 시연 부품은 후보별로 렌더를 확대하고 이미지 오류에도 원래 부품을 연결한다', async () => {
+  const selections = []
+  const h = harness({ realCatalog: true,
+    searchCatalog: async () => ({ ...catalogWithCpu('CPU'), items, totalElements: items.length }),
+    getCatalog: async id => ({ product: items.find(item => item.id === id), sources: [], attributions: [], specification: {} }),
+  })
+  const { productRenders } = h.load('features/catalog/productRenders.ts')
+  const items = ['gtx-1660-super.webp', 'rtx-5060.webp'].map(id => {
+    const { canonicalId, manufacturer, modelName, partNumber } = productRenders.find(item => item.render === id)
+    return { ...catalogWithCpu('CPU').items[0], type: 'GPU', id, canonicalId, manufacturer, modelName, partNumber }
+  })
+  const { CatalogPicker } = h.load('features/catalog/CatalogPicker.tsx')
+  const paint = () => h.paint(CatalogPicker, { stateKey: 'pc:new:catalog:GPU:', type: 'GPU',
+    initialQuery: '', onSelect: product => selections.push(product.id), onClose() {} })
+  const preview = () => find(paint(), n => n.props?.className === 'catalog-render')
+  const image = () => find(preview(), n => n.type === 'img').props
+  paint()
+  await settle()
+  paint()
+  await settle()
+  assert.match(image().src, /gtx-1660-super.webp$/)
+  preview().props.onClick()
+  assert.equal(preview().props['aria-expanded'], true)
+  resultRow(paint(), items[1].modelName).props.onClick()
+  paint()
+  await settle()
+  assert.match(image().src, /rtx-5060.webp$/)
+  assert.equal(preview().props['aria-expanded'], false)
+  image().onError()
+  assert.equal(elements(paint()).some(n => n.props?.className === 'catalog-render'), false)
+  assert.deepEqual(selections, [])
+  button(paint(), '이 부품 연결').props.onClick()
+  assert.deepEqual(selections, ['rtx-5060.webp'])
+})
+
 test('다른 제품을 미리 보는 동안 늦게 도착한 상세는 무시하고 확정한 제품만 연결한다', async () => {
   const first = catalogWithCpu('CPU').items[0]
   const second = { ...first, id: 'cpu5600', modelName: 'Ryzen 5 5600' }
@@ -1576,81 +1714,87 @@ test('플랜 전환과 새로고침 뒤에도 직접 고른 부품은 플랜별�
   pageStateStore().write(`${stateKey}goal`, { ...defaultGoal(), purpose: 'OFFICE', programs: ['브라우저 탭'] }, defaultGoal, isUpgradeGoal)
   const props = { stateKey, pcName: '내 PC', parts: [part('CPU', 'Ryzen 5 5600')], onBackToPc() {} }
   const paint = app => app.paint(app.load('features/planner/UpgradePlanner.tsx').UpgradePlanner, props)
-  const cpu = tree => find(tree, node => node.type === 'select' && node.props['aria-label'] === 'CPU 변경')
-  const summary = app => text(find(paint(app), node => node.props?.['aria-label'] === '선택한 플랜 요약'))
-  const radio = (tree, label) => find(tree, node => node.props?.role === 'radio' && text(node).startsWith(label))
-  const select = (tree, label) => radio(tree, label).props.onClick()
+  const summary = app => text(byLabel(paint(app), '선택한 플랜 요약'))
+  const select = (app, label) => choosePlan(() => paint(app), label)
   paint(h)
   await settle()
-  cpu(paint(h)).props.onChange({ target: { value: 'KEEP' } })
-  select(paint(h), '최고 성능')
-  assert.match(summary(h), /₩400,000/)
-  cpu(paint(h)).props.onChange({ target: { value: 'KEEP' } })
-  select(paint(h), '가성비')
-  assert.match(summary(h), /₩400,000/)
+  for (const label of ['최고 성능', '가성비']) {
+    const modal = openPlanDialog(() => paint(h), '구성 조정')
+    byLabel(modal, 'CPU 변경').props.onChange({ target: { value: 'KEEP' } })
+    finishAdjustment(() => paint(h))
+    select(h, label)
+    assert.match(summary(h), /400,000원/)
+  }
   assert.deepEqual(h.calls.map(call => call.type), ['CPU', 'GPU'])
 
   const fresh = harness({ ...options, storageValues: h.storageValues })
   paint(fresh)
   await settle()
+  const comparison = openPlanDialog(() => paint(fresh), '플랜 비교')
   for (const label of ['추천', '최고 성능']) {
-    const inactive = radio(paint(fresh), label)
-    assert.equal(inactive.props['aria-checked'], false)
+    const inactive = planButton(comparison, label)
+    assert.equal(inactive.props['aria-pressed'], false)
     assert.match(text(inactive), /직접 수정/)
-    assert.doesNotMatch(text(inactive), /₩400,000/)
+    assert.doesNotMatch(text(columnFor(comparison, label)), /400,000원/)
   }
-  select(paint(fresh), '추천')
+  planButton(comparison, '추천').props.onClick()
   assert.match(summary(fresh), /교체 없음/)
   button(paint(fresh), '추천대로 되돌리기').props.onClick()
-  assert.match(summary(fresh), /₩400,000/)
-  select(paint(fresh), '최고 성능')
+  assert.match(summary(fresh), /400,000원/)
+  select(fresh, '최고 성능')
   assert.match(summary(fresh), /교체 없음/)
-  select(paint(fresh), '추천')
-  assert.match(summary(fresh), /₩400,000/)
+  select(fresh, '추천')
+  assert.match(summary(fresh), /400,000원/)
 })
 
 test('추천 복구로 예산을 조정하면 다른 플랜에 보관한 직접 선택이 새 추천이나 이전 조건에 끼어들지 않는다', async () => {
-  const { paint, calls } = premierePlanner({ ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
-  const select = label => find(paint(), node => node.props?.role === 'radio' && text(node).startsWith(label)).props.onClick()
+  const { paint, calls } = premierePlanner({ budgetWon: 900_000, ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
+  const select = label => choosePlan(paint, label)
   const summary = () => text(find(paint(), node => node.props?.['aria-label'] === '선택한 플랜 요약'))
   paint()
   await settle()
   select('최고 성능')
-  assert.match(summary(), /₩939,000/)
-  const ram = find(paint(), node => node.type === 'select' && node.props['aria-label'] === '메모리 변경')
+  assert.match(summary(), /919,000원/)
+  const ram = byLabel(openPlanDialog(paint, '구성 조정'), '메모리 변경')
   ram.props.onChange({ target: { value: 'KEEP' } })
+  finishAdjustment(paint)
   assert.match(summary(), /교체 없음/)
   select('가성비')
-  clickRecovery(paint(), '₩939,000으로 다시 추천')
-  assert.match(summary(), /₩939,000/)
+  clickRecovery(paint(), '919,000원으로 다시 추천')
+  assert.match(summary(), /919,000원/)
   select('최고 성능')
-  assert.match(summary(), /₩939,000/)
+  assert.match(summary(), /919,000원/)
   clickRecovery(paint(), '이전 조건으로 복원')
   select('최고 성능')
-  assert.match(summary(), /₩939,000/)
+  assert.match(summary(), /919,000원/)
   assert.deepEqual(calls.map(call => call.type), ['RAM'])
 })
 
-test('참고 추정가 적용은 비활성 추천 안의 직접 선택이 아니라 미리 계산한 가격을 사용한다', async () => {
+test('처음부터 모든 가격을 비교해도 다른 플랜에 직접 지정한 RAM 유지 선택을 보존한다', async () => {
   const { paint, calls } = premierePlanner({ ram: part('RAM', 'DDR5', { capacityBytes: 16 * GIB }) })
   const summary = () => text(find(paint(), node => node.props?.['aria-label'] === '선택한 플랜 요약'))
   paint()
   await settle()
-  const ram = find(paint(), node => node.type === 'select' && node.props['aria-label'] === '메모리 변경')
-  ram.props.onChange({ target: { value: 'sale' } })
-  assert.match(summary(), /₩939,000/)
-  find(paint(), node => node.props?.role === 'radio' && text(node).startsWith('가성비')).props.onClick()
-  const parked = find(paint(), node => node.props?.role === 'radio' && text(node).startsWith('추천'))
-  assert.match(text(parked), /직접 수정.*₩939,000/)
-  clickRecovery(paint(), '참고 추정가까지 비교')
-  assert.match(summary(), /₩919,000/)
-  clickRecovery(paint(), '관측가 우선으로 복원')
+  const ram = byLabel(openPlanDialog(paint, '구성 조정'), '메모리 변경')
+  assert.equal(ram.props.value, 'ref')
+  ram.props.onChange({ target: { value: 'KEEP' } })
+  assert.match(summary(), /교체 없음/)
+  const options = text(find(paint(), node => node.type === 'select' && node.props['aria-label'] === '메모리 변경'))
+  assert.match(options, /₩919,000/)
+  assert.doesNotMatch(options, /추정가|판매가/)
+  finishAdjustment(paint)
+  choosePlan(paint, '가성비')
+  assert.match(summary(), /919,000원/)
+  const modal = openPlanDialog(paint, '플랜 비교')
+  assert.match(text(planButton(modal, '추천')), /직접 수정/)
+  assert.match(text(columnFor(modal, '추천')), /현재 구성 유지/)
+  planButton(modal, '추천').props.onClick()
   assert.match(summary(), /교체 없음/)
   assert.deepEqual(calls.map(call => call.type), ['RAM'])
 })
 
 // 세 플랜에 서로 다른 GPU를 배정해 비교 기준만 바꿨을 때 가격·부품·순서가 유지되는지 확인한다.
-async function gameComparisonPlanner() {
+async function gameComparisonPlanner(checkCompatibility) {
   const sample = catalogWithCpu('CPU').items[0]
   const product = (type, id, modelName, amountKrw, spec) => ({
     ...sample, type, id, modelName, manufacturer: type === 'GPU' ? 'MSI' : 'Kingston',
@@ -1663,11 +1807,12 @@ async function gameComparisonPlanner() {
   ]
   const ram = product('RAM', 'ram16', 'DDR4-2666 16GB', 100_000,
     { moduleCount: 1, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR4' })
-  const h = harness({ realPlanner: true, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async type => {
+  const h = harness({ realPlanner: true, realCompatibility: !!checkCompatibility, initialHash: '#/upgrade/pcs/1?step=4', searchCatalog: async type => {
     const items = type === 'GPU' ? cards : type === 'RAM' ? [ram] : []
     return { items, page: 0, size: 100, totalElements: items.length, totalPages: 1, attributions: [],
       specifications: Object.fromEntries(items.map(item => [item.id, item.spec])) }
   } })
+  if (checkCompatibility) h.load('features/builder/compatibility.ts').checkCompatibility = checkCompatibility
   const { UpgradePlanner } = h.load('features/planner/UpgradePlanner.tsx')
   const { defaultGoal, isUpgradeGoal } = h.load('features/planner/plannerGoal.ts')
   const goal = { ...defaultGoal(), purpose: 'GAME', games: ['사이버펑크 2077', '배틀그라운드'] }
@@ -1676,15 +1821,14 @@ async function gameComparisonPlanner() {
     part('RAM', 'DDR4', { capacityBytes: 4 * GIB }, 2)]
   const props = { stateKey: 'pc:1:', pcName: '게임 PC', parts, onBackToPc() {} }
   const paint = () => h.paint(UpgradePlanner, props)
-  const choices = tree => elements(tree).filter(node => node.props?.role === 'radio')
-  const summary = tree => text(find(tree, node => node.props?.['aria-label'] === '선택한 플랜 요약'))
+  const summary = tree => text(byLabel(tree, '선택한 플랜 요약'))
   paint()
   await settle()
-  return { h, paint, parts, cards, choices, summary }
+  return { h, paint, parts, cards, summary }
 }
 
 test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로 바뀌고 다른 안을 골라도 기준과 순위가 유지된다', async () => {
-  const { h, paint, parts, cards, choices, summary } = await gameComparisonPlanner()
+  const { h, paint, parts, cards, summary } = await gameComparisonPlanner()
   const { estimateGameFrames, frameText } = h.load('features/planner/frameEstimate.ts')
   const criterion = tree => find(tree, node => node.type === 'select' && node.props['aria-label'] === '플랜 비교 기준')
   const check = (tree, game, quality, index, selected) => {
@@ -1692,13 +1836,14 @@ test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로
     const option = find(select, node => node.type === 'option' && node.props.value === select.props.value)
     assert.equal(text(option), `${game} · FHD · ${quality}`)
     const fps = pc => frameText(estimateGameFrames(pc, game, 'FHD', 60)[index])
-    const rows = choices(tree)
-    assert.equal(rows.length, 3)
-    assert.equal(rows.findIndex(row => row.props['aria-checked']), selected)
-    rows.forEach((row, i) => {
+    assert.equal(byLabel(tree, '예상 성능 비교 기준').props.value, select.props.value)
+    const columns = comparisonColumns(tree)
+    assert.equal(columns.length, 3)
+    assert.equal(columns.findIndex(column => elements(column).some(node => node.props?.['aria-pressed'])), selected)
+    columns.forEach((row, i) => {
       const after = fps([parts[0], part('GPU', cards[i].modelName, cards[i].spec)])
       assert.ok(text(row).startsWith(['가성비', '추천', '최고 성능'][i]))
-      assert.ok(text(row).includes(['₩410,000', '₩780,000', '₩1,100,000'][i]))
+      assert.ok(text(row).includes(['410,000원', '780,000원', '1,100,000원'][i]))
       assert.ok(text(row).includes(cards[i].modelName))
       assert.ok(text(row).includes(after))
       if (selected === i) {
@@ -1708,6 +1853,7 @@ test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로
       }
     })
   }
+  openPlanDialog(paint, '플랜 비교')
   let tree = paint()
   check(tree, '사이버펑크 2077', '높음', 1, 1)
   const select = criterion(tree)
@@ -1715,17 +1861,129 @@ test('플랜 비교 기준을 바꾸면 모든 안과 요약이 같은 화질로
   select.props.onChange({ target: { value: pubg.props.value } })
   tree = paint()
   check(tree, '배틀그라운드', '높음 수준', 0, 1)
-  choices(tree)[2].props.onClick()
+  planButton(tree, '최고 성능').props.onClick()
+  const selected = paint()
+  assert.equal(elements(selected).some(node => node.type === 'dialog'), false)
+  assert.equal(byLabel(selected, '예상 성능 비교 기준').props.value, pubg.props.value)
+  openPlanDialog(paint, '플랜 비교')
   check(paint(), '배틀그라운드', '높음 수준', 0, 2)
   assert.deepEqual(h.calls.map(call => call.type).sort(), ['GPU', 'RAM'])
+})
+
+test('교체 부품 사진 확대와 3D 회전은 분리되며 탭 전환·이미지 오류에도 추천은 유지된다', () => {
+  const h = harness()
+  const { PlanChanges } = h.load('features/planner/PlanChanges.tsx')
+  function item(kind, canonicalId, manufacturer, modelName, partNumber) {
+    return { kind, target: {}, choice: { id: kind, name: manufacturer + ' ' + modelName, priceKrw: 250000,
+      catalogIdentity: { canonicalId, manufacturer, modelName, partNumber } } }
+  }
+  const gpu = item('GPU', '4c2d0c51-c1cc-37ce-bdcf-2aa8675b2f02', 'Sapphire', 'PULSE Radeon RX 9070 XT 16GB', '11348-03-20G')
+  const cpu = item('CPU', 'c3416109-b2e6-3940-a634-5c6be4cad172', 'AMD', 'Ryzen 7 7800X3D', '100-100000910WOF')
+  const plan = { items: [gpu, cpu], totalKrw: 500000, budgetWon: 600000, option: 'VALUE' }
+  const paint = () => h.paint(PlanChanges, { parts: [], plan })
+  const active = () => find(paint(), node => node.type === 'img').props
+  const offer = () => text(find(paint(), node => node.props?.className === 'plan-offer'))
+  const original = offer()
+  assert.match(original, /500,000원/)
+  assert.match(active().src, /photos\/sapphire-pulse-radeon-rx-9070-xt-16gb.webp$/)
+  assert.equal(elements(paint()).filter(n => n.type === 'img').length, 1)
+  byLabel(paint(), '사진 확대').props.onClick()
+  const dialog = find(paint(), node => node.type === 'dialog')
+  assert.match(text(dialog), /Chaddy.*CC BY-SA 4.0/)
+  assert.equal(elements(dialog).some(n => n.type === 'input'), false)
+  byLabel(dialog, gpu.choice.name + ' 닫기').props.onClick()
+  button(paint(), '참고 3D').props.onClick()
+  button(paint(), '뒷면').props.onClick()
+  assert.match(active().src, /pulse-back.webp$/)
+  byLabel(paint(), '360도 회전 보기').props.onClick()
+  const rotation = () => byLabel(paint(), '제품 회전 각도').props.value
+  assert.equal(rotation(), 8)
+  byLabel(paint(), '오른쪽으로 회전').props.onClick()
+  assert.equal(rotation(), 9)
+  byLabel(paint(), 'PULSE 시리즈 외형 닫기').props.onClick()
+  button(paint(), '실물 사진').props.onClick()
+  assert.match(active().alt, /9070 XT 16GB 실물 사진/)
+  button(byLabel(paint(), '미리 볼 부품 선택'), 'CPU').props.onClick()
+  assert.match(active().src, /photos\/amd-ryzen-7-7800x3d.webp$/)
+  active().onError()
+  assert.match(active().src, /\/cpu.webp$/)
+  assert.equal(active().onError, undefined)
+  assert.ok(byLabel(paint(), cpu.choice.name + ' 제조사 페이지 열기'))
+  button(byLabel(paint(), '미리 볼 부품 선택'), '그래픽카드').props.onClick()
+  assert.match(active().src, /9070-xt-16gb.webp$/)
+  assert.equal(offer(), original)
+  plan.items[0] = item('GPU', '0d13a0a7-1460-33a2-8f25-828223ebb555', 'Sapphire', 'PULSE Radeon RX 7600 8GB', '11324-01-20G')
+  assert.match(active().src, /renders\/rx-7600.webp$/)
+  active().onError()
+  assert.match(active().src, /\/pulse.webp$/)
+  assert.match(byLabel(paint(), plan.items[0].choice.name + ' 제조사 페이지 열기').props.href, /rx-7600-8g/)
+  assert.ok(byLabel(paint(), '360도 회전 보기'))
+})
+
+test('B580과 32GB 메모리 추천에서 렌더 확대·3D 전환은 81만원 교체안을 바꾸지 않는다', () => {
+  const h = harness()
+  const { PlanChanges } = h.load('features/planner/PlanChanges.tsx')
+  const { productRenders } = h.load('features/catalog/productRenders.ts')
+  const items = ['arc-b580.webp', 'ripjaws-v-32.webp'].map(id => {
+    const row = productRenders.find(entry => entry.render === id)
+    return { kind: row.kind, target: {}, choice: { id, catalogIdentity: row, name: row.manufacturer + ' ' + row.modelName,
+      priceKrw: row.kind === 'GPU' ? 454000 : 356000, specification: row.kind === 'GPU'
+        ? { vramBytes: 12 * GIB } : { moduleCount: 2, moduleCapacityBytes: 16 * GIB } } }
+  })
+  const plan = { items, totalKrw: 810000, budgetWon: 900000, option: 'VALUE' }
+  const paint = () => h.paint(PlanChanges, { parts: [], plan })
+  const image = () => find(paint(), node => node.type === 'img').props
+  const offer = () => text(find(paint(), node => node.props?.className === 'plan-offer'))
+  const original = offer()
+  assert.match(original, /810,000원/)
+  assert.equal(original.match(/32GB/g)?.length, 1)
+  assert.match(image().src, /renders\/arc-b580.webp$/)
+  button(byLabel(paint(), '미리 볼 부품 선택'), '메모리').props.onClick()
+  assert.match(image().src, /renders\/ripjaws-v-32.webp$/)
+  byLabel(paint(), '렌더 확대').props.onClick()
+  const dialog = find(paint(), node => node.type === 'dialog')
+  assert.match(text(dialog), /AI로 만든 이미지/)
+  assert.doesNotMatch(text(dialog), /Photo:/)
+  byLabel(dialog, items[1].choice.name + ' 닫기').props.onClick()
+  button(paint(), '참고 3D').props.onClick()
+  button(paint(), '뒷면').props.onClick()
+  assert.match(image().alt, /메모리 참고 외형 뒷면/)
+  button(paint(), 'AI 렌더').props.onClick()
+  assert.match(image().src, /ripjaws-v-32.webp$/)
+  button(byLabel(paint(), '미리 볼 부품 선택'), '그래픽카드').props.onClick()
+  assert.match(image().src, /arc-b580.webp$/)
+  assert.equal(offer(), original)
+})
+
+test('복수 교체안에서 외형과 전체 구성만 바꿔 보면 선택한 제품과 금액은 유지된다', async () => {
+  const { paint } = await gameComparisonPlanner()
+  const offer = tree => text(find(tree, node => node.props?.className === 'plan-offer'))
+  const original = offer(paint())
+  assert.match(original, /780,000원/)
+  const tabs = () => byLabel(paint(), '미리 볼 부품 선택')
+  for (const kind of ['메모리', '그래픽카드']) {
+    button(tabs(), kind).props.onClick()
+    assert.equal(button(tabs(), kind).props['aria-pressed'], true)
+    assert.equal(offer(paint()), original)
+  }
+  const modal = openPlanDialog(paint, '구성 조정')
+  assert.doesNotMatch(text(modal), /Core i7-12700/)
+  button(modal, '전체 구성 보기').props.onClick()
+  assert.match(text(byLabel(paint(), '최종 부품과 호환성')), /Core i7-12700/)
+  button(paint(), '교체할 부품만 보기').props.onClick()
+  assert.equal(offer(finishAdjustment(paint)), original)
 })
 
 test('메모리 두 장의 교체 내역에 모듈별 용량과 총량을 표시하고 변경 선택기는 하나만 제공한다', async () => {
   const { paint } = await gameComparisonPlanner()
   const tree = paint()
   const changes = find(tree, node => node.props?.['aria-label'] === '선택한 플랜 교체 내역')
-  assert.match(text(changes), /4GB × 2 · 총 8GB.*DDR4-2666 16GB.*₩100,000/)
-  const controls = elements(tree).filter(node => node.type === 'select' && node.props['aria-label'] === '메모리 변경')
+  assert.match(text(changes), /DDR4-2666 16GB/)
+  assert.match(text(changes), /4GB × 2 · 총 8GB/)
+  assert.match(text(changes), /100,000원/)
+  assert.equal(elements(tree).some(node => node.props?.['aria-label'] === '메모리 변경'), false)
+  const modal = openPlanDialog(paint, '구성 조정')
+  const controls = elements(modal).filter(node => node.type === 'select' && node.props['aria-label'] === '메모리 변경')
   assert.equal(controls.length, 1)
   assert.equal(controls[0].props.value, 'ram16')
 })
@@ -1737,21 +1995,21 @@ test('메모리 교체 내역은 목표까지 남은 용량과 모듈 총량을 
   const plan = { items: [{ kind: 'RAM', target: { minScore: 32 }, choice }] }
   const known = part('RAM', 'DDR4', { capacityBytes: 4 * GIB })
   const changes = second => text(h.paint(PlanChanges, { parts: [known, second], plan }))
-  assert.match(changes(known), /4GB \+ 4GB · 총 8GB.*듀얼 키트 · 총 16GB · 목표까지 16GB 부족/)
+  assert.match(changes(known), /4GB \+ 4GB · 총 8GB/)
+  assert.match(changes(known), /듀얼 키트 · 총 16GB · 목표까지 16GB 부족/)
   assert.match(changes(part('RAM', '추가 메모리')), /추가 메모리 · 총용량 미확인/)
 })
 
 test('비호환 게임 플랜에는 FPS 범위와 목표 충족 문구를 숨기고 다른 구성의 예상치는 유지한다', async () => {
-  const { h, paint, choices, summary } = await gameComparisonPlanner()
+  const { h, paint, summary } = await gameComparisonPlanner()
   const compatibility = h.load('features/builder/useCompatibility.ts')
-  compatibility.useCompatibility = () => ({ status: 'done', result: { status: 'INCOMPATIBLE', checks: [
-    { code: 'GPU_CASE_LENGTH', status: 'INCOMPATIBLE', message: '그래픽카드가 케이스보다 깁니다.',
-      affectedFields: ['gpuProductId', 'caseProductId'] },
-  ] } })
+  compatibility.useCompatibility = (drafts, enabled) => enabled && drafts.some(row => row.catalogProductId === 'gpu4070')
+    ? { status: 'done', result: gpuConflict } : { status: 'idle' }
   const tree = paint()
   assert.match(summary(tree), /부품 변경 후 재평가 필요.*비호환 1건/)
   assert.doesNotMatch(summary(tree), /목표 충족 예상|\d+\s*fps/i)
-  const [value, selected, best] = choices(tree)
+  assert.equal(elements(tree).some(node => node.props?.['aria-label'] === '예상 성능'), false)
+  const [value, selected, best] = comparisonColumns(openPlanDialog(paint, '플랜 비교'))
   const hasRange = row => elements(row).some(node => node.props?.className === 'plan-fps-axis')
   assert.match(text(selected), /비호환 · 부품 변경 필요/)
   assert.doesNotMatch(text(selected), /목표 충족 예상|\d+\s*fps/i)
@@ -1760,4 +2018,104 @@ test('비호환 게임 플랜에는 FPS 범위와 목표 충족 문구를 숨기
     assert.match(text(row), /\d+fps/i)
     assert.equal(hasRange(row), true)
   }
+})
+
+const gpuConflict = { status: 'INCOMPATIBLE', checks: [
+  { code: 'GPU_CASE_LENGTH', status: 'INCOMPATIBLE', message: '그래픽카드가 케이스보다 깁니다.',
+    affectedFields: ['gpuProductId', 'caseProductId'] },
+] }
+
+test('비교 중에만 다른 구성을 검사하고 닫으면 취소하며 늦은 비호환 판정은 다른 안에 섞이지 않는다', async () => {
+  const requests = []
+  const { paint, summary } = await gameComparisonPlanner((request, signal) =>
+    new Promise((resolve, reject) => requests.push({ id: request.gpuProductId, signal, resolve, reject })))
+  paint()
+  await settle()
+  assert.deepEqual(requests.map(item => item.id), ['gpu4070'])
+  const modal = openPlanDialog(paint, '플랜 비교')
+  await settle()
+  assert.deepEqual(requests.map(item => item.id), ['gpu4070', 'gpu4060', 'gpu4080'])
+  assert.match(text(columnFor(modal, '가성비')), /검사 중/)
+  let canceled = false
+  modal.props.onCancel({ preventDefault() { canceled = true } })
+  const closed = paint()
+  assert.ok(canceled)
+  assert.equal(elements(closed).some(node => node.type === 'dialog'), false)
+  assert.deepEqual(requests.map(item => item.signal.aborted), [false, true, true])
+  requests[1].resolve(gpuConflict)
+  requests[2].reject(new Error('취소된 요청'))
+  await settle()
+  const reopened = openPlanDialog(paint, '플랜 비교')
+  assert.doesNotMatch(text(reopened), /비호환|취소된 요청/)
+  await settle()
+  assert.deepEqual(requests.map(item => item.id), ['gpu4070', 'gpu4060', 'gpu4080', 'gpu4060', 'gpu4080'])
+  requests[3].reject(new Error('점검 중'))
+  requests[4].resolve(gpuConflict)
+  await settle()
+  const checked = paint()
+  assert.match(text(columnFor(checked, '가성비')), /검사 실패/)
+  assert.match(text(columnFor(checked, '최고 성능')), /판정 보류.*케이스보다 깁니다/)
+  assert.doesNotMatch(summary(checked), /비호환|검사 실패/)
+  planButton(checked, '최고 성능').props.onClick()
+  const selected = paint()
+  await settle()
+  assert.equal(requests.length, 5)
+  assert.equal(requests[0].signal.aborted, true)
+  assert.match(summary(selected), /비호환.*케이스보다 깁니다/)
+  assert.doesNotMatch(summary(selected), /검사 중|목표 충족 예상/)
+  button(selected, '다른 제품으로 다시 추천').props.onClick()
+  const replacement = paint()
+  assert.doesNotMatch(text(byLabel(replacement, '선택한 플랜 교체 내역')), /RTX 4080/)
+  assert.doesNotMatch(summary(replacement), /케이스보다 깁니다/)
+})
+
+test('직접 수정으로 두 플랜이 같은 구성이 되면 한 번만 검사하고 선택한 안의 검사와 수정 상태는 유지한다', async () => {
+  const ids = []
+  const { paint } = await gameComparisonPlanner(async request => {
+    ids.push(request.gpuProductId)
+    return { status: 'COMPATIBLE', checks: [] }
+  })
+  const adjust = openPlanDialog(paint, '구성 조정')
+  await settle()
+  byLabel(adjust, '그래픽카드 변경').props.onChange({ target: { value: 'gpu4060' } })
+  finishAdjustment(paint)
+  await settle()
+  const modal = openPlanDialog(paint, '플랜 비교')
+  await settle()
+  assert.equal(comparisonColumns(modal).length, 2)
+  assert.deepEqual(ids, ['gpu4070', 'gpu4060', 'gpu4080'])
+  assert.match(text(planButton(modal, '추천')), /직접 수정/)
+  assert.doesNotMatch(text(planButton(modal, '가성비')), /직접 수정/)
+  planButton(modal, '가성비').props.onClick()
+  const selected = paint()
+  assert.equal(text(byLabel(selected, '선택한 플랜')), '가성비')
+  const restored = choosePlan(paint, '추천')
+  assert.match(text(byLabel(restored, '선택한 플랜')), /추천.*직접 수정/)
+  await settle()
+  assert.equal(ids.length, 3)
+})
+
+test('구매 전 확인을 펼치면 교체 GPU의 보조전원 조치부터 안내하고 기존 검사 원문을 보존한다', async () => {
+  const { h, paint } = await gameComparisonPlanner()
+  h.load('features/builder/useCompatibility.ts').useCompatibility = () => ({ status: 'done',
+    result: { status: 'NEEDS_CHECK', checks: [
+      { code: 'CPU_BIOS', status: 'NEEDS_CHECK', message: 'BIOS 버전 확인', affectedFields: ['cpuProductId'],
+        requiredInformation: ['currentBiosVersion'] },
+      { code: 'GPU_PSU_CONNECTORS', status: 'NEEDS_CHECK', message: '독립 전원 케이블 확인', affectedFields: ['gpuProductId'],
+        requiredInformation: ['independentGpuPowerCables'] },
+    ] } })
+  const section = () => byLabel(paint(), '구매 전 확인')
+  const toggle = tree => find(tree, node => node.props?.className === 'plan-purchase-toggle')
+  const initial = section()
+  assert.equal(toggle(initial).props['aria-expanded'], false)
+  assert.match(text(initial), /보조전원 배선 · BIOS 버전.*2건 보기/)
+  assert.doesNotMatch(text(initial), /독립 전원 케이블 확인/)
+  toggle(initial).props.onClick()
+  const expanded = section()
+  assert.equal(toggle(expanded).props['aria-expanded'], true)
+  assert.match(text(expanded), /독립 전원 케이블 확인.*BIOS 버전 확인/)
+  toggle(expanded).props.onClick()
+  assert.equal(text(section()), text(initial))
+  const comparison = openPlanDialog(paint, '플랜 비교')
+  assert.match(text(columnFor(comparison, '추천')), /확인 필요 2건.*독립 전원 케이블 확인/)
 })

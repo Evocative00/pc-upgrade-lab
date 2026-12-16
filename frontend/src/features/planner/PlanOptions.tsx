@@ -1,16 +1,17 @@
 import { useId, type KeyboardEvent } from 'react'
 import { PLAN_OPTION_LABEL, PLAN_OPTIONS, type PlanOption } from './upgradeRecommendation.ts'
 import type { ComparisonMetric } from './planComparison.ts'
-import { performanceAtMetric, type PlanPreviews } from './planPreviews.ts'
-import { priceBasis } from './planPricing.ts'
+import type { PlanCompatibility } from './planCompatibility.ts'
+import { purchaseGuide } from './purchaseChecks.ts'
+import { comparisonGroups } from './useComparisonCompatibility.ts'
+import { PlanMetricPicker } from './PlanPerformanceChart.tsx'
+import { performanceAtMetric, type PlanPreview, type PlanPreviews } from './planPreviews.ts'
+import { priceLabel } from './planPresentation.ts'
+import './plan-options.css'
 
 const OPTION_HINT: Record<PlanOption, string> = {
   VALUE: '가격 대비 성능', BALANCED: '예산 안 최고 성능', BEST: '예산의 1.5배까지',
 }
-const SAME_AS: Record<PlanOption, string> = {
-  VALUE: '가성비와 같은 구성', BALANCED: '추천과 같은 구성', BEST: '최고 성능과 같은 구성',
-}
-const won = (amount: number) => `₩${amount.toLocaleString('ko-KR')}`
 
 function FrameRange({ metric, limit, target }: { metric: ComparisonMetric; limit: number; target: number }) {
   const frame = metric.afterFrame
@@ -23,6 +24,30 @@ function FrameRange({ metric, limit, target }: { metric: ComparisonMetric; limit
   </span>
 }
 
+function partsLabel({ plan, performance }: PlanPreview, cheapestFixKrw: number | null) {
+  const products = plan.items.flatMap(item => item.choice ? [item.choice.name] : [])
+  if (products.length) return products.join(' + ')
+  if (plan.custom) return '직접 선택한 구성'
+  if (plan.items.some(item => item.target.needed === true)) {
+    return cheapestFixKrw == null ? '목표를 충족하는 상품 미확인' : `부족한 부품 한 종류 교체 · ${priceLabel(cheapestFixKrw)}부터`
+  }
+  return performance.tone === 'good' ? '바꿀 필요 없음' : '목표 충족 확인 필요'
+}
+
+// 선택 즉시 모달이 닫히므로 방향키는 초점만 옮기고 Enter·Space·클릭으로 확정한다.
+function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
+  const buttons = event.currentTarget.closest('tr')?.querySelectorAll('button')
+  if (!buttons) return
+  const index = Array.from(buttons).indexOf(event.currentTarget)
+  const count = buttons.length
+  const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % count
+    : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + count - 1) % count
+      : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : null
+  if (next === null) return
+  event.preventDefault()
+  buttons[next].focus()
+}
+
 type Props = {
   previews: PlanPreviews
   metric?: ComparisonMetric
@@ -30,94 +55,98 @@ type Props = {
   option: PlanOption
   onOptionChange: (value: PlanOption) => void
   targetFps: number
-  blocked: boolean
+  compatibility: Record<PlanOption, PlanCompatibility>
   cheapestFixKrw: number | null
 }
 
-export function PlanOptions({ previews, metric, onMetric, option, onOptionChange, targetFps, blocked, cheapestFixKrw }: Props) {
-  const description = useId()
+export function PlanOptions({ previews, metric, onMetric, option, onOptionChange, targetFps, compatibility, cheapestFixKrw }: Props) {
+  const id = useId()
   const selected = previews[option]
-  const same = PLAN_OPTIONS.every(key => previews[key].key === selected.key)
-  const custom = PLAN_OPTIONS.some(key => previews[key].plan.custom)
-  const rows = PLAN_OPTIONS.map(value => {
-    const preview = previews[value]
-    const incompatible = blocked && preview.key === selected.key
-    const products = preview.plan.items.flatMap(item => item.choice ? [item.choice] : [])
-    const basis = priceBasis(products.map(product => product.priceKind))
-    return { ...preview, incompatible, products, basis, measure: incompatible ? undefined : preview.metrics.find(row => row.key === metric?.key) }
+  const columns = comparisonGroups(previews).map(members => {
+    const owner = members[0]
+    const preview = previews[members.includes(option) ? option : owner]
+    const incompatible = compatibility[owner].result?.status === 'INCOMPATIBLE'
+    const measure = incompatible ? undefined : preview.metrics.find(row => row.key === metric?.key)
+    return {
+      owner, members, preview, measure, incompatible,
+      summary: purchaseGuide(compatibility[owner].guide, preview.plan).summary,
+      performance: performanceAtMetric(preview.performance, measure),
+      changes: preview.plan.items.filter(item => item.choice).length,
+    }
   })
-  const prices = new Set(rows.filter(row => row.products.length).map(row => row.basis))
-  const sharedBasis = prices.size === 1 ? [...prices][0] : null
-  const upper = rows.map(row => row.measure?.afterFrame?.high ?? 0)
+  const combined = columns.find(column => column.members.length > 1)
+  const upper = columns.map(({ measure }) => measure?.afterFrame?.high ?? 0)
   const limit = Math.ceil(Math.max(targetFps, ...upper) * 1.05 / 10) * 10
-  const hasRange = rows.some(({ measure }) => measure?.afterFrame?.low != null && measure.afterFrame.high !== null)
 
-  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const count = PLAN_OPTIONS.length
-    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % count
-      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + count - 1) % count
-        : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : null
-    if (next === null) return
-    event.preventDefault()
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus()
-    onOptionChange(PLAN_OPTIONS[next])
-  }
-  return <section className="planner-compare" aria-label="플랜 비교">
-    <div className="planner-compare-title">
-      <h2>플랜 비교</h2>
-      <span>{custom ? '플랜별 수정 유지 · 조건 변경 시 초기화'
-        : same ? '세 가지 안의 교체 부품이 같습니다' : '선택한 플랜만 호환성 검사'}
-        {sharedBasis && ` · ${sharedBasis}`}</span>
-      {metric && <label className="plan-criterion">
-        비교 기준
-        {selected.metrics.length > 1
-          ? <select value={metric.key} aria-label="플랜 비교 기준" onChange={event => onMetric(event.target.value)}>
-            {selected.metrics.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select>
-          : <b>{metric.label}</b>}
+  return <div className="plan-options">
+    <div className="plan-options-context">
+      {metric && <label className="plan-criterion">비교 기준
+        <PlanMetricPicker metric={metric} metrics={selected.metrics} onMetric={onMetric} label="플랜 비교 기준" />
       </label>}
+      <span>{metric?.game && `목표 ${targetFps} FPS · `}예산 {priceLabel(selected.plan.budgetWon)}</span>
     </div>
-    {metric && <span className="visually-hidden" id={description}>비교 기준 {metric.label}</span>}
-    <div className="planner-option-labels" aria-hidden="true">
-      <span>플랜</span><span>교체 비용</span>
-      <span>{metric ? '예상 성능' : '교체 범위'}{hasRange && <span className="plan-axis-key">목표 {targetFps} FPS</span>}</span>
-      <span>전체 목표</span><span>교체 부품</span>
-    </div>
-    <div className="planner-options" role="radiogroup" aria-label="추천 안" aria-describedby={metric ? description : undefined}>
-      {rows.map(({ plan, key, performance, incompatible, products, basis, measure }, index) => {
-        const value = plan.option
-        const equivalent = value === option ? undefined : selected.key === key ? option
-          : PLAN_OPTIONS.slice(0, index).find(other => previews[other].key === key)
-        const over = plan.totalKrw - plan.budgetWon
-        const difference = plan.totalKrw - selected.plan.totalKrw
-        return <button key={value} type="button" role="radio" aria-checked={option === value} tabIndex={option === value ? 0 : -1}
-          className="planner-option" onClick={() => onOptionChange(value)} onKeyDown={event => navigate(event, index)}>
-          <span className="planner-option-head">
-            <strong>{PLAN_OPTION_LABEL[value]}</strong>
-            <small>{plan.custom ? '직접 수정' : OPTION_HINT[value]}</small>
-          </span>
-          <span className="planner-option-price">{products.length ? won(plan.totalKrw) : '현재 구성 유지'}
-            {over > 0 ? <small className="planner-option-over">{won(over)} 초과</small>
-              : difference !== 0 && products.length > 0 && selected.plan.totalKrw > 0 &&
-                <small>선택 대비 {difference > 0 ? '+' : '−'}{won(Math.abs(difference))}</small>}
-          </span>
-          <span className="planner-option-result">
-            <strong>{incompatible ? '판정 보류' : measure?.after ?? (products.length ? `부품 ${products.length}종` : '현재 구성')}</strong>
-            {measure && <FrameRange metric={measure} limit={limit} target={targetFps} />}
-          </span>
-          {incompatible ? <span className="plan-verdict is-danger">비호환 · 부품 변경 필요</span>
-            : <span className={`plan-verdict is-${performance.tone}`}>
-              {performanceAtMetric(performance, measure).title}
-            </span>}
-          <span className="planner-option-parts">
-            <span>{equivalent ? SAME_AS[equivalent] : products.length ? products.map(product => product.name).join(' + ')
-              : plan.custom ? '직접 선택한 구성' : plan.items.some(item => item.target.needed === true)
-                ? cheapestFixKrw == null ? '목표를 충족하는 상품 미확인' : `부족한 부품 한 종류 교체 · ${won(cheapestFixKrw)}부터`
-                : performance.tone === 'good' ? '바꿀 필요 없음' : '목표 충족 확인 필요'}</span>
-            {!sharedBasis && products.length > 0 && <small>{basis}</small>}
-          </span>
-        </button>
-      })}
-    </div>
-  </section>
+    <table aria-label="플랜별 비용과 성능 비교">
+      <thead><tr>
+        <th scope="col">플랜</th>
+        {columns.map(({ owner, members, preview, changes, incompatible }) => <th scope="col" key={owner} id={`${id}-plan-${owner}`}>
+          <strong className={members.includes(option) ? 'is-current' : undefined}>
+            {members.map(member => PLAN_OPTION_LABEL[member]).join(' · ')}
+          </strong>
+          <span>{incompatible && !changes ? '현재 부품 조합' : partsLabel(preview, cheapestFixKrw)}</span>
+        </th>)}
+      </tr></thead>
+      <tbody>
+        <tr>
+          <th scope="row">교체 비용</th>
+          {columns.map(({ owner, preview: { plan }, changes }) => {
+            const over = plan.totalKrw - plan.budgetWon
+            const difference = plan.totalKrw - selected.plan.totalKrw
+            return <td key={owner} id={`${id}-cost-${owner}`}>
+              <strong>{changes ? priceLabel(plan.totalKrw) : '현재 구성 유지'}</strong>
+              {changes > 0 && <small className={over > 0 ? 'is-danger' : undefined}>
+                {over > 0 ? `${priceLabel(over)} 초과` : over < 0 ? `${priceLabel(-over)} 남음` : '예산과 같음'}
+                {difference !== 0 && selected.plan.totalKrw > 0 &&
+                  ` · 선택 대비 ${difference > 0 ? '+' : '−'}${priceLabel(Math.abs(difference))}`}
+              </small>}
+            </td>
+          })}
+        </tr>
+        <tr>
+          <th scope="row">{metric ? '예상 성능' : '교체 범위'}</th>
+          {columns.map(({ owner, incompatible, performance, measure, changes }) =>
+            <td key={owner} id={`${id}-result-${owner}`}>
+              {incompatible ? <><strong>판정 보류</strong><small className="is-danger">비호환 · 부품 변경 필요</small></>
+                : <>
+                  <strong>{measure?.after ?? (changes ? `부품 ${changes}종` : '현재 구성')}</strong>
+                  {measure && <FrameRange metric={measure} limit={limit} target={targetFps} />}
+                  <small className={`is-${performance.tone}`}>{performance.title}</small>
+                </>}
+            </td>)}
+        </tr>
+        <tr>
+          <th scope="row">호환성</th>
+          {columns.map(({ owner, summary }) => <td key={owner} id={`${id}-compat-${owner}`} aria-live="polite">
+            <strong className={`is-${summary.tone}`}>{summary.title}</strong>
+            <small>{summary.detail}</small>
+          </td>)}
+        </tr>
+      </tbody>
+      <tfoot><tr>
+        <th scope="row">플랜 선택</th>
+        {columns.map(({ owner, members }) => <td key={owner}>
+          <div className="plan-option-actions">
+            {members.map(member => <button key={member} type="button" className="button button--ghost"
+              aria-label={`${PLAN_OPTION_LABEL[member]} 플랜 선택`} aria-pressed={member === option}
+              aria-describedby={`${id}-plan-${owner} ${id}-cost-${owner} ${id}-result-${owner} ${id}-compat-${owner}`}
+              onClick={() => onOptionChange(member)} onKeyDown={moveFocus}>
+              <span>{PLAN_OPTION_LABEL[member]} 플랜 {member === option ? '선택 중' : '선택'}</span>
+              <small>{previews[member].plan.custom ? '직접 수정' : OPTION_HINT[member]}</small>
+            </button>)}
+          </div>
+        </td>)}
+      </tr></tfoot>
+    </table>
+    {combined && <p>{combined.members.map(member => PLAN_OPTION_LABEL[member]).join(' · ')} 플랜은 교체 부품이 같아 한 열로 묶었어요.</p>}
+    {PLAN_OPTIONS.some(key => previews[key].plan.custom) && <p>직접 수정한 부품은 플랜별로 유지되며 조건을 바꾸면 초기화돼요.</p>}
+  </div>
 }

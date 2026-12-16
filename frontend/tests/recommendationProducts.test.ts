@@ -14,33 +14,49 @@ function detail(id = 'gpu', amount = 200_000): CatalogDetail {
     specification: { vramBytes: 12 * 1024 ** 3 }, sources: [], attributions: [] }
 }
 
-test('서버의 48시간 경고 판매가는 금액과 관측 근거를 그대로 유지하며 참고가보다 우선한다', () => {
+test('묶음·상세 응답은 같은 제품 식별 정보를 전달하고 목록과 충돌하면 연결만 생략한다', async () => {
+  const value = detail()
+  const catalogIdentity = { manufacturer: 'Sapphire', modelName: 'PULSE Radeon RX 9070 XT 16GB',
+    partNumber: '11348-03-20G', canonicalId: '4c2d0c51-c1cc-37ce-bdcf-2aa8675b2f02' }
+  Object.assign(value.product, catalogIdentity)
+  const getProduct = async (batch: boolean, listed = value.product) => {
+    const result = await loadUpgradeProducts({
+      async search() {
+        return { items: [listed], page: 0, size: 100, totalPages: 1, totalElements: 1, attributions: [],
+          ...(batch && { specifications: { gpu: value.specification } }) }
+      },
+      async get() { assert.equal(batch, false); return value },
+    }, new AbortController().signal, ['GPU'])
+    return result.GPU?.[0]
+  }
+  const product = await getProduct(true)
+  assert.deepEqual(product?.catalogIdentity, catalogIdentity)
+  assert.deepEqual(await getProduct(false), product)
+  for (const change of [{ canonicalId: 'other' }, { partNumber: null }, { modelName: 'PULSE Radeon RX 9070 16GB' }]) {
+    const result = await getProduct(false, { ...value.product, ...change })
+    assert.deepEqual({ ...result, catalogIdentity }, product)
+    assert.equal(result?.catalogIdentity, undefined)
+  }
+})
+
+test('같은 제품은 유효한 최근 관측을 한 번만 쓰고 가격 근거는 원자료에만 보존한다', () => {
   const value = detail()
   value.product.priceStatus!.freshness = 'STALE'
   value.product.referenceEstimate = { amountKrw: 100_000, basis: 'LAUNCH_PRICE', sourceDate: '2025-01-12' } as ReferenceEstimate
-  const priced = toPricedProduct(value)
-  assert.equal(priced?.priceKind, 'STALE')
-  assert.equal(priced.priceKrw, 200_000)
-  assert.equal(priced.observedAt, time)
-  assert.equal(priced.priceSource, 'TEST')
-  assert.equal(priced.priceUrl, 'https://example.com')
-  assert.ok(!('estimateBasis' in priced) && !('estimateDate' in priced))
+  const original = structuredClone(value)
+  assert.deepEqual(toPricedProduct(value), {
+    id: 'gpu', name: 'NVIDIA GeForce RTX 3060 12GB', priceKrw: 200_000,
+    specification: value.specification, attributions: [],
+  })
+  assert.deepEqual(value, original)
 })
 
-test('참고가는 원자료 근거와 날짜만 전달하고 판매처 관측일과 검토일로 대체하지 않는다', () => {
+test('단가가 같으면 관측·과거·모델·출시·유사 제품 가격에서 동일한 추천 입력을 만든다', () => {
   for (const basis of ['HISTORICAL_RETAIL', 'MODEL_RETAIL_REFERENCE', 'LAUNCH_PRICE', 'SIMILAR_PART_ESTIMATE'] as const) {
     const value = detail()
-    const sourceDate = basis === 'SIMILAR_PART_ESTIMATE' ? null : '2026-01-12'
-    Object.assign(value.product.priceStatus!, { lookupStatus: 'UNAVAILABLE', includedInTotal: false })
-    value.product.referenceEstimate = { amountKrw: 100_000, basis, sourceDate, reviewedAt: time } as ReferenceEstimate
-    const priced = toPricedProduct(value)
-    assert.equal(priced?.priceKind, 'ESTIMATE')
-    assert.equal(priced.priceKrw, 100_000)
-    assert.equal(priced.estimateBasis, basis)
-    assert.equal(priced.estimateDate, sourceDate ?? undefined)
-    assert.equal(priced.observedAt, null)
-    assert.equal(priced.priceSource, null)
-    assert.equal(priced.priceUrl, null)
+    value.product.currentPrice = null
+    value.product.referenceEstimate = { amountKrw: 200_000, basis, reviewedAt: time } as ReferenceEstimate
+    assert.deepEqual(toPricedProduct(value), toPricedProduct(detail()))
   }
 })
 
@@ -58,37 +74,37 @@ test('게임 상대 점수에 없는 Blender 렌더링 GPU도 목록에서 미�
   assert.equal(counts.GPU?.noScore, 0)
 })
 
-test('만료 가격은 현재가가 아닌 지난 판매가로 쓴다', () => {
+test('마지막 성공 관측은 만료나 일시적인 조회 장애에도 비교 가격으로 유지한다', () => {
   const value = detail()
   Object.assign(value.product.priceStatus!, { freshness: 'EXPIRED', includedInTotal: false })
-  const priced = toPricedProduct(value)
-  assert.equal(priced?.priceKind, 'PAST')
-  assert.equal(priced?.observedAt, time)
+  assert.deepEqual(toPricedProduct(value), toPricedProduct(detail()))
+  value.product.priceStatus!.lookupStatus = 'UNAVAILABLE'
+  assert.deepEqual(toPricedProduct(value), toPricedProduct(detail()))
 })
 
 for (const [name, status] of [
-  ['연결 실패', { lookupStatus: 'UNAVAILABLE', includedInTotal: false }],
-  ['로컬', { origin: 'LOCAL' }],
+  ['성공 이력 없는 장애', { lookupStatus: 'UNAVAILABLE', lastSuccessAt: null, includedInTotal: false }],
+  ['공유 조회와 혼용된 로컬', { origin: 'LOCAL' }],
   ['합계에서 제외한 경고', { freshness: 'STALE', includedInTotal: false }],
   ['합계에 포함한 만료', { freshness: 'EXPIRED', includedInTotal: true }],
   ['조회 이력이 없는 만료', { freshness: 'EXPIRED', includedInTotal: false, lastSuccessAt: null }],
-  ['실패 응답에 남은 만료', { freshness: 'EXPIRED', includedInTotal: false, lookupStatus: 'UNAVAILABLE' }],
+  ['알 수 없는 제품', { lookupStatus: 'UNKNOWN_PRODUCT', includedInTotal: false }],
 ] as [string, Partial<CatalogPriceStatus>][]) {
-  test(`${name} 가격은 추천의 현재가로 쓰지 않는다`, () => {
+  test(`${name} 상태와 모순되는 금액은 추천에 쓰지 않는다`, () => {
     const value = detail()
     Object.assign(value.product.priceStatus!, status)
     assert.equal(toPricedProduct(value), null)
   })
 }
 
-test('유효한 중앙 가격과 참고 추정가를 구분하고 RAM 판매 단위를 대조한다', () => {
-  assert.equal(toPricedProduct(detail())?.priceKind, 'CURRENT')
+test('RAM 단가는 판매 단위가 제원과 일치할 때만 채택한다', () => {
+  assert.equal(toPricedProduct(detail())?.priceKrw, 200_000)
   const value = detail()
   value.product.type = 'RAM'
   value.product.currentPrice = null
   value.product.referenceEstimate = { amountKrw: 100_000, moduleCount: 2 } as ReferenceEstimate
   value.specification = { moduleCount: 2, moduleCapacityBytes: 16 * 1024 ** 3, memoryType: 'DDR4' }
-  assert.equal(toPricedProduct(value)?.priceKind, 'ESTIMATE')
+  assert.equal(toPricedProduct(value)?.priceKrw, 100_000)
   value.product.referenceEstimate.moduleCount = 1
   assert.equal(toPricedProduct(value), null)
 })
@@ -133,7 +149,7 @@ test('선택한 종류의 묶음 제원은 상세 조회 없이 목록 가격·�
     async get() { assert.fail('batched products must not request details') },
   }, new AbortController().signal, ['GPU'])
   assert.deepEqual(requested, ['GPU:0', 'GPU:1'])
-  assert.deepEqual(result.GPU, [current, past].map((entry) => toPricedProduct({ ...entry, attributions })))
+  assert.deepEqual(result.GPU, [current, local, past].map((entry) => toPricedProduct({ ...entry, attributions })))
   assert.deepEqual(result.CPU, [])
   assert.deepEqual(result.RAM, [])
 })
@@ -221,7 +237,7 @@ test('카탈로그 기본값인 비활성(미검증) 상품도 가격이 있으�
   const value = detail()
   value.product.active = false
   value.product.verificationStatus = 'UNVERIFIED'
-  assert.equal(toPricedProduct(value)?.priceKind, 'CURRENT')
+  assert.equal(toPricedProduct(value)?.priceKrw, 200_000)
 })
 
 function boardDetail(id: string): CatalogDetail {
@@ -231,7 +247,7 @@ function boardDetail(id: string): CatalogDetail {
   return value
 }
 
-test('플랫폼은 조회한 CPU·GPU를 재사용하고 RAM·보드만 추가하며 설치 참조 전용은 단품 목록에만 남긴다', async () => {
+test('플랫폼은 조회한 CPU·GPU를 재사용하고 RAM·보드만 추가하며 장착 확인 전용은 단품 검토 통계에만 남긴다', async () => {
   const cpu = detail('cpu')
   Object.assign(cpu.product, { type: 'CPU', manufacturer: 'Intel', modelName: 'Core i5-14600KF' })
   cpu.specification = { socketCode: 'LGA1700', coreCount: 14 }
@@ -276,7 +292,7 @@ test('플랫폼은 조회한 CPU·GPU를 재사용하고 RAM·보드만 추가�
   assert.deepEqual(next.products.GPU, first.products.GPU)
   assert.deepEqual(next.products.RAM, [toPricedProduct(ram)])
   assert.deepEqual(next.boards, [toPricedProduct(board)])
-  assert.equal(next.boards[0].priceKind, 'STALE')
+  assert.equal(next.boards[0].priceKrw, 200_000)
 })
 
 test('플랫폼은 빈 RAM 목록을 재요청하지 않고 누락된 CPU와 보드만 상세 조회한다', async () => {
@@ -301,7 +317,7 @@ test('플랫폼은 빈 RAM 목록을 재요청하지 않고 누락된 CPU와 보
   assert.deepEqual(calls, ['cpu', 'board', 'model'])
   assert.deepEqual(result.products, { CPU: [toPricedProduct(cpu)], GPU: [], RAM: [] })
   assert.deepEqual(result.boards, [toPricedProduct(board)])
-  assert.equal(result.boards[0].priceKind, 'PAST')
+  assert.equal(result.boards[0].priceKrw, 200_000)
 })
 
 test('보드 상세 응답의 상품 ID·종류 불일치 및 취소를 그대로 전달한다', async () => {

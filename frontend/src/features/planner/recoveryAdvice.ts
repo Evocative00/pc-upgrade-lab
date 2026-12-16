@@ -19,7 +19,7 @@ const labels = (kinds: UpgradePartKind[]) => kinds.map(kind => UPGRADE_PART_LABE
 function blockedParts(kinds: UpgradePartKind[], options: UpgradeOptions, board: boolean): RecoveryAdvice | null {
   const rows = kinds.flatMap(kind => {
     const review = options.reviews[kind]
-    return review && !review.kept ? [{ kind, review }] : []
+    return review && !review.kept ? [{ kind, review, productCount: review.total - review.referenceOnly }] : []
   })
   for (const { kind, review } of rows) {
     const spec = kind === 'CPU' ? 'CPU와 메인보드의 소켓' : '메모리와 메인보드의 DDR 규격'
@@ -33,9 +33,9 @@ function blockedParts(kinds: UpgradePartKind[], options: UpgradeOptions, board: 
     }
   }
   if (!rows.length) return null
-  const missing = rows.filter(({ review }) => !review.total || review.total === review.noPrice)
+  const missing = rows.filter(({ review, productCount }) => productCount === review.noPrice)
   if (missing.length) return {
-    title: missing.some(({ review }) => !review.total) ? '비교할 상품 정보가 부족합니다' : '비교 가능한 가격이 없습니다',
+    title: missing.some(({ productCount }) => !productCount) ? '비교할 상품 정보가 부족합니다' : '비교 가능한 가격이 없습니다',
     detail: `${labels(missing.map(row => row.kind))} 상품과 가격을 확인할 수 없습니다. 다시 조회해도 같다면 상품 정보가 갱신된 후 비교해 주세요.`,
     action: 'RETRY',
   }
@@ -48,12 +48,12 @@ function blockedParts(kinds: UpgradePartKind[], options: UpgradeOptions, board: 
     detail: '현재 메인보드는 유지됩니다. 메인보드 교체 대안에서 CPU와 보드를 함께 바꿀 때의 비용과 메모리 재사용 여부를 비교할 수 있습니다.',
     action: 'BOARD', preview: true,
   }
-  const mismatch = rows.find(({ review: r }) => r.MISMATCH && r.MISMATCH + r.noPrice + r.noScore === r.total)
+  const mismatch = rows.find(({ review: r, productCount }) => r.MISMATCH && r.MISMATCH + r.noPrice + r.noScore === productCount)
   if (mismatch) return {
     title: `현재 ${mismatch.kind === 'RAM' ? 'DDR 규격' : 'CPU 소켓'}에 맞는 교체 후보가 없습니다`,
     detail: '현재 구성을 확인해 주세요. 규격이 맞지 않는 제품은 예산을 올려도 추천에 포함되지 않습니다.', action: 'PC',
   }
-  const incomplete = rows.filter(({ review: r }) => r.noScore + r.invalidKit + r.UNKNOWN_PRODUCT + r.noPrice === r.total)
+  const incomplete = rows.filter(({ review: r, productCount }) => r.noScore + r.invalidKit + r.UNKNOWN_PRODUCT + r.noPrice === productCount)
   if (incomplete.length) return {
     title: '상품의 제원이나 성능 자료가 부족합니다',
     detail: `${labels(incomplete.map(row => row.kind))} 후보를 같은 기준으로 비교할 자료가 부족합니다. 추정할 수 없는 제품은 제외했습니다.`,

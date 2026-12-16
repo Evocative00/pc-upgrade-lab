@@ -51,7 +51,7 @@ function LinkedModelView({ product, onSelectModel }: Props) {
         <p><strong>{detail.model.manufacturer} {detail.model.modelName}</strong></p>
         <p className="muted">{detail.model.kind === 'RAM_SPEC_GROUP' ? 'RAM 규격군' :
           detail.model.kind === 'GPU_CHIP_MODEL' ? 'GPU 칩 모델' : '부품 모델'}</p>
-        <p className="notice">모델만 확인하면 정확한 판매 상품과 현재 상품가는 연결되지 않습니다.
+        <p className="notice">모델만으로는 제품과 가격을 확인할 수 없습니다.
           {detail.model.kind === 'RAM_SPEC_GROUP' && ' 이 규격군은 개별 RAM 모듈의 부품번호나 판매 키트를 확인한 자료가 아닙니다.'}
           {detail.model.kind === 'GPU_CHIP_MODEL' && ' 이 칩 모델만으로 제조사별 그래픽 카드의 크기·전원·판매 상품을 확정할 수 없습니다.'}</p>
         {detail.sources.length > 0 && <div className="catalog-sources">
@@ -59,7 +59,7 @@ function LinkedModelView({ product, onSelectModel }: Props) {
           {detail.sources.map((source, index) => <a key={`${source.sourceUrl}-${index}`}
             href={source.sourceUrl} target="_blank" rel="noopener noreferrer">근거 {index + 1}</a>)}
         </div>}
-        {onSelectModel && <p className="muted">모델만 확인하면 제품 연결과 해당 상품가가 해제됩니다.
+        {onSelectModel && <p className="muted">모델만 확인하면 제품 연결이 해제되고 이 부품의 가격은 합계에서 빠집니다.
           장착 수량·제원·자동 인식 원문은 유지됩니다.</p>}
         {onSelectModel && <button type="button" className="button" onClick={() => onSelectModel(detail.model)}>
           이 모델만 확인

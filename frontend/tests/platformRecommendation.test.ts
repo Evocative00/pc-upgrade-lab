@@ -12,7 +12,7 @@ function part(type: PartInput['type'], displayName: string, specs: PartInput['sp
   return { type, displayName, specs, quantity, rawName: null, source: 'MANUAL', catalogProductId: null, matchStatus: 'UNMATCHED' }
 }
 function product(name: string, priceKrw: number, specification: PricedProduct['specification']): PricedProduct {
-  return { name, id: name, priceKind: 'PAST', priceSource: '테스트', priceUrl: null, priceKrw, specification }
+  return { name, id: name, priceKrw, specification }
 }
 const cpu = product('Core i5-14600KF', 348_680, { socketCode: 'LGA1700', coreCount: 14, hasIntegratedGraphics: false })
 const board = (name: string, price: number, memorySlotCount: number, memoryType = 'DDR4') =>
@@ -86,7 +86,6 @@ test('다른 DDR 세대는 키트 한 개를 합산하고 예산 1원 차이도 
   const over = buildPlatformOptions(input)
   assert.deepEqual(over.candidates, [])
   assert.equal(over.lowestKrw, 1_428_680)
-  assert.deepEqual(over.lowestPriceKinds, ['PAST', 'PAST', 'PAST'])
   input.goal.budgetWon = 1_428_679
   assert.equal(buildPlatformOptions(input).candidates.length, 0)
   input.goal.budgetWon++
@@ -96,6 +95,28 @@ test('다른 DDR 세대는 키트 한 개를 합산하고 예산 1원 차이도 
   assert.equal(top.parts[2].quantity, 2)
   assert.equal(top.parts[2].specs.capacityBytes, 16 * GIB)
   assert.equal(top.parts[2].specs.memoryType, 'DDR5')
+})
+
+test('보드 교체 시 호환되는 동가 키트에서 기존 모듈 수와 상품명을 먼저 보고 보드도 동가이면 이름으로 고른다', () => {
+  const input = fixture()
+  input.goal.budgetWon = 1_500_000
+  const single = { ...kit, id: 'a', name: 'A DDR5 32GB',
+    specification: { ...kit.specification, moduleCount: 1, moduleCapacityBytes: 32 * GIB } }
+  const pair = { ...kit, id: 'z', name: 'B DDR5 32GB' }
+  const other = { ...kit, id: 'b', name: 'C DDR5 32GB' }
+  const first = { ...ddr5Board, id: 'last', name: 'ASUS B760 DDR5' }
+  const second = { ...ddr5Board, id: 'first', name: 'MSI B760 DDR5' }
+  const choose = (RAM: PricedProduct[], boards = [second, first]) =>
+    buildPlatformOptions({ ...input, boards, products: { ...input.products, RAM } }).candidates[0]
+  for (const items of [[single, other, pair], [pair, single, other]]) {
+    const top = choose(items)
+    assert.equal(top.board.id, first.id)
+    assert.equal(top.ram?.id, pair.id)
+    assert.equal(top.totalKrw, 1_428_680)
+  }
+  assert.equal(choose([pair, { ...single, priceKrw: single.priceKrw - 1 }]).ram?.id, single.id)
+  const oneSlot = { ...first, specification: { ...first.specification, memorySlotCount: 1 } }
+  assert.equal(choose([pair, single], [oneSlot]).ram?.id, single.id)
 })
 
 test('성능을 높일 수 없는 CPU나 근거가 없는 보드, 설치 참조, 제외 제품, 부족한 키트는 배제한다', () => {
@@ -116,11 +137,17 @@ test('성능을 높일 수 없는 CPU나 근거가 없는 보드, 설치 참조,
   for (const example of invalid) assert.equal(buildPlatformOptions(example).candidates.length, 0)
 })
 
-test('새 보드의 참고 추정가는 명시적으로 포함해야 하며 임의로 지난 판매가로 바뀌지 않는다', () => {
-  const input = { ...fixture(), boards: [{ ...twoSlots, priceKind: 'ESTIMATE' as const }] }
-  assert.equal(buildPlatformOptions(input).candidates.length, 0)
-  const [top] = buildPlatformOptions({ ...input, includeEstimates: true }).candidates
-  assert.equal(top.board.priceKind, 'ESTIMATE')
+test('장착 모델만 조회되면 메인보드 교체로 유도하지 않고 최저 비용 계산에서도 제외한다', () => {
+  const { parts, goal } = fixture()
+  const products = { CPU: [{ ...cpu, referenceOnly: true }] }
+  const options = buildUpgradeOptions({ parts, productsByKind: products, targets: planTargets(parts, goal),
+    cpuMetric: 'GAME', kinds: ['CPU'], budgetWon: goal.budgetWon })
+  assert.equal(needsPlatformAlternative(parts, goal, options), false)
+  assert.equal(buildPlatformOptions({ ...fixture(), products }).lowestKrw, null)
+  const boards = [{ ...twoSlots, referenceOnly: true }, fourSlots]
+  const result = buildPlatformOptions({ ...fixture(), boards })
+  assert.equal(result.lowestKrw, cpu.priceKrw + fourSlots.priceKrw)
+  assert.deepEqual(result.candidates.map(p => p.board.id), [fourSlots.id])
 })
 
 test('GPU도 부족하면 교체비를 합산하고 GPU를 빼서 예산을 맞추지 않는다', () => {

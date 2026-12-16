@@ -94,7 +94,9 @@ export async function openViewer(host: HTMLElement, bytes: ArrayBuffer, signal: 
     if (!selected || !current) return
     const dir = (reset ? viewDirection(selected) : camera.position.clone()).normalize()
     const objects = current.groups.filter(group => group.node.visible).map(group => group.node)
-    const distance = framing(camera, dir, objects) * (selected.focus ? 1.055 : selected.mode === 'assembled' ? .96 : 1)
+    // 작은 데스크톱 창에서도 보드 모서리와 CPU 각인이 상단 도구에 닿지 않게 한다.
+    const margin = selected.focus === 'CPU' ? 1.16 : selected.focus === 'MOTHERBOARD' ? 1.12 : 1.055
+    const distance = framing(camera, dir, objects) * (selected.focus ? margin : selected.mode === 'assembled' ? .96 : 1)
     const ratio = reset ? 1 : camera.position.length() / fitDistance
     fitDistance = distance
     controls.minDistance = distance * .31

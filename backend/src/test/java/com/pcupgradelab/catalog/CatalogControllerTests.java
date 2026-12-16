@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -50,6 +51,7 @@ class CatalogControllerTests {
     @Autowired CatalogSeedService seeds;
     @Autowired CatalogProductService products;
     @Autowired CatalogEntryService entries;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
     private MockMvc mvc;
 
@@ -63,6 +65,35 @@ class CatalogControllerTests {
         for (CatalogSeedBatch batch : List.of(CatalogSeedBatch.INITIAL,
                 CatalogSeedBatch.GPU, CatalogSeedBatch.MONITOR)) seeds.seed(batch);
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    @Test
+    void coolerCanBeFoundByPartNumberAndReloadedWithItsPublishedSocketOrderAndSource() throws Exception {
+        var spec = new CatalogSpecification.Cooler("AIR", new BigDecimal("155"), new BigDecimal("127"),
+                new BigDecimal("97"), 120, List.of("LGA 1700", "AM5", "AM4"));
+        var created = entries.create(new CatalogEntryCreateRequest(
+                new CatalogProductCreateRequest(PartType.COOLER, "Test", "Air Tower", "AIR-TEST-120"),
+                spec, List.of(new CatalogSourceInput(CatalogSourceName.MANUFACTURER, "test-cooler", null,
+                        "https://example.com/air-tower", Map.of("fixture", true), Instant.parse("2026-10-11T00:00:00Z")))));
+        entityManager.flush();
+        entityManager.clear();
+        var id = created.product().id();
+        mvc.perform(get(URL).param("type", "COOLER").param("q", "air-test-120"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].active").value(false));
+        mvc.perform(get(URL + "/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.product.type").value("COOLER"))
+                .andExpect(jsonPath("$.specification.coolingType").value("AIR"))
+                .andExpect(jsonPath("$.specification.heightMm").value(155.0))
+                .andExpect(jsonPath("$.specification.widthMm").value(127.0))
+                .andExpect(jsonPath("$.specification.depthMm").value(97.0))
+                .andExpect(jsonPath("$.specification.fanDiameterMm").value(120))
+                .andExpect(jsonPath("$.specification.supportedSockets", contains("LGA1700", "AM5", "AM4")))
+                .andExpect(jsonPath("$.sources[0].sourceUrl").value("https://example.com/air-tower"))
+                .andExpect(jsonPath("$.sources[0].rawPayload").doesNotExist());
     }
 
     @Test

@@ -5,9 +5,12 @@
   font-size: 14px;
   margin-bottom: 16px;
 }
-.planner-card .plan-build-heading h2 { margin: 0 auto 0 0; }
+.plan-adjust-note, .plan-adjust-impact { display: flex; align-items: center; gap: 14px; color: var(--text); }
+.plan-adjust-note { justify-content: space-between; margin-top: 10px; font-size: 13px; }
+.plan-adjust-note button { font-size: inherit; }
+.plan-adjust-impact { background: var(--accent-bg); margin-top: 14px; padding: 12px 16px; border-radius: 8px; }
+.plan-adjust-impact strong { color: var(--text-h); }
 .plan-build-heading > span { font-weight: 650; }
-.plan-build-heading .link-button { font-size: 14px; }
 .planner-final h2 small {
   margin-left: 8px;
   color: var(--text);
@@ -44,7 +47,7 @@
 
 .plan-build-table th:first-child { width: 96px; }
 .plan-build-table thead th:nth-child(3) { width: 104px; }
-.plan-build-table thead th:nth-child(4) { width: max(234px, 24%); }
+.plan-build-table thead th:nth-child(4) { width: 125px; }
 .plan-build-table thead th:last-child { width: 138px; text-align: center; }
 .plan-build-table thead th:nth-child(4), .plan-part-price { text-align: right; }
 .plan-build-table tbody th { font-weight: 600; }
@@ -61,12 +64,9 @@
 .plan-build-table .is-replaced { background: var(--accent-bg); }
 .plan-build-table .is-replaced th { box-shadow: inset 3px 0 0 var(--accent); }
 .plan-build-table .is-bad { background: color-mix(in srgb, var(--danger) 5%, transparent); }
-.plan-part-warning { margin-top: 12px; color: var(--text); font-size: 14px; }
 .plan-checks { margin-top: 20px; scroll-margin-top: 94px; }
-.plan-checks:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
 .plan-part-quantity { display: inline-block; margin-left: 8px; font-size: 13px; }
 .plan-build-table .planner-price-line { max-width: 100%; }
-.plan-build-table .planner-price-line a { display: inline-block; max-width: 100%; }
 @container (max-width: 920px) {
   .plan-build-table :is(th, td) { padding-inline: 8px; }
   .plan-build-table th:first-child { width: 74px; }

@@ -1,0 +1,71 @@
+.plan-purchase-checks {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.plan-purchase-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 2px 0;
+  gap: 14px;
+  border: 0;
+  background: none;
+  color: var(--text-h);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  font-weight: 640;
+  cursor: pointer;
+}
+.plan-purchase-state, .plan-purchase-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.plan-purchase-state svg { color: var(--text); }
+.plan-purchase-state.is-caution svg { color: var(--manual); }
+.plan-purchase-state.is-good svg { color: var(--linked); }
+.plan-purchase-state.is-danger, .plan-purchase-state.is-danger svg { color: var(--danger); }
+.plan-purchase-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 450;
+}
+.plan-purchase-link { margin-inline-start: auto; padding-inline-end: 4px; }
+.plan-purchase-link::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.plan-purchase-toggle[aria-expanded="true"] .plan-purchase-link::after { transform: translateY(2px) rotate(225deg); }
+.plan-purchase-toggle:hover .plan-purchase-link { color: var(--accent); }
+.plan-purchase-conflict {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 5px;
+  color: var(--text-h);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.plan-purchase-conflict p { margin: 0; }
+.plan-purchase-conflict .button { min-height: 36px; font-size: 13px; padding: 7px 13px; }
+.plan-purchase-checks > div > .compat-report {
+  margin-top: 11px;
+  border-radius: var(--radius-panel);
+  padding: 14px 16px;
+  background: var(--bg);
+  font-size: 13px;
+}
+.plan-purchase-checks .compat-report__head h3 { font-size: 14px; }

@@ -20,15 +20,16 @@ class CatalogEntrySourceTimeZoneTests {
     private static final Instant REVIEWED_AT=Instant.parse("2026-10-11T06:30:11Z");
 
     @ParameterizedTest
-    @EnumSource(value=PartType.class,names={"PSU","CASE","CPU","MOTHERBOARD","RAM"})
+    @EnumSource(value=PartType.class,names={"PSU","CASE","COOLER","CPU","MOTHERBOARD","RAM"})
     void detailSourceTimeUsesItsOriginalInsertionContractAndConvertsViewsBeforeLeavingTheScope(PartType type) {
-        boolean utcInserted=type==PartType.PSU || type==PartType.CASE;
+        boolean utcInserted=type==PartType.PSU || type==PartType.CASE || type==PartType.COOLER;
         var productService=mock(CatalogProductService.class); var cpus=mock(CpuSpecRepository.class);
         var boards=mock(MotherboardSpecRepository.class); var memory=mock(RamSpecRepository.class);
         var psus=mock(PsuSpecRepository.class); var cases=mock(CaseSpecRepository.class);
+        var coolers=mock(CoolerSpecRepository.class);
         var sources=mock(CatalogProductSourceRepository.class); var timeZone=mock(CatalogPriceDatabaseTimeZone.class);
         var service=new CatalogEntryService(productService,mock(CatalogProductRepository.class),cpus,boards,memory,
-                mock(GpuSpecRepository.class),mock(MonitorSpecRepository.class),mock(StorageSpecRepository.class),psus,cases,sources,timeZone);
+                mock(GpuSpecRepository.class),mock(MonitorSpecRepository.class),mock(StorageSpecRepository.class),psus,cases,coolers,sources,timeZone);
         String id="source-time-"+type;
         var product=new CatalogProductView(id,type,"Manufacturer","Exact source fixture",null,
                 CatalogVerificationStatus.UNVERIFIED,false,REVIEWED_AT,REVIEWED_AT,
@@ -36,6 +37,10 @@ class CatalogEntrySourceTimeZoneTests {
         when(productService.findById(id)).thenReturn(Optional.of(product));
         CatalogSpecification specification;
         switch(type){
+            case COOLER -> {
+                specification=new CatalogSpecification.Cooler("AIR",null,null,null,null,List.of());
+                var entity=mock(CoolerSpec.class);when(entity.toSpecification()).thenReturn((CatalogSpecification.Cooler)specification);when(coolers.findById(id)).thenReturn(Optional.of(entity));
+            }
             case PSU -> {
                 specification=new CatalogSpecification.Psu(null,null,null,null,null,null,false,List.of());
                 var entity=mock(PsuSpec.class);when(entity.toSpecification()).thenReturn((CatalogSpecification.Psu)specification);when(psus.findById(id)).thenReturn(Optional.of(entity));

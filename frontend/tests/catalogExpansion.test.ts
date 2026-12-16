@@ -40,7 +40,7 @@ test('RAM 규격군은 모델로 왕복 저장하고 판매 묶음·가격으로
   assert.equal(inputs[0].rawName, part.rawName)
   assert.equal(toPersistedDraft(JSON.parse(JSON.stringify(inputs[0]))).catalogModelId, model.id)
   assert.deepEqual(validatePcRequest('내 PC', [draft]), [])
-  assert.deepEqual(priceTotal([{ draft, detail: null }]), { currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal([{ draft, detail: null }]), { amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
   assert.equal(planScanApply([draft], { schemaVersion: 1, collectorVersion: 'test', collectedAt: '2026-10-09T00:00:00Z',
     parts: [part], warnings: [] }).editedReplaced, 1)
 })
@@ -130,7 +130,7 @@ test('상품에 연결된 모델만 확인하면 상품·가격 연결을 해제
   assert.equal(updated.rawName, part.rawName)
   assert.equal(updated.source, part.source)
   assert.deepEqual(priceTotal([{ draft: updated, detail: null }]),
-    { currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
+    { amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
 })
 
 test('다른 모델 ID·모델 종류·상품 관계의 응답으로 모델을 확인하지 않는다', async () => {

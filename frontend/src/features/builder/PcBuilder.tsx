@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { CatalogPrice } from '../catalog/CatalogPrice.tsx'
 import { CatalogPickerDialog } from './CatalogPickerDialog.tsx'
 import { formatProjectPrice, specificationRows } from '../catalog/catalogPresentation.ts'
+import { formatKrw } from '../catalog/priceInsightPresentation.ts'
 import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
 import { MotherboardStorageDetail } from '../catalog/MotherboardStorageDetail.tsx'
 import { getPartTypeInfo } from '../pc/partCategories.ts'
@@ -9,7 +10,7 @@ import { getPartStatus } from '../pc/partDraft.ts'
 import type { PartDraft } from '../pc/types.ts'
 import {
   applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
-  shortPartName, priceTotal, referencePriceTotal, ramModuleViews, slotInfo, slotOfDraft, type PickTarget, type SlotId,
+  shortPartName, priceTotal, ramModuleViews, slotInfo, slotOfDraft, type PickTarget, type SlotId,
 } from './buildSlots.ts'
 import { CaseView, type SlotView } from './CaseView.tsx'
 import { PcViewerButton } from '../pc-viewer/PcViewerButton.tsx'
@@ -142,7 +143,7 @@ function BoardPorts({ productId, entry, onRetry }: {
   )
 }
 
-// 2D 구성 화면: 부품 구성 입력 | 케이스 그림 | 요약·상태·현재 상품가. 내용은 PC 입력 폼의 부품 항목과 같은 데이터다.
+// 구성 화면의 입력과 배치도, 가격 합계는 PC 입력 폼의 부품 항목을 공유한다.
 export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget, onTarget,
   compatibility, compatibilityId, onRetry, children, nextStep }: Props) {
   const slots = assignSlots(drafts)
@@ -152,6 +153,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
   const catalogIds = named.flatMap((draft) => draft.catalogProductId ?? [])
   const { entries: details, retry, refreshAll } = useCatalogDetails(catalogIds)
   const failedLookups = catalogIds.filter((id) => details[id]?.status === 'error').length
+  const loading = catalogIds.filter((id) => !details[id] || details[id].status === 'loading').length
   const boardProductId = slots.MOTHERBOARD?.catalogProductId ?? null
   const detailOf = (draft: PartDraft) => draft.catalogProductId ? details[draft.catalogProductId] : undefined
   const productOf = (draft: PartDraft) => {
@@ -190,7 +192,8 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
   }
 
   const total = priceTotal(named.map((draft) => ({ draft, detail: productOf(draft) })))
-  const referenceTotal = referencePriceTotal(named.map((draft) => ({ draft, detail: productOf(draft) })))
+  const missing = total.unpriced - loading
+  const partial = total.pricedItems > 0 && total.pricedItems < named.length
 
   return (
     <section className="builder" aria-label="PC 구성">
@@ -219,32 +222,26 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
             </div>
             <div className="builder__totals">
               <div className="builder__total">
-                <span>현재 상품가 합계</span>
-                <strong className="builder__price">{total.pricedItems > 0 ? total.currentKrw.toLocaleString('ko-KR') : '—'} 원</strong>
+                <span>{partial ? '부분 합계' : '구성 합계'}</span>
+                <strong className="builder__price">{total.pricedItems > 0 ? formatKrw(total.amountKrw) : '—'}</strong>
               </div>
-              <div className="builder__total">
-                <span>참고가격 합계</span>
-                <strong className="builder__price builder__price--sub">{referenceTotal.pricedItems > 0 ? referenceTotal.referenceKrw.toLocaleString('ko-KR') : '—'} 원</strong>
-              </div>
-              {named.length > 0 && <p className="muted">
-                현재가 {total.pricedItems}개 · 참고가 {referenceTotal.pricedItems}개 반영
+              {named.length > 0 && <p className="muted" role="status">
+                {named.length}개 항목 중 {total.pricedItems}개 반영
+                {loading > 0 && ` · 조회 중 ${loading}개`}
+                {missing > 0 && ` · 가격 미확인 ${missing}개`}
               </p>}
               {total.quantityNeedsCheck > 0 && <p className="builder__pending">
-                수량이나 RAM 판매 묶음을 확인할 {total.quantityNeedsCheck}건은 현재가 합계에서 제외했습니다.
+                {total.quantityNeedsCheck}개 항목의 수량이나 RAM 판매 묶음을 확인해 주세요. 이 항목은 합계에서 제외했습니다.
               </p>}
+              <p className="muted">비교용 가격이며 실제 구매 금액과 다를 수 있습니다.</p>
             </div>
             <div className="builder__price-tools">
               <details className="builder-guide">
                 <summary>가격 기준</summary>
-                <p>현재 상품가는 유효한 판매가만 합산합니다. RAM은 장착 모듈 수와 상품의 판매 묶음이 맞아야 합니다.</p>
-                <p>참고가격은 판매가를 우선하며 과거가·출시가·추정가를 포함합니다. 실제 구매 비용과 다를 수 있습니다.</p>
-                {named.length > 0 && <>
-                  <p>가격 미확인·미연결 등으로 제외한 항목은 현재가 {total.unpriced}개, 참고가 {referenceTotal.unpriced}개입니다.</p>
-                  {referenceTotal.quantityNeedsCheck > 0 && <p>수량·RAM 묶음을 확인할 {referenceTotal.quantityNeedsCheck}건은 참고 합계에서 제외했습니다.</p>}
-                </>}
+                <p>가격을 확인한 제품의 단가에 수량을 곱해 더합니다. RAM은 같은 제품의 장착 수량을 모두 더해 판매 묶음이 맞을 때만 계산합니다.</p>
               </details>
               <button type="button" className="builder__refresh" onClick={refreshAll}
-                disabled={catalogIds.length === 0 || catalogIds.some((id) => !details[id] || details[id].status === 'loading')}>
+                disabled={catalogIds.length === 0 || loading > 0}>
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M20 10a8.5 8.5 0 0 0-15-4l-2 3m0-6v6h6m-5 5a8.5 8.5 0 0 0 15 4l2-3m0 6v-6h-6" />
                 </svg>
@@ -257,7 +254,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
             <CompatibilityReport guide={guide} onRetry={onRetry} renderItemAction={item => actions.get(item)} />
           </section>
           {named.length > 0 && <details className="builder-card builder__items">
-            <summary>부품별 가격
+            <summary>부품별 단가
               {failedLookups > 0 ? <span className="error">조회 실패 {failedLookups}건</span>
                 : <span className="muted">제품 연결 {catalogIds.length}건</span>}
             </summary>
@@ -265,10 +262,11 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
               {named.map((draft) => {
                 const entry = detailOf(draft)
                 const detail = productOf(draft)
+                const kitSize = draft.type === 'RAM' ? detail?.specification.moduleCount : null
                 const placed = Object.entries(slots).find(([, item]) => item.key === draft.key)
                 const label = placed ? slotInfo(placed[0] as SlotId).label : getPartTypeInfo(draft.type).label
                 const state = !draft.catalogProductId
-                  ? `${draft.catalogModelId ? '모델 확인 · 상품 미연결' : '카탈로그 미연결'} · 현재 상품가 없음`
+                  ? `${draft.catalogModelId ? '모델 확인 · 상품 미연결' : '카탈로그 미연결'} · 가격 미확인`
                   : detail ? formatProjectPrice(detail.product)
                     : entry?.status === 'error' ? `가격·제원 조회 실패: ${entry.message}` : '가격·제원 불러오는 중'
                 return (
@@ -277,6 +275,7 @@ export function PcBuilder({ stateKey, drafts, updateDrafts, target: savedTarget,
                     <dt>{label}{draft.quantity > 1 && ` ×${draft.quantity}`}</dt>
                     <dd className="builder__name">{shortPartName(draft.type, draft.displayName)}</dd>
                     <dd className="builder__row-price">
+                      {typeof kitSize === 'number' && kitSize > 1 && <small>{kitSize}개 묶음</small>}
                       {detail ? <CatalogPrice product={detail.product} compact />
                         : entry?.status === 'error'
                           ? <button type="button" className="link-button" onClick={() => retry(draft.catalogProductId!)}>다시 조회</button>

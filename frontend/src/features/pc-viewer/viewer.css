@@ -143,7 +143,8 @@
   border-left: 1px solid #ffffff30;
 }
 .pc3-compare select {
-  max-width: min(330px, 100cqw - 460px);
+  max-width: min(438px, 100cqw - 342px);
+  text-overflow: ellipsis;
   cursor: pointer;
   min-width: 0;
   padding: 6px 12px;

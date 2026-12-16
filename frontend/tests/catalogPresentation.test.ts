@@ -10,20 +10,43 @@ const sharedStatus = (overrides: Partial<CatalogPriceStatus> = {}): CatalogPrice
   checkedAt: '2026-10-10T12:00:00Z', lastSuccessAt: '2026-10-10T11:00:00Z', includedInTotal: true, ...overrides,
 })
 
-test('참고 가격과 현재 상품가는 설명 없이 금액만 표시하며 현재 상품가를 우선한다', () => {
+test('CPU 쿨러는 냉각 방식·치수·팬 지름과 제조사가 명시한 소켓을 구분한다', () => {
+  const spec = { coolingType: 'AIR', heightMm: 155, widthMm: 127, depthMm: 97.5, fanDiameterMm: 120,
+    supportedSockets: ['LGA1700', 'AM5', 'AM4'] }
+  assert.deepEqual(specificationRows('COOLER', spec), [
+    ['냉각 방식', '공랭'], ['높이', '155 mm'], ['너비', '127 mm'], ['깊이', '97.5 mm'],
+    ['팬 지름', '120 mm'], ['지원 소켓', 'LGA1700, AM5, AM4'],
+  ])
+  const partial = specificationRows('COOLER', { ...spec, supportedSockets: [], fanDiameterMm: null })
+  assert.deepEqual(partial.slice(-2), [['팬 지름', '미확인'], ['지원 소켓', '미확인']])
+})
+
+test('부품 가격은 출처에 관계없이 한 금액만 표시하고 확인된 관측을 우선한다', () => {
   const preview = JSON.parse(readFileSync(new URL('../../data/catalog-shared/reference-prices-preview-2026-10-10.json', import.meta.url), 'utf8'))
   const referenceEstimate = preview.products.find((p: { referenceEstimate: ReferenceEstimate }) => p.referenceEstimate.confidence === 'ESTIMATED').referenceEstimate as ReferenceEstimate
   const product = { currentPrice: null, referenceEstimate } as CatalogProduct
-  assert.equal(formatProjectPrice(product), `${referenceEstimate.amountKrw.toLocaleString('ko-KR')}원`)
+  const expected = `${referenceEstimate.amountKrw.toLocaleString('ko-KR')}원`
+  assert.equal(formatProjectPrice(product), expected)
   assert.equal(product.currentPrice, null)
   assert.equal(formatProjectPrice({ ...product, currentPrice: price }), '123,456원')
   assert.equal(formatProjectPrice({ ...product, currentPrice: price,
     priceStatus: sharedStatus({ freshness: 'EXPIRED', includedInTotal: false }) }), '123,456원')
   assert.equal(formatProjectPrice({ ...product, currentPrice: price,
     priceStatus: sharedStatus({ lookupStatus: 'UNAVAILABLE', includedInTotal: false }) }), '123,456원')
+  assert.equal(formatProjectPrice({ ...product, currentPrice: price,
+    priceStatus: sharedStatus({ lookupStatus: 'UNAVAILABLE', lastSuccessAt: null, includedInTotal: false }) }), expected)
   const launch = preview.products.find((p: { referenceEstimate: ReferenceEstimate }) => p.referenceEstimate.basis === 'LAUNCH_PRICE').referenceEstimate as ReferenceEstimate
   assert.equal(formatProjectPrice({ currentPrice: null, referenceEstimate: launch } as CatalogProduct),
     `${launch.amountKrw.toLocaleString('ko-KR')}원`)
+})
+
+test('잘못된 가격은 표시하지 않고 계산에 쓸 수 있는 다른 가격이 있으면 그 금액을 표시한다', () => {
+  const product = { type: 'CPU', currentPrice: price, referenceEstimate: { amountKrw: 90000 } } as CatalogProduct
+  for (const amountKrw of [0, -1, 123.4, Number.NaN, Number.POSITIVE_INFINITY, 1_000_000_000_000]) {
+    const invalid = { ...product, currentPrice: { ...price, amountKrw } }
+    assert.equal(formatProjectPrice(invalid), '90,000원')
+    assert.equal(formatProjectPrice({ ...invalid, referenceEstimate: { ...product.referenceEstimate!, amountKrw } }), '가격 미확인')
+  }
 })
 
 test('SSD 십진 광고 용량·실제 공표 치수와 SATA 비해당을 구분한다', () => {

@@ -4,19 +4,28 @@ import type { PartInput } from '../src/features/pc-scan/types.ts'
 import { assessPerformance } from '../src/features/planner/planPerformance.ts'
 import { defaultGoal, type UpgradeGoal } from '../src/features/planner/plannerGoal.ts'
 import { recoveryAdvice } from '../src/features/planner/recoveryAdvice.ts'
-import { previewRecovery } from '../src/features/planner/recoveryPreview.ts'
+import { previewRecovery as previewWithPlans } from '../src/features/planner/recoveryPreview.ts'
 import type { UpgradeProducts } from '../src/features/planner/recommendationProducts.ts'
 import {
   applyOverrides, applyPlan, buildUpgradeOptions, KEEP, planSelection, planTargets, type PricedProduct,
 } from '../src/features/planner/upgradeRecommendation.ts'
 
 const GiB = 1024 ** 3
+function previewRecovery(input: Parameters<typeof previewWithPlans>[0]) {
+  return previewWithPlans(input).map(proposal => {
+    if (proposal.kind !== 'BUDGET') return proposal
+    const { plan, ...summary } = proposal
+    assert.equal(plan.totalKrw, summary.goal.budgetWon)
+    assert.deepEqual(plan.items.flatMap(item => item.choice ? [item.choice.name] : []), summary.products)
+    assert.equal(assessPerformance(applyPlan(input.parts, plan), summary.goal).tone, 'good')
+    return summary
+  })
+}
 function part(type: PartInput['type'], displayName: string, specs: PartInput['specs'], quantity = 1): PartInput {
   return { type, displayName, specs, quantity, source: 'MANUAL', rawName: null, matchStatus: 'UNMATCHED', catalogProductId: null }
 }
-function product(name: string, priceKrw: number, specification: PricedProduct['specification'],
-  priceKind: PricedProduct['priceKind'] = 'PAST'): PricedProduct {
-  return { name, id: name, priceKrw, priceKind, specification, priceSource: null, priceUrl: null }
+function product(name: string, priceKrw: number, specification: PricedProduct['specification']): PricedProduct {
+  return { name, id: name, priceKrw, specification }
 }
 const cpu = part('CPU', 'Ryzen 7 9800X3D', { cores: 8 })
 const gpu = part('GPU', 'GeForce RTX 4070', { vramBytes: 12 * GiB })
@@ -24,38 +33,48 @@ const old = part('GPU', 'GeForce RTX 2060', { vramBytes: 6 * GiB })
 const ram = part('RAM', 'DDR5', { capacityBytes: 16 * GiB }, 2)
 const small = part('RAM', 'DDR5', { capacityBytes: 8 * GiB }, 2)
 const gpu8 = product('GeForce RTX 5060', 425_390, { vramBytes: 8 * GiB })
-const gpu12 = product('Radeon RX 7700 XT', 300_000, { vramBytes: 12 * GiB }, 'ESTIMATE')
+const gpu12 = product('Radeon RX 7700 XT', 300_000, { vramBytes: 12 * GiB })
 const kit = product('DDR5 32GB (2x16GB)', 160_000,
-  { memoryType: 'DDR5', moduleCount: 2, moduleCapacityBytes: 16 * GiB }, 'STALE')
+  { memoryType: 'DDR5', moduleCount: 2, moduleCapacityBytes: 16 * GiB })
 const game: UpgradeGoal = { ...defaultGoal(), purpose: 'GAME', games: ['사이버펑크 2077'], budgetWon: 300_000 }
 const work: UpgradeGoal = { ...defaultGoal(), purpose: 'CREATION', programs: ['Premiere Pro'], budgetWon: 400_000 }
 const blender = { ...work, programs: ['Blender'] }
 
-function setup(parts: PartInput[], goal: UpgradeGoal, products: UpgradeProducts, includeEstimates = false, excludedIds: string[] = []) {
+function setup(parts: PartInput[], goal: UpgradeGoal, products: UpgradeProducts, excludedIds: string[] = []) {
   const targets = planTargets(parts, goal)
   const { selected } = planSelection(targets)
   const options = buildUpgradeOptions({ parts, targets, kinds: selected, productsByKind: products, budgetWon: goal.budgetWon,
-    cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', includeEstimates, excludedIds })
-  return { parts, goal, products, selected, options, includeEstimates, excludedIds }
+    cpuMetric: goal.purpose === 'GAME' ? 'GAME' : 'WORK', excludedIds })
+  return { parts, goal, products, selected, options, excludedIds }
 }
 
-test('미리보기는 추정가 포함과 정확한 예산 변경을 별개로 검증하고 원래 목표를 우선한다', () => {
+test('처음부터 예산 안에서 목표를 채우면 조건 변경을 제안하지 않는다', () => {
   const input = setup([cpu, old, ram], work, { GPU: [gpu8, gpu12] })
-  assert.deepEqual(previewRecovery(input), [
-    { kind: 'ESTIMATES', goal: work, totalKrw: 300_000, products: [gpu12.name], priceKinds: ['ESTIMATE'] },
-    { kind: 'BUDGET', goal: { ...work, budgetWon: 425_390 }, totalKrw: 425_390, products: [gpu8.name], priceKinds: ['PAST'] },
-  ])
-  assert.deepEqual(previewRecovery(setup(input.parts, work, input.products, true)), [])
+  const plan = input.options.plans.BALANCED
+  assert.equal(plan.totalKrw, gpu12.priceKrw)
+  assert.equal(assessPerformance(applyPlan(input.parts, plan), work).tone, 'good')
+  assert.deepEqual(previewRecovery(input), [])
   assert.equal(input.goal.budgetWon, 400_000)
 })
 
-test('한 종류의 최저가나 부분 개선만 가능한 추정가로는 해결을 제안하지 않는다', () => {
+test('GPU와 메모리가 모두 필요하면 목표를 채우는 조합의 총액으로 예산 변경을 제안한다', () => {
   const input = setup([cpu, old, small], work, { GPU: [gpu8, gpu12], RAM: [kit] })
   assert.equal(input.options.cheapestFixKrw, 160_000)
   assert.deepEqual(previewRecovery(input), [
-    { kind: 'GOAL', goal: { ...work, videoResolution: 'FHD' }, totalKrw: 0, products: [], priceKinds: [] },
-    { kind: 'BUDGET', goal: { ...work, budgetWon: 585_390 }, totalKrw: 585_390, products: [gpu8.name, kit.name], priceKinds: ['PAST', 'STALE'] },
+    { kind: 'GOAL', goal: { ...work, videoResolution: 'FHD' }, totalKrw: 0, products: [] },
+    { kind: 'BUDGET', goal: { ...work, budgetWon: 460_000 }, totalKrw: 460_000, products: [gpu12.name, kit.name] },
   ])
+})
+
+test('장착 모델은 교체 상품 수에서 빼고 실제 상품의 가격 누락을 안내한다', () => {
+  const parts = [cpu, old, ram]
+  const reference = { ...gpu12, referenceOnly: true }
+  const adviceFor = (products: PricedProduct[]) => {
+    const { options } = setup(parts, work, { GPU: products })
+    return recoveryAdvice(planTargets(parts, work), options, options.plans.BALANCED, work, false, false)
+  }
+  assert.equal(adviceFor([reference])?.title, '비교할 상품 정보가 부족합니다')
+  assert.equal(adviceFor([reference, { ...gpu8, priceKrw: 0 }])?.title, '비교 가능한 가격이 없습니다')
 })
 
 test('단품 합산액을 알 수 없을 때 예산 초과 안의 금액으로 실제 추천 안을 다시 확인한다', () => {
@@ -63,7 +82,7 @@ test('단품 합산액을 알 수 없을 때 예산 초과 안의 금액으로 �
   input.options.plans.BALANCED.fullFixKrw = null
   assert.equal(input.options.plans.BEST.totalKrw, 425_390)
   assert.deepEqual(previewRecovery(input), [
-    { kind: 'BUDGET', goal: { ...game, budgetWon: 425_390 }, totalKrw: 425_390, products: [gpu8.name], priceKinds: ['PAST'] },
+    { kind: 'BUDGET', goal: { ...game, budgetWon: 425_390 }, totalKrw: 425_390, products: [gpu8.name] },
   ])
   assert.deepEqual(previewRecovery({ ...input, excludedIds: [gpu8.id] }), [])
   assert.deepEqual(previewRecovery({ ...input, selected: [] }), [])
@@ -73,31 +92,35 @@ test('발로란트 4K 60 FPS는 점수가 낮아도 목표를 채운 GPU를 먼�
   const parts = [part('CPU', 'Ryzen 5 5600', { cores: 6 }), part('GPU', 'GeForce GTX 1650', { vramBytes: 4 * GiB }),
     part('RAM', 'DDR4', { capacityBytes: 8 * GiB }, 2)]
   const goal: UpgradeGoal = { ...game, games: ['발로란트'], resolution: '4K', budgetWon: 500_000 }
-  const direct = product('MSI GeForce RTX 3060 VENTUS 2X 8G OC', 472_590, { vramBytes: 8 * GiB })
-  const products = { CPU: [], GPU: [direct,
-    product('Sapphire PULSE Radeon RX 7600 8GB', 493_440, { vramBytes: 8 * GiB }),
+  const cheapest = product('ASRock Intel Arc B580 Challenger 12GB OC', 454_000, { vramBytes: 12 * GiB })
+  const alternative = product('MSI GeForce RTX 3060 VENTUS 2X 8G OC', 472_590, { vramBytes: 8 * GiB })
+  const unknown = product('Sapphire PULSE Radeon RX 7600 8GB', 493_440, { vramBytes: 8 * GiB })
+  const products = { CPU: [], GPU: [alternative, unknown,
     product('MSI GeForce RTX 3060 VENTUS 2X 12G OC', 528_200, { vramBytes: 12 * GiB }),
     product('MSI GeForce RTX 5060 8G VENTUS 2X OC', 668_760, { vramBytes: 8 * GiB }),
     product('Sapphire PULSE Radeon RX 7700 XT 12GB', 726_440, { vramBytes: 12 * GiB }),
-    product('ASRock Intel Arc B580 Challenger 12GB OC', 454_000, { vramBytes: 12 * GiB }, 'ESTIMATE'),
+    cheapest,
   ] }
   const input = setup(parts, goal, products)
   assert.equal(input.options.hasUnknownTargets, true)
   assert.equal(input.options.plans.BALANCED.fullFixKrw, null)
   for (const plan of [input.options.plans.BALANCED, input.options.plans.VALUE, input.options.cheapestWithinBudget]) {
     assert.equal(plan.gameVerdict, 'PASS')
-    assert.equal(plan.totalKrw, 472_590)
-    assert.equal(plan.items.find(item => item.kind === 'GPU')?.choice?.id, direct.id)
+    assert.equal(plan.totalKrw, cheapest.priceKrw)
+    assert.equal(plan.items.find(item => item.kind === 'GPU')?.choice?.id, cheapest.id)
     assert.doesNotMatch(plan.reason, /추가 확인|이미 충족/)
   }
   assert.equal(input.options.plans.BEST.totalKrw, 726_440)
   assert.deepEqual(previewRecovery(input), [])
-  const manual = applyOverrides(input.options.plans.BALANCED, { GPU: products.GPU[1].id }, input.options)
+  const manual = applyOverrides(input.options.plans.BALANCED, { GPU: unknown.id }, input.options)
   assert.equal(manual.custom, true)
   assert.equal(manual.gameVerdict, 'UNKNOWN')
-  assert.deepEqual(previewRecovery(setup(parts, goal, products, false, [direct.id])), [
-    { kind: 'ESTIMATES', goal, totalKrw: 454_000, products: ['ASRock Intel Arc B580 Challenger 12GB OC'], priceKinds: ['ESTIMATE'] },
-    { kind: 'BUDGET', goal: { ...goal, budgetWon: 528_200 }, totalKrw: 528_200, products: ['MSI GeForce RTX 3060 VENTUS 2X 12G OC'], priceKinds: ['PAST'] },
+  const fallback = setup(parts, goal, products, [cheapest.id])
+  assert.equal(fallback.options.plans.BALANCED.totalKrw, alternative.priceKrw)
+  assert.equal(fallback.options.plans.BALANCED.gameVerdict, 'PASS')
+  assert.deepEqual(previewRecovery(fallback), [])
+  assert.deepEqual(previewRecovery(setup(parts, goal, products, [cheapest.id, alternative.id])), [
+    { kind: 'BUDGET', goal: { ...goal, budgetWon: 528_200 }, totalKrw: 528_200, products: ['MSI GeForce RTX 3060 VENTUS 2X 12G OC'] },
   ])
 })
 
@@ -179,7 +202,7 @@ test('배틀그라운드에서 RAM 부족과 GPU 프레임 보류를 함께 검�
   assert.equal(short.options.plans.BALANCED.gameVerdict, 'UNKNOWN')
   assert.ok(previewRecovery(short).some(p => p.kind === 'BUDGET' && p.totalKrw === 644_590))
   assert.deepEqual(setup([parts[0], part('GPU', 'GeForce GTX 1060', {}), parts[2]], goal, products).selected, ['RAM'])
-  assert.equal(setup(parts, goal, products, false, [card.id]).options.plans.BALANCED.totalKrw, 172_000)
+  assert.equal(setup(parts, goal, products, [card.id]).options.plans.BALANCED.totalKrw, 172_000)
 })
 
 test('배틀그라운드 CPU 경계와 GPU 미달은 두 부품을 교체해 목표를 통과할 때 함께 추천한다', () => {
@@ -217,18 +240,18 @@ test('예산 상한과 가격 유효성을 지키고 이미 제외된 제품을 
   const check = (priceKrw: number) => previewRecovery(setup([cpu, old, ram], blender, { GPU: [{ ...gpu8, priceKrw }] }))
   assert.equal(check(5_000_000)[0].goal.budgetWon, 5_000_000)
   for (const amount of [5_000_001, 425_390.5, 0, NaN]) assert.deepEqual(check(amount), [])
-  assert.deepEqual(previewRecovery(setup([cpu, old, ram], blender, { GPU: [gpu8] }, false, [gpu8.id])), [])
+  assert.deepEqual(previewRecovery(setup([cpu, old, ram], blender, { GPU: [gpu8] }, [gpu8.id])), [])
 })
 
 test('게임 목표는 FPS와 해상도 중 하나만 바꾸고 가장 가까운 충족 지점을 찾는다', () => {
   const fps: UpgradeGoal = { ...game, games: ['리그 오브 레전드'], targetFps: 240 }
   assert.deepEqual(previewRecovery(setup([cpu, old, ram], fps, { GPU: [] })), [
-    { kind: 'GOAL', goal: { ...fps, targetFps: 120 }, totalKrw: 0, products: [], priceKinds: [] },
+    { kind: 'GOAL', goal: { ...fps, targetFps: 120 }, totalKrw: 0, products: [] },
   ])
   const resolution: UpgradeGoal = { ...game, games: ['발로란트'], resolution: '4K', targetFps: 144 }
   const rtx4060 = part('GPU', 'GeForce RTX 4060', { vramBytes: 8 * GiB })
   assert.deepEqual(previewRecovery(setup([cpu, rtx4060, ram], resolution, { GPU: [] })), [
-    { kind: 'GOAL', goal: { ...resolution, resolution: 'QHD' }, totalKrw: 0, products: [], priceKinds: [] },
+    { kind: 'GOAL', goal: { ...resolution, resolution: 'QHD' }, totalKrw: 0, products: [] },
   ])
 })
 
@@ -236,17 +259,17 @@ test('편집 해상도 완화 후 실제 추천 부품과 가격을 확인하고
   const input = setup([cpu, old, small], { ...work, videoResolution: '8K' },
     { GPU: [{ ...gpu8, priceKrw: 200_000 }], RAM: [kit] })
   assert.deepEqual(previewRecovery(input), [
-    { kind: 'GOAL', goal: work, totalKrw: 360_000, products: [gpu8.name, kit.name], priceKinds: ['PAST', 'STALE'] },
+    { kind: 'GOAL', goal: work, totalKrw: 360_000, products: [gpu8.name, kit.name] },
   ])
   assert.deepEqual(previewRecovery({ ...input, excludedIds: [gpu8.id] }), [
-    { kind: 'GOAL', goal: { ...work, videoResolution: 'FHD' }, totalKrw: 0, products: [], priceKinds: [] },
+    { kind: 'GOAL', goal: { ...work, videoResolution: 'FHD' }, totalKrw: 0, products: [] },
   ])
 })
 
 test('Resolve는 작업량을 완화하되 두 프로그램 조건을 동시에 낮추지는 않는다', () => {
   const resolve: UpgradeGoal = { ...work, programs: ['DaVinci Resolve'], workload: 'HEAVY' }
   assert.deepEqual(previewRecovery(setup([cpu, gpu, ram], resolve, {})), [
-    { kind: 'GOAL', goal: { ...resolve, workload: 'MEDIUM' }, totalKrw: 0, products: [], priceKinds: [] },
+    { kind: 'GOAL', goal: { ...resolve, workload: 'MEDIUM' }, totalKrw: 0, products: [] },
   ])
   const both: UpgradeGoal = { ...resolve, programs: [...resolve.programs, 'Premiere Pro'], videoResolution: '8K' }
   assert.deepEqual(previewRecovery(setup([cpu, gpu, ram], both, {})), [])
@@ -260,8 +283,8 @@ test('GPU 후보가 예산을 넘어도 FPS 경계만 남은 경우에는 현재
   assert.equal(input.options.plans.BALANCED.totalKrw, 0)
   assert.equal(input.options.plans.BALANCED.gameVerdict, 'UNKNOWN')
   assert.deepEqual(previewRecovery(input), [
-    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: 0, products: [], priceKinds: [] },
-    { kind: 'BUDGET', goal: { ...goal, budgetWon: 425_390 }, totalKrw: 425_390, products: [gpu8.name], priceKinds: ['PAST'] },
+    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: 0, products: [] },
+    { kind: 'BUDGET', goal: { ...goal, budgetWon: 425_390 }, totalKrw: 425_390, products: [gpu8.name] },
   ])
   assert.deepEqual(previewRecovery(setup(parts.slice(0, 2), goal, input.products)), [])
 })
@@ -275,7 +298,7 @@ test('CPU를 바꿀 수 없어도 FPS를 낮춘 뒤 GPU만 교체해 통과하�
     const input = setup(parts, goal, { CPU: [], GPU: [card] })
     assert.equal(input.options.plans.BALANCED.gameVerdict, 'FAIL')
     assert.deepEqual(previewRecovery(input), [
-      { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 493_440, products: [card.name], priceKinds: ['PAST'] },
+      { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 493_440, products: [card.name] },
     ])
   }
 })
@@ -305,7 +328,7 @@ test('배틀그라운드의 사양을 통과하고 CPU 한계가 경계면 실�
     assert.equal(advice?.action, 'GOAL')
     assert.equal(advice?.preview, true)
     assert.deepEqual(previewRecovery(input), [
-      { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 0, products: [], priceKinds: [] },
+      { kind: 'GOAL', goal: { ...goal, targetFps }, totalKrw: 0, products: [] },
     ])
   }
 })
@@ -359,7 +382,7 @@ test('오버워치 2에서 GPU 부족을 해결한 뒤 남은 CPU 경계도 목�
   assert.equal(recoveryAdvice(planTargets(parts, goal), options, options.plans.BALANCED, goal, false, false)?.preview, true)
   assert.deepEqual(previewRecovery(input), [
     { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: candidate.priceKrw,
-      products: [candidate.name], priceKinds: [candidate.priceKind] },
+      products: [candidate.name] },
   ])
 })
 
@@ -378,7 +401,7 @@ test('오버워치 2에서 4K 측정 자료가 빠진 경우 소켓 수정 대�
   assert.equal(advice.preview, true)
   assert.deepEqual(previewRecovery(input), [
     { kind: 'GOAL', goal: { ...goal, targetFps: 30 }, totalKrw: candidate.priceKrw,
-      products: [candidate.name], priceKinds: [candidate.priceKind] },
+      products: [candidate.name] },
   ])
 })
 
@@ -389,7 +412,7 @@ test('오버워치 2 CPU 추정 경계에서는 확인된 FPS로만 낮추고 �
   const input = setup(parts, goal, { CPU: [], GPU: [] })
   assert.equal(assessPerformance(parts, goal).tone, 'caution')
   assert.deepEqual(previewRecovery(input), [
-    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: 0, products: [], priceKinds: [] },
+    { kind: 'GOAL', goal: { ...goal, targetFps: 120 }, totalKrw: 0, products: [] },
   ])
   assert.deepEqual(previewRecovery(setup(parts.slice(1), goal, input.products)), [])
 })
@@ -399,7 +422,7 @@ test('사이버펑크 FHD 120 FPS 경계는 원래 목표를 통과시키지 않
   const input = setup(parts, { ...game, targetFps: 120 }, {})
   assert.equal(assessPerformance(parts, input.goal).tone, 'caution')
   const result = previewRecovery(input)
-  assert.deepEqual(result, [{ kind: 'GOAL', goal: game, totalKrw: 0, products: [], priceKinds: [] }])
+  assert.deepEqual(result, [{ kind: 'GOAL', goal: game, totalKrw: 0, products: [] }])
   assert.equal(assessPerformance(parts, result[0].goal).tone, 'good')
 })
 

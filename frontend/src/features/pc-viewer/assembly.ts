@@ -2,12 +2,15 @@ import { Box3, Euler, Group, Mesh, MeshStandardMaterial, Quaternion, Vector3 } f
 import type { Object3D } from 'three'
 import type { DesignKey, ViewItem, ViewPart, ViewState } from './viewerModel.ts'
 import { boards, cases, coolers, type CaseKey, type BoardKey, type CoolerKey } from './catalogDesigns.ts'
-import { createBoardModel } from './boardModels.ts'
+import { createBoardModel, createProB760Panel } from './boardModels.ts'
 import { createCaseModel } from './caseModels.ts'
 import { createCoolerModel } from './coolerModels.ts'
 import { mountAssembly } from './mountAssembly.ts'
 import { createSfxSupply } from './sfxSupply.ts'
 import { createGraphicsCard, createPowerLead, graphicsMount } from './graphicsCards.ts'
+import { isGpuKey } from './gpuProfiles.ts'
+import { createMemory, createProcessor } from './siliconModels.ts'
+import { rearDevices } from './rearPanel.ts'
 import { createDrive, createPowerSupply } from './productModels.ts'
 import { installCooling } from './cooling.ts'
 import { installEnclosure } from './enclosure.ts'
@@ -63,8 +66,10 @@ export function pose(group: PartGroup, state: ViewState) {
   }
 }
 
-function productNode(key: DesignKey) {
-  if (key === 'ventus' || key === 'pulse') return createGraphicsCard(key)
+function productNode(key: DesignKey, contactStartMm?: number) {
+  if (isGpuKey(key)) return createGraphicsCard(key, contactStartMm)
+  if (key === 'core12700f') return createProcessor()
+  if (key === 'beast16' || key === 'ripjaws32') return createMemory(key)
   if (key === 'mag') return createPowerSupply()
   if (key === 'pro') return createDrive()
   if (key in cases) return createCaseModel(key as CaseKey)
@@ -83,16 +88,22 @@ export function createAssembly(asset: Group) {
     templates.set(name, node)
   }
   // 하나의 창에서 구성을 전환할 때 기하와 재질을 재사용한다.
-  const designs = new Map<DesignKey | 'sfx', Group>()
+  const designs = new Map<string, Group>()
   const commonBoards = new Map<BoardKey, Group>()
   function commonBoard(key: BoardKey) {
     if (!commonBoards.has(key)) commonBoards.set(key, createBoardModel(key, true))
     return commonBoards.get(key)!.clone()
   }
   const leads = new Map<string, Mesh>()
-  function design(key: DesignKey | 'sfx') {
-    if (!designs.has(key)) designs.set(key, key === 'sfx' ? createSfxSupply() : productNode(key))
-    return designs.get(key)!.clone()
+  function proB760Panel(genericCase: boolean) {
+    const id = genericCase ? 'proB760Panel' : 'proB760Shield'
+    if (!designs.has(id)) designs.set(id, createProB760Panel(genericCase))
+    return designs.get(id)!.clone()
+  }
+  function design(key: DesignKey | 'sfx', contactStartMm?: number) {
+    const id = contactStartMm == null ? key : key + '/' + contactStartMm
+    if (!designs.has(id)) designs.set(id, key === 'sfx' ? createSfxSupply() : productNode(key, contactStartMm))
+    return designs.get(id)!.clone()
   }
   // 전용 케이스 예시는 보통 CPU와 RAM만 GLB에서 가져온다. 공통 모델은
   // 해당 부품을 처음 복제하기 직전에만 채운다. 팬과 쿨러는 같은 회전축 재질을 공유한다.
@@ -120,26 +131,37 @@ export function createAssembly(asset: Group) {
     const board = items.find(item => item.type === 'MOTHERBOARD')?.design
     if (chassis || board) {
       return mountAssembly(items, chassis as CaseKey | undefined, board as BoardKey | undefined, {
-        rig, rigs, design, commonBoard, leads, centered, center,
+        rig, rigs, design, commonBoard, proB760Panel, leads, centered, center,
       })
     }
+    // GLB 공통 기판의 소켓 표면은 x=.7055다. 낮아진 CPU 윗면에 쿨러 접촉점도 맞춘다.
+    const processorX = items.some(item => item.design === 'core12700f') ? .7055 - .044 : .517
     const groups = items.map(item => {
       let nodes: Object3D[]
-      if (item.design) {
+      if (item.type === 'RAM') {
         const key = item.design
-        const model = design(key)
-        if (key === 'mag') model.position.set(.02, .70, -1.2)
-        else if (key === 'pro') model.position.set(.65, 2.48, -.585)
-        else if (key === 'ventus' || key === 'pulse') model.position.copy(graphicsMount(key).center)
-        else if (key in coolers) model.position.set(.517, 3.53, -.4)
-        nodes = [model]
-      } else if (item.type === 'RAM') {
         nodes = [.93, 1.39, .7, 1.16].slice(0, item.count).map((z, i) => {
+          if (key === 'beast16' || key === 'ripjaws32') {
+            const module = design(key)
+            module.position.set(.735, 3.5, z)
+            return module
+          }
           const module = rig(i % 2 ? 'RAM_2' : 'RAM_1')
           module.position.z = z
           return module
         })
-      } else nodes = rigs[item.type].map(rig)
+      } else if (item.design) {
+        const key = item.design
+        const model = design(key)
+        if (key === 'mag') model.position.set(.02, .70, -1.2)
+        else if (key === 'pro') model.position.set(.65, 2.48, -.585)
+        else if (isGpuKey(key)) model.position.copy(graphicsMount(key).center)
+        else if (key === 'core12700f' || key in coolers) model.position.set(processorX, 3.53, -.4)
+        nodes = [model]
+      } else {
+        nodes = rigs[item.type].map(rig)
+        if (item.type === 'COOLER') nodes.forEach(node => { node.position.x += processorX - .517 })
+      }
       return centered(item.type, nodes)
     })
     const cables = new Group()
@@ -148,7 +170,7 @@ export function createAssembly(asset: Group) {
     if (hasPower) {
       cables.add(rig('CABLE_ATX'), rig('CABLE_EPS'))
       const model = card?.design
-      if (model === 'ventus' || model === 'pulse') {
+      if (isGpuKey(model)) {
         if (!leads.has(model)) leads.set(model, createPowerLead(model))
         cables.add(leads.get(model)!.clone())
       } else if (card) cables.add(rig('CABLE_GPU'))
@@ -156,18 +178,11 @@ export function createAssembly(asset: Group) {
     cables.position.copy(center).negate()
     const root = new Group()
     root.add(cables, ...groups.map(group => group.node))
-    const rear = root.getObjectByName('Rear panel')!
-    const rearPorts = [
-      { name: 'REAR_IO', present: true },
-      { name: 'REAR_PSU', present: hasPower },
-      { name: 'REAR_VENTUS', present: card?.design === 'ventus' },
-      { name: 'REAR_PULSE', present: card?.design === 'pulse' },
-      { name: 'REAR_GPU', present: !!card && !card.design },
-    ].map(({ name, present }) => ({ node: rear.getObjectByName(name)!, present }))
+    const showPorts = rearDevices(root, hasPower, card)
     function setAccessories(state: ViewState) {
       const assembled = !state.focus && state.mode === 'assembled'
       cables.visible = assembled
-      for (const { node, present } of rearPorts) node.visible = assembled && present
+      showPorts(assembled)
       const glass = root.getObjectByName('RIG_GLASS')
       if (glass) glass.visible = state.glass && (assembled || state.focus === 'CASE')
       const shield = root.getObjectByName('RIG_STORAGE_HEATSINK')

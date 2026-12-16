@@ -5,6 +5,7 @@ import type { EstimateKind } from './workloadData.ts'
 import { diagnoseProgram } from './workloadEstimate.ts'
 
 type WorkMetric = Exclude<EstimateKind, 'PREMIERE'> | 'PREMIERE_EXPORT' | 'PREMIERE_PLAYBACK' | 'RAM' | 'VRAM'
+type Interval = { low: number; high: number }
 
 export type ComparisonMetric = {
   key: string
@@ -14,10 +15,29 @@ export type ComparisonMetric = {
   after: string
   verdict: FrameEstimate['target']
   cpuLimited?: boolean
+  beforeFrame?: FrameEstimate
   afterFrame?: FrameEstimate
+  seconds?: { before: Interval; after: Interval }
+  beforeDetail?: string
   game?: string
   program?: string
   kind?: WorkMetric
+}
+
+function closedInterval(range?: Interval | FrameEstimate): range is Interval {
+  return range?.low != null && range.high !== null && Number.isFinite(range.high)
+    && range.low >= 0 && range.low <= range.high && range.high > 0
+}
+
+/** 한쪽만 추정했거나 단위가 섞인 작업은 숫자를 역산하지 않고 기존 설명으로 비교한다. */
+export function comparisonScale(metric: ComparisonMetric, targetFps: number) {
+  const before = metric.beforeFrame ?? metric.seconds?.before
+  const after = metric.afterFrame ?? metric.seconds?.after
+  if (!closedInterval(before) || !closedInterval(after)) return
+  const target = metric.game && targetFps > 0 && Number.isFinite(targetFps) ? targetFps : null
+  const max = Math.max(before.high, after.high, target ?? 0)
+  // 목표선이 오른쪽 끝에 붙지 않도록 프레임 축은 여유를 두고 10 FPS 단위로 맞춘다.
+  return { before, after, target, limit: target ? Math.ceil(max * 1.1 / 10) * 10 : max }
 }
 
 function frameMetrics(parts: PartInput[], after: PartInput[], goal: UpgradeGoal): ComparisonMetric[] {
@@ -32,7 +52,8 @@ function frameMetrics(parts: PartInput[], after: PartInput[], goal: UpgradeGoal)
       const detail = separateQuality ? undefined : current.preset.label.match(/\((.+)\)$/)?.[1]
       return {
         key: `fps:${game}:${resolution}:${index}`, game, label: `${game} · ${resolution} · ${quality}`, detail,
-        before: frameText(current), after: frameText(next), verdict: next.target, cpuLimited: next.cpuLimited, afterFrame: next,
+        before: frameText(current), after: frameText(next), verdict: next.target, cpuLimited: next.cpuLimited,
+        beforeFrame: current, afterFrame: next,
       }
     })
   })
@@ -51,9 +72,12 @@ function workMetrics(parts: PartInput[], after: PartInput[], goal: UpgradeGoal):
       kind === 'PREMIERE' ? ['PREMIERE_EXPORT', 'PREMIERE_PLAYBACK'] : [kind])
     current.estimates.forEach((estimate, index) => {
       const kind = kinds[index]
+      const upgraded = next.estimates[index]
       metrics.push({
         key: `work:${program}:${kind}`, program, kind, label: `${program} · ${estimate.title}`,
-        before: estimate.value, after: next.estimates[index].value, verdict: null,
+        before: estimate.value, after: upgraded.value, verdict: null,
+        beforeDetail: estimate.detail, detail: upgraded.detail,
+        seconds: estimate.seconds && upgraded.seconds ? { before: estimate.seconds, after: upgraded.seconds } : undefined,
       })
     })
 

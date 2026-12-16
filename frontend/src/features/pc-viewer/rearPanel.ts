@@ -3,6 +3,7 @@ import {
   LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping,
   type BufferGeometry,
 } from 'three'
+import { gpuPanel, rearOutputs } from './gpuProfiles.ts'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // 한 타일에 벌집 두 칸을 넣어 동일한 타공판을 팬과 전원 공급 장치에 다른 간격으로 적용한다.
@@ -149,16 +150,12 @@ export function createRearPanel(): Group {
   screen(psu, -.194, .682, 1.084, .697, .026, .065)
 
   // 그래픽카드 후면 브래킷의 배열을 -Z 외부에서도 동일하게 유지한다.
-  for (const [name, ports] of [
-    ['REAR_VENTUS', ['DP', 'HDMI', 'DP', 'DP']],
-    ['REAR_PULSE', ['HDMI', 'HDMI', 'DP']],
-    ['REAR_GPU', []],
-  ] as const) {
+  for (const [layout, ports] of rearOutputs) {
     const y = 1.814
     box(steel, -.02, 1.825, 1.31, .179, .013)
     if (!ports.length) box(black, -.02, 1.825, 1.18, .101, .02)
     ports.forEach((port, index) => {
-      const x = (name === 'REAR_VENTUS' ? .125 : .169) - (index - (ports.length - 1) / 2) * .22
+      const x = (ports.length === 4 ? .125 : .169) - (index - (ports.length - 1) / 2) * .22
       const w = port === 'DP' ? .17 : .152
       box(silver, x, y, w + .018, .091, .023)
       box(recess, x, y, w, .067, .029)
@@ -167,7 +164,19 @@ export function createRearPanel(): Group {
         box(silver, x + side * (w / 2 - .004), y - .029, .03, .022, .033, side * Math.PI / 4)
       }
     })
-    finish(name).userData.part = 'GPU'
+    finish('REAR_' + layout).userData.part = 'GPU'
   }
   return root
+}
+
+// 공통 GLB 뒷판에는 장착 카드의 브래킷에 맞는 단자 한 세트만 노출한다.
+export function rearDevices(root: Group, hasPsu: boolean, card?: { design?: string }, customIO = false) {
+  const panel = root.getObjectByName('Rear panel')
+  const devices = ['IO', 'PSU', ...rearOutputs.map(([name]) => name)].map(name => ({
+    node: panel?.getObjectByName('REAR_' + name),
+    present: (name === 'IO' && !customIO) || (name === 'PSU' && hasPsu) || (!!card && name === gpuPanel(card.design)),
+  }))
+  return (assembled: boolean) => {
+    for (const { node, present } of devices) if (node) node.visible = assembled && present
+  }
 }

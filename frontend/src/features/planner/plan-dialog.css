@@ -1,0 +1,64 @@
+body:has(.plan-dialog[open]) { overflow: hidden; }
+.plan-dialog {
+  box-sizing: border-box;
+  width: min(1020px, 100vw - 80px);
+  max-height: calc(100dvh - 80px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: 14px/1.5 var(--sans);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 24px 80px #0004;
+  overscroll-behavior: contain;
+}
+.plan-dialog::backdrop { background: #020b158a; backdrop-filter: blur(5px); }
+.plan-dialog-heading {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  padding: 14px 18px 14px 24px;
+}
+.plan-dialog-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; }
+.plan-dialog-heading button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: none;
+  color: var(--text);
+  border-radius: 8px;
+  border: 0;
+}
+.plan-dialog-heading button:hover { color: var(--text-h); background: var(--code-bg); }
+.plan-dialog-body { padding: 22px 24px 24px; }
+.plan-dialog.plan-pc { width: min(690px, 100vw - 80px); }
+.plan-pc .planner-part-grid { grid-template-columns: 1fr; margin: 12px 0 20px; }
+.plan-dialog.plan-adjust { width: min(1140px, 100vw - 80px); }
+.plan-adjust .plan-build-heading h2 { margin: 0 auto 0 0; font-size: 17px; }
+.plan-adjust .plan-build-heading { flex-wrap: wrap; }
+.plan-adjust .plan-build-table select { scroll-margin-top: 88px; }
+.plan-dialog.plan-goal-dialog { width: min(850px, 100vw - 80px); }
+.plan-goal-dialog .planner-goals { border: 0; padding: 0; }
+.plan-goal-dialog .plan-dialog-body { padding-block: 18px 0; }
+.plan-goal-dialog .planner-goals :is(button, input) { scroll-margin-block: 90px; }
+.plan-goal-dialog .planner-goals > section + section { margin-top: 16px; padding-top: 15px; }
+.plan-goal-dialog .planner-goals h3 { margin-top: 12px; }
+.plan-goal-dialog footer {
+  display: flex;
+  gap: 8px;
+  justify-content: end;
+  position: sticky;
+  bottom: 0;
+  margin: 20px -24px 0;
+  padding: 14px 24px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
