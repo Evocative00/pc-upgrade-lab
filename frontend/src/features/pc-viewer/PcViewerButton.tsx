@@ -8,7 +8,7 @@ import { previews, type PreviewKey } from './catalogDesigns.ts'
 import type { ViewerControls } from './renderer.ts'
 import { loadViewer } from './viewerAssets.ts'
 import {
-  assemblyLimit, availableParts, previewItem, showFanControl, viewerItems,
+  assemblyLimit, availableParts, previewItem, showFanControl, viewerItems, viewerProductId,
   type ViewItem, type ViewPart, type ViewSource, type ViewState,
 } from './viewerModel.ts'
 import './viewer.css'
@@ -70,9 +70,7 @@ function ViewerDialog({ parts, entries, close }: Props & { close: () => void }) 
   const [preview, setPreview] = useState<PreviewKey>()
   const [requested, setView] = useState(initialView)
   const [attempt, setAttempt] = useState(0)
-  const ids = entries || source !== 'user' ? [] : available.flatMap(part =>
-    part.matchStatus === 'MATCHED' && part.catalogProductId && ['GPU', 'PSU', 'STORAGE', 'CASE', 'MOTHERBOARD'].includes(part.type)
-      ? [part.catalogProductId] : [])
+  const ids = entries || source !== 'user' ? [] : available.flatMap(part => viewerProductId(part) ?? [])
   const lookup = useCatalogDetails(ids)
   const board = available.find(part => part.type === 'MOTHERBOARD')
   const model = useBoardModel(source === 'user' && board?.recognitionLevel === 'MODEL' &&

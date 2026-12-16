@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { GPU_BLENDER_DATASET } from './gpuBlenderScores.ts'
 import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
 import { supportsFrameEstimate } from './frameEstimate.ts'
@@ -7,15 +7,24 @@ import {
   PLAN_OPTION_LABEL, PLAN_OPTIONS, UPGRADE_PART_KINDS, UPGRADE_PART_LABEL,
   type PlanOption, type UpgradePartKind, type UpgradePlan, type UpgradeOptions,
 } from './upgradeRecommendation.ts'
-import { usePlanCompatibility } from './planCompatibility.ts'
+import { useComparisonCompatibility } from './useComparisonCompatibility.ts'
+import { pcFacts } from './workloadEstimate.ts'
+import { priceLabel } from './planPresentation.ts'
+import { CandidateReviewPanel } from './CandidateReviewPanel.tsx'
+import { useRecoveryChoices } from './useRecoveryChoices.ts'
+import { PlanDialog } from './PlanDialog.tsx'
+import { PlanIcon } from './PlanIcon.tsx'
+import { PlanVerdict, PlanContext } from './PlanContext.tsx'
+import { PlanPurchaseChecks } from './PlanPurchaseChecks.tsx'
+import { purchaseGuide } from './purchaseChecks.ts'
+import { PlanPerformanceChart } from './PlanPerformanceChart.tsx'
 import type { UpgradePlanState } from './useUpgradePlan.ts'
 import { AppliedRecovery, RecommendationRecovery, type RecoveryProps } from './RecommendationRecovery.tsx'
 import { needsPlatformAlternative } from './platformRecommendation.ts'
 import { PlatformAlternative } from './PlatformAlternative.tsx'
-import { PlanSummary } from './PlanSummary.tsx'
 import { assessPerformance } from './planPerformance.ts'
 import { FinalBuild, FrameChange } from './PlanBuild.tsx'
-import { PlanChanges, PlanImpact } from './PlanChanges.tsx'
+import { PlanChanges } from './PlanChanges.tsx'
 import { PlanOptions } from './PlanOptions.tsx'
 import { performanceAtMetric, planPreviews } from './planPreviews.ts'
 
@@ -52,6 +61,7 @@ function Diagnosis({ state, goal }: { state: UpgradePlanState; goal: UpgradeGoal
 }
 
 type RecommendationProps = RecoveryProps & {
+  pcName?: string
   previousGoal?: UpgradeGoal
   onUndoRecovery: () => void
   onCompareMore: (enabled: boolean) => void
@@ -73,38 +83,53 @@ export function UpgradeRecommendationPanel(props: RecommendationProps) {
   const showAlternative = load.status === 'ready' && options && needsPlatformAlternative(props.parts, goal, options)
   const maintained = load.status === 'satisfied' ? assessPerformance(props.parts, goal) : null
   return <section className="planner-plan-card" aria-label="추천 플랜">
+    <PlanContext {...props} />
     {props.previousGoal && <AppliedRecovery previous={props.previousGoal} goal={goal} undo={props.onUndoRecovery} />}
-    {(!maintained || goal.purpose !== 'GAME') && <Diagnosis state={state} goal={goal} />}
-    {maintained && <div className="planner-card planner-empty" role="status">
-      <div>
-        <h2>{maintained.tone === 'good' ? '확인한 기준은 현재 구성으로 충족합니다' : maintained.title}</h2>
+    {maintained && <div className="plan-result" role="status">
+      <PlanVerdict goal={goal} changed={[]} custom={false} performance={maintained} />
+      <PlanChanges parts={props.parts}>
+        <button type="button" className="plan-main-action" onClick={() => props.onCompareMore(true)}>
+          <PlanIcon name="compare" />추가 성능 향상 비교</button>
+        <button type="button" onClick={props.onDiagnosis}>진단 근거 보기</button>
+      </PlanChanges>
+      <div className="plan-explanation">
+        <strong>{maintained.tone === 'good' ? '확인한 기준은 현재 구성으로 충족합니다' : maintained.title}</strong>
         <p>{maintained.detail}</p>
+        {goal.purpose !== 'GAME' && <Diagnosis state={state} goal={goal} />}
       </div>
-      <button type="button" className="button button--ghost" onClick={() => props.onCompareMore(true)}>
-        추가 성능 향상 비교</button>
     </div>}
     {props.compareMore && Object.values(state.targets).every((target) => target.applicable === false || target.needed === false) &&
-    <div className="planner-price-scope">
+    <div className="planner-compare-more">
       <span>{state.selected.includes('GPU') ? 'CPU와 그래픽카드의 추가 성능 향상을 비교하고 있습니다.'
         : 'CPU 교체로 예상 컴파일 시간이 얼마나 줄어드는지 비교하고 있습니다.'}</span>
       <button type="button" className="link-button" onClick={() => props.onCompareMore(false)}>현재 구성 유지</button>
     </div>}
-    {excludedCount > 0 && <p className="planner-warning">호환되지 않는 제품 {excludedCount}개 제외{' '}
-      <button type="button" className="button button--ghost" onClick={onResetExcluded}>초기화</button></p>}
+    {excludedCount > 0 && <div className="plan-excluded">호환되지 않는 제품 {excludedCount}개 제외
+      <button type="button" className="link-button" onClick={onResetExcluded}>초기화</button></div>}
     {load.status === 'loading' && <p className="planner-card muted" role="status">제품과 가격을 불러오는 중…</p>}
     {load.status === 'error' && <div className="planner-card planner-empty" role="alert">
       <h2>제품 목록을 불러오지 못했습니다</h2>
       <p className="error">{load.message}</p>
       <button type="button" className="button button--primary" onClick={state.retry}>다시 불러오기</button>
     </div>}
-    {load.status === 'ready' && !hasCandidates && <RecommendationRecovery {...props} board={!!showAlternative} />}
-    {showAlternative &&
-      <PlatformAlternative emphasize={!hasCandidates} parts={props.parts} goal={goal} products={load.products} selected={state.selected}
-        excludedIds={props.excludedIds} includeEstimates={props.includeEstimates} onLinkParts={props.onLinkParts} />}
+    {load.status === 'ready' && !hasCandidates && <NoCandidates {...props} board={!!showAlternative} />}
     {load.status === 'ready' && hasCandidates && plan && options && <PlanResults key={attempt} {...props} plan={plan} options={options}
       board={!!showAlternative} metricKey={metricKey} onMetric={setMetricKey}
       onRetryCompatibility={() => setAttempt((value) => value + 1)} />}
+    {showAlternative &&
+      <PlatformAlternative emphasize={!hasCandidates} parts={props.parts} goal={goal} products={load.products} selected={state.selected}
+        excludedIds={props.excludedIds} onLinkParts={props.onLinkParts} />}
   </section>
+}
+
+function NoCandidates(props: RecommendationProps & { board: boolean }) {
+  const choices = useRecoveryChoices(props, props.board)
+  return <>
+    <h1 className="plan-conclusion">현재 조건에 맞는 교체 후보가 없어요</h1>
+    <RecommendationRecovery {...props} choices={choices} />
+    <Diagnosis state={props.state} goal={props.goal} />
+    <CandidateReviewPanel state={props.state} />
+  </>
 }
 
 function RankingMethod({ goal }: { goal: UpgradeGoal }) {
@@ -135,57 +160,89 @@ function PlanResults(props: RecommendationProps & {
 }) {
   const { parts, goal, state, plan, option, options, onOptionChange, overrides, onOverride, onResetOverrides,
     onExclude, onLinkParts, onRetryCompatibility, metricKey, onMetric } = props
-  const heading = useRef<HTMLHeadingElement>(null)
-  const summary = useRef<HTMLElement>(null)
-  const checks = useRef<HTMLDivElement>(null)
+  const [dialog, setDialog] = useState<'compare' | 'adjust' | null>(null)
   const displayed = state.displayedPlans ?? options.plans
   const { previews, initial } = useMemo(() => planPreviews(parts, goal, options.plans.BALANCED, displayed),
     [parts, goal, options.plans, displayed])
   const { finalParts, performance, metrics } = previews[option]
   const metric = metrics.find(row => row.key === metricKey) ?? metrics.find(row => row.key === initial?.key)
-  const products = plan.items.flatMap(item => item.choice ? [item.choice] : [])
-  const compat = usePlanCompatibility(finalParts, plan)
+  const assessment = performanceAtMetric(performance, metric)
+  const changed = plan.items.flatMap(item => item.choice ? [item.kind] : [])
+  const compatibility = useComparisonCompatibility(previews, option, dialog === 'compare')
+  const compat = compatibility[option]
   const blocked = compat.result?.status === 'INCOMPATIBLE'
+  const conflict = blocked ? purchaseGuide(compat.guide, plan).conflicts[0]?.checks[0]?.code ?? 'UNKNOWN' : undefined
+  const ramGoal = state.targets.RAM?.minScore
+  const ram = ramGoal ? pcFacts(finalParts).ramGiB : null
   const hasChanges = PLAN_OPTIONS.some(key => displayed[key].items.some(item => item.choice) || options.plans[key].items.some(item => item.choice))
-  function showBuild(review: boolean) {
-    const target = review && checks.current ? checks.current : heading.current
-    target?.focus({ preventScroll: true })
-    target?.scrollIntoView({ block: 'start' })
+  const choices = useRecoveryChoices(props, props.board, blocked)
+  const { budget } = choices
+  const shown = budget?.plan ?? plan
+  const notices = [...new Map(shown.items.flatMap(item => item.choice?.attributions ?? [])
+    .map(entry => [entry.url, entry])).values()]
+  const canReturn = option !== 'BALANCED' && previews.BALANCED.key !== previews[option].key
+  const close = () => setDialog(null)
+  function exclude(ids: string[]) {
+    close()
+    onExclude(ids)
   }
-  function reviewPlan() {
-    summary.current?.focus({ preventScroll: true })
-    summary.current?.scrollIntoView({ block: 'start' })
-  }
-  const attributions = [...new Map(plan.items.flatMap((item) => item.choice?.attributions ?? [])
-    .map((entry) => [entry.url, entry])).values()]
 
   return <>
-    <PlanSummary label="선택한 플랜 요약" costLabel={`${PLAN_OPTION_LABEL[plan.option]}${plan.custom ? ' (직접 수정)' : ''} · 교체 비용`}
-      products={products} totalKrw={plan.totalKrw} budgetWon={plan.budgetWon}
-      performance={performanceAtMetric(performance, metric)}
-      compat={compat} onRetry={onRetryCompatibility} game={goal.purpose === 'GAME'} summaryRef={summary}
-      onReview={() => showBuild(true)}
-      impact={metric && products.length > 0 && <PlanImpact metric={metric} />}
-      changes={<PlanChanges parts={parts} plan={plan} onEdit={() => showBuild(false)} onReset={onResetOverrides} />}>
-      {!plan.custom && !products.length && plan.items.some(item => item.target.needed || item.target.reviewForFps) &&
-        <small>{plan.reason}</small>}
-    </PlanSummary>
-    <RecommendationRecovery {...props} blocked={blocked}>
-      {hasChanges && <PlanOptions previews={previews} metric={metric} onMetric={onMetric} option={option}
-        onOptionChange={onOptionChange} targetFps={goal.targetFps} blocked={blocked} cheapestFixKrw={options.cheapestFixKrw} />}
-    </RecommendationRecovery>
-    <section className="planner-card planner-build-card">
-      <FinalBuild parts={parts} checks={checks} finalParts={finalParts} compat={compat} plan={plan} state={state} overrides={overrides} onOverride={onOverride}
-        onExclude={onExclude} onLinkParts={onLinkParts} heading={heading} onReviewPlan={reviewPlan} />
-      {goal.purpose === 'GAME' && products.length > 0 && <FrameChange blocked={blocked} metrics={metrics} goal={goal} />}
+    <section className="plan-result" aria-label="선택한 플랜 요약">
+      <PlanVerdict goal={goal} changed={changed} performance={assessment} custom={plan.custom}
+        metric={metric} conflict={conflict} extraBudget={budget && budget.totalKrw - goal.budgetWon}
+        ramShortage={ramGoal && ram !== null ? ramGoal - ram : undefined} />
+      <PlanChanges parts={parts} plan={shown} blocked={blocked} onReset={onResetOverrides}
+        originalBudget={budget && goal.budgetWon}>
+        {budget && <button type="button" className="plan-main-action" onClick={() => props.onApplyRecovery(budget)}>
+          {priceLabel(budget.totalKrw)}으로 다시 추천</button>}
+        {blocked && canReturn && <button type="button" className="plan-main-action" onClick={() => onOptionChange('BALANCED')}>
+          <PlanIcon name="undo" />추천안으로 돌아가기</button>}
+        {hasChanges && <button type="button" aria-haspopup="dialog" onClick={() => setDialog('compare')}
+          className={!budget && !(blocked && canReturn) ? 'plan-main-action' : undefined}>
+          <PlanIcon name="compare" />플랜 비교</button>}
+        <button type="button" aria-haspopup="dialog" onClick={() => setDialog('adjust')}>
+          <PlanIcon name="tune" />구성 조정</button>
+      </PlanChanges>
+      {budget ? <div className="plan-explanation">
+        <strong><span aria-label="선택한 플랜">{PLAN_OPTION_LABEL[option]}</span> 플랜 · 현재 예산에서는 교체 없음</strong>
+        {metric && <span>{metric.label} · 현재 {metric.before}</span>}
+        <p>예산을 조정하면 위 구성으로 성능 목표를 충족할 것으로 예상합니다. 적용 후 호환성을 확인하세요.</p>
+        {budget.comparison && <p>{budget.comparison.label} · {budget.comparison.before} → {budget.comparison.after}</p>}
+      </div> : <>
+        {!blocked && (changed.length ? <PlanPerformanceChart metric={metric} metrics={metrics} onMetric={onMetric}
+          performance={assessment} targetFps={goal.targetFps} /> : <div className="plan-explanation">
+          <strong>{assessment.title}</strong>{metric && <span>{metric.label} · 현재 {metric.before}</span>}
+          <p>{assessment.detail}</p>
+          {!plan.custom && plan.items.some(item => item.target.needed || item.target.reviewForFps) && <p>{plan.reason}</p>}
+        </div>)}
+        {blocked && <span className="visually-hidden">부품 변경 후 재평가 필요</span>}
+        <PlanPurchaseChecks compat={compat} plan={plan} onRetry={onRetryCompatibility} onExclude={exclude} onLinkParts={onLinkParts} />
+      </>}
+    </section>
+    <RecommendationRecovery {...props} choices={choices} />
+    <details className="plan-sources">
+      <summary>추천 근거와 상세 내역</summary>
+      <CandidateReviewPanel state={state} />
+      {goal.purpose === 'GAME' && changed.length > 0 && !blocked && <FrameChange metrics={metrics} goal={goal} />}
       <details className="planner-details"><summary>계산 기준·주의</summary>
-        <p>가격과 성능은 추정치입니다. 메인보드는 유지하고 CPU 소켓과 메모리 규격이 맞는 제품을 검토합니다.
-          판매가는 관측 후 48시간부터 재확인을 권하고, 7일이 지나면 지난 판매가로 표시합니다. 참고 추정가는 과거 판매가, 모델 가격, 출시가 또는 유사 제품 가격을 사용합니다.</p>
+        <Diagnosis state={state} goal={goal} />
+        <p>교체 비용은 새로 선택한 부품의 비교용 가격을 합산한 금액으로 실제 구매 금액과 다를 수 있습니다.
+          기본 추천은 현재 메인보드를 유지하며 CPU 소켓과 메모리 규격을 확인합니다. 성능은 추정치입니다.</p>
         <RankingMethod goal={goal} />
-        {attributions.map((entry) => <p key={entry.url}>{entry.notice}{' '}
+        {notices.map(entry => <p key={entry.url}>{entry.notice}{' '}
           <a href={entry.url} target="_blank" rel="noreferrer">{entry.name}</a>{' · '}
           <a href={entry.licenseUrl} target="_blank" rel="noreferrer">{entry.license}</a></p>)}
       </details>
-    </section>
+    </details>
+    {dialog === 'compare' && <PlanDialog title="플랜 비교" onClose={close}>
+      <PlanOptions previews={previews} metric={metric} onMetric={onMetric} option={option}
+        onOptionChange={next => { close(); onOptionChange(next) }} targetFps={goal.targetFps}
+        compatibility={compatibility} cheapestFixKrw={options.cheapestFixKrw} />
+    </PlanDialog>}
+    {dialog === 'adjust' && <PlanDialog title="구성 조정" className="plan-adjust" onClose={close}>
+      <FinalBuild parts={parts} finalParts={finalParts} compat={compat} plan={plan} state={state} overrides={overrides} metric={metric}
+        onOverride={onOverride} onExclude={exclude} onLinkParts={onLinkParts} onReviewPlan={close} />
+    </PlanDialog>}
   </>
 }

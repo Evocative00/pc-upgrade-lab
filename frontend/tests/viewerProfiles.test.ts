@@ -12,11 +12,18 @@ import { caseDimensions } from '../src/features/pc-viewer/caseModels.ts'
 import { boards, cases, coolers, type BoardKey, type CaseKey } from '../src/features/pc-viewer/catalogDesigns.ts'
 import { fanMotion } from '../src/features/pc-viewer/fans.ts'
 import { contactShadows } from '../src/features/pc-viewer/contactShadows.ts'
-import { assemblyLimit, previewItem, viewerItems, type ViewItem, type ViewPart } from '../src/features/pc-viewer/viewerModel.ts'
+import { assemblyLimit, previewItem, viewerItems, viewerProductId, type ViewItem, type ViewPart } from '../src/features/pc-viewer/viewerModel.ts'
 
 const read = (file: string) => JSON.parse(readFileSync(new URL('../../' + file, import.meta.url), 'utf8'))
 const catalog = read('workers/catalog-prices/generated/catalog-power-case-approved.json').products
   .map(({ identity }: { identity: Partial<CatalogProduct> }) => identity) as Partial<CatalogProduct>[]
+const desktop = read('backend/src/main/resources/catalog/desktop-expansion-v1.json').products as
+  (Pick<CatalogProduct, 'type' | 'canonicalId' | 'manufacturer' | 'modelName' | 'partNumber'> & {
+    sourceUrl: string; specification: { widthMm: number; heightMm: number; depthMm: number }
+  })[]
+for (const row of desktop.filter(row => row.type === 'COOLER')) {
+  catalog.push({ ...row, identityKind: 'PHYSICAL_VARIANT', role: 'BOTH' })
+}
 const models = read('data/catalog-review/pilot-import-preview-2026-10-10.json').models
   .map(({ registration }: { registration: Partial<CatalogModel> }) => registration) as Partial<CatalogModel>[]
 const bytes = readFileSync(new URL('../public/pc-viewer/assembly-v2.glb', import.meta.url))
@@ -40,12 +47,13 @@ function linked(canonicalId: string, override: Partial<CatalogProduct> = {}) {
   return { row, entries: { [id]: entry } }
 }
 
-test('승인 목록과 품번·분류·제조사가 일치하는 케이스와 보드만 자동으로 표시한다', () => {
-  for (const [key, item] of Object.entries({ ...cases, ...boards })) {
+test('카탈로그와 품번·분류·제조사가 일치하는 케이스·보드·쿨러만 자동으로 표시한다', () => {
+  for (const [key, item] of Object.entries({ ...cases, ...boards, ...coolers })) {
     const { row, entries } = linked(item.canonicalId)
+    assert.equal(viewerProductId(row), row.catalogProductId)
     const selected = get(viewerItems([row], entries, 'user'), item.type)
     assert.equal(selected.design, key)
-    assert.equal(selected.badge, item.type === 'CASE' || key === 'tuf' ? '전용 외형' : '모델 참고')
+    assert.equal(selected.badge, item.type === 'MOTHERBOARD' && key !== 'tuf' ? '모델 참고' : '전용 외형')
     for (const mismatch of [{ manufacturer: 'other' }, { modelName: item.name + ' II' }, { id: 'stale' },
       { identityKind: 'RETAIL_KIT' as const }, { partNumber: 'other' }, { canonicalId: null }, { type: 'CPU' as const }]) {
       const bad = linked(item.canonicalId, mismatch)
@@ -86,6 +94,47 @@ test('미연결 쿨러는 같은 이름이라도 자동 확정하지 않고 단�
   assert.equal(comparison.product?.name, coolers.u12s.name)
   assert.equal(item.name, row.displayName)
   assert.equal(item.design, undefined)
+})
+
+test('저장 PC의 쿨러는 제품 상세 조회가 성공해야 전용 외형을 적용하고 예시·미리보기와 구분한다', () => {
+  const { row, entries } = linked(coolers.ak400.canonicalId)
+  const id = viewerProductId(row)!
+  for (const input of [{ ...row, matchStatus: 'UNMATCHED' as const }, { ...row, catalogProductId: null },
+    { ...row, recognitionLevel: 'MODEL' as const }, { ...row, recognitionLevel: 'SPEC_GROUP' as const }]) {
+    assert.equal(viewerProductId(input), null)
+    assert.equal(get(viewerItems([input], entries, 'user'), 'COOLER').design, undefined)
+  }
+  const waiting: Record<string, DetailEntry>[] = [{}, { [id]: { status: 'loading' } }, { [id]: { status: 'error', message: '오류' } }]
+  for (const pending of waiting) assert.equal(get(viewerItems([row], pending, 'user'), 'COOLER').design, undefined)
+  const actual = get(viewerItems([row], entries, 'user'), 'COOLER')
+  assert.equal(get(viewerItems([row], entries, 'pop'), 'COOLER').badge, '참고 외형')
+  assert.equal(previewItem(actual, 'u12s').badge, '미리보기')
+  assert.equal(actual.badge, '전용 외형')
+  assert.equal(actual.design, 'ak400')
+})
+
+test('연결한 쿨러의 제조사 링크와 치수, CPU 접촉면을 확인하고 NR200 패널 밖의 타워를 분리한다', () => {
+  const shell = linked(cases.nr200.canonicalId)
+  for (const [key, cooler] of Object.entries(coolers)) {
+    const source = desktop.find(product => product.canonicalId === cooler.canonicalId)!
+    const { widthMm, heightMm, depthMm } = source.specification
+    assert.equal(cooler.source, source.sourceUrl)
+    assert.equal(cooler.size, `${widthMm} × ${heightMm} × ${depthMm} mm`)
+    const { row, entries } = linked(cooler.canonicalId)
+    const items = viewerItems([shell.row, part('CPU'), row], { ...entries, ...shell.entries }, 'user')
+    const { root } = assembly.configure(items)
+    const bounds = (name: string) => new Box3().setFromObject(root.getObjectByName(name)!)
+    const model = bounds('COOLER')
+    near(bounds('CPU').min.x, model.max.x)
+    near(model.max.x - model.min.x, heightMm / 100)
+    if (key === 'l9a') {
+      assert.ok(bounds('CASE').containsBox(model))
+      assert.equal(assemblyLimit(items), undefined)
+    } else {
+      assert.match(assemblyLimit(items) ?? '', /쿨러.*패널/)
+      assert.equal(assemblyLimit(viewerItems([row], entries, 'user')), undefined)
+    }
+  }
 })
 
 function near(actual: number, expected: number) {

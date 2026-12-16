@@ -1,3 +1,4 @@
+import type { CatalogIdentity } from '../catalog/productIdentity.ts'
 import type { PartInput } from '../pc-scan/types.ts'
 import { findDatasetModel, findPartModel, type BenchmarkDataset } from './benchmarkComparison.ts'
 import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
@@ -6,6 +7,7 @@ import { gameGoalChecks, losesFrames, type FrameCpuStatus, type FrameGoal } from
 import type { Verdict } from './gameDiagnosis.ts'
 import { resolveVram } from '../pc/gpuVram.ts'
 import { primaryGpu } from './primaryGpu.ts'
+import { installedMemory } from './platformMemory.ts'
 import { platformMatch } from './upgradePlatform.ts'
 import { noCandidateReason, startReview, type CandidateReview } from './candidateReview.ts'
 import type { CatalogCounts } from './recommendationProducts.ts'
@@ -16,7 +18,7 @@ import type { UpgradeGoal } from './plannerGoal.ts'
 import { PROGRAM_PROFILES, type Requirement } from './workloadData.ts'
 import { gpuRenderScore, metricScore, needsVideoScore, workloadMetrics, type WorkloadMetric } from './workloadRanking.ts'
 import { pcFacts, selectedRequirement } from './workloadEstimate.ts'
-import type { CatalogSpecification, ReferenceEstimate } from '../catalog/catalogTypes.ts'
+import type { CatalogSpecification } from '../catalog/catalogTypes.ts'
 
 export { cpuSocket, currentSocket, ddrGeneration } from './upgradePlatform.ts'
 
@@ -25,7 +27,7 @@ export { cpuSocket, currentSocket, ddrGeneration } from './upgradePlatform.ts'
  * 성능 우선: 부족한 부품을 최대한 채운 뒤, 예산 안에서 성능 향상이 가장 큰 조합.
  * 예산 위주: 부족한 부품을 최대한 채우는 조합 중 가장 싼 조합.
  * 게임과 작업은 진단에서 정한 서로 다른 지표를 쓴다. RAM은 목표 용량까지만 반영한다.
- * 관측가 제품을 먼저 고르고, 해당 종류에 관측가 후보가 없거나 사용자가 비교 범위를 넓히면 추정가도 쓴다.
+ * 각 상품의 가격은 카탈로그에서 한 번 결정한다. 모든 후보를 같은 예산 안에서 비교한다.
  * 데스크톱에서 메인보드는 그대로 두므로 CPU 소켓·RAM 규격이 현재 구성과 다른 제품은 뺀다.
  */
 export type RecommendPriority = 'PERFORMANCE' | 'BUDGET'
@@ -46,18 +48,20 @@ export type PricedProduct = {
   id: string
   name: string
   priceKrw: number
-  // 설치 모델 참조는 새 CPU·메인보드 묶음의 판매 상품으로 사용하지 않는다.
+  // DB별 id와 구분한다. 화면의 제품 자료 연결용이며 점수·가격·정렬에는 사용하지 않는다.
+  catalogIdentity?: CatalogIdentity
+  // 장착 모델 확인용 항목은 단품과 메인보드 교체 모두에서 제외한다.
   referenceOnly?: boolean
-  // 서버의 판매가 판정. STALE은 48시간 경고, PAST는 7일 만료로 현재가 합계에서 빠진 관측값이다.
-  priceKind: 'CURRENT' | 'STALE' | 'PAST' | 'ESTIMATE'
-  observedAt?: string | null
-  // 참고가를 사용한 경우에만 그 근거와 원자료 날짜를 전달한다.
-  estimateBasis?: ReferenceEstimate['basis']
-  estimateDate?: string
-  priceSource: string | null
-  priceUrl: string | null
   specification?: CatalogSpecification
   attributions?: import('../catalog/catalogTypes.ts').CatalogAttribution[]
+}
+
+// DB마다 다른 상품 ID는 표시 이름과 기존 모듈 수까지 같을 때만 사용한다.
+export const compareProductNames = new Intl.Collator('ko-KR', { numeric: true }).compare
+
+export function compareRamLayout(a: PricedProduct | null, b: PricedProduct | null, installedCount: number | null) {
+  if (installedCount === null) return 0
+  return Number(b?.specification?.moduleCount === installedCount) - Number(a?.specification?.moduleCount === installedCount)
 }
 
 export type ScoredProduct = PricedProduct & {
@@ -156,7 +160,6 @@ export type PlanInput = {
   // 호환성 검사에서 맞지 않은 제품 등 후보에서 뺄 카탈로그 상품 ID
   excludedIds?: string[]
   counts?: Partial<Record<UpgradePartKind, CatalogCounts>>
-  includeEstimates?: boolean
 }
 
 // 최고 성능 안이 넘을 수 있는 예산 배율
@@ -239,6 +242,7 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
   const excluded = new Set(input.excludedIds ?? [])
   for (const product of products) {
     if (excluded.has(product.id)) { review.excluded++; continue }
+    if (product.referenceOnly) { review.referenceOnly++; continue }
     if (!Number.isSafeInteger(product.priceKrw) || product.priceKrw <= 0) { review.noPrice++; continue }
     const match = platformMatch(kind, parts, product)
     if (match !== 'MATCH') { review[match]++; continue }
@@ -293,24 +297,21 @@ function candidatesFor(kind: UpgradePartKind, input: PlanInput, facts: ReturnTyp
       ratio: currentScore ? score / currentScore : null,
       meetsTarget: meets, ...(frameGoal && { passesGraphics }), ...(revealsCpuLimit && { revealsCpuLimit: true }) })
   }
-  // 기본으로는 관측가(현재가·지난 판매가)를 우선하며 사용자가 선택하면 추정가까지 비교한다.
-  // 추정가는 단종 제품도 싸게 계산되는 경우가 있어(예: RTX 3080) 실제 가격 제품과 섞으면 항상 추천되는 문제가 있었다.
-  const buyable = scored.filter((product) => product.priceKind !== 'ESTIMATE')
-  const pool = (buyable.length && !input.includeEstimates ? buyable : scored)
-    .sort((a, b) => a.priceKrw - b.priceKrw || b.score - a.score ||
-      (b.videoScore ?? 0) - (a.videoScore ?? 0) || a.id.localeCompare(b.id))
-  review.estimatesHeld = scored.length - pool.length
+  const installedCount = kind === 'RAM' ? installedMemory(parts).quantity : null
+  scored.sort((a, b) => a.priceKrw - b.priceKrw || b.score - a.score ||
+    (b.videoScore ?? 0) - (a.videoScore ?? 0) || compareRamLayout(a, b, installedCount) ||
+    compareProductNames(a.name, b.name) || a.id.localeCompare(b.id))
   // CPU·GPU를 함께 바꾸면 한 부품의 점수 순서만으로 최종 FPS를 비교할 수 없다.
   const paired = frameGoal && input.kinds.includes('CPU') && input.kinds.includes('GPU') &&
     input.targets.GPU?.needed !== false
   const list: ScoredProduct[] = []
-  for (const product of pool) {
+  for (const product of scored) {
     if (paired || !list.some((other) => other.priceKrw <= product.priceKrw && other.score >= product.score &&
       (!product.passesGraphics || other.passesGraphics) &&
       (other.videoScore ?? 0) >= (product.videoScore ?? 0) &&
       Number(other.meetsTarget === true) >= Number(product.meetsTarget === true))) list.push(product)
   }
-  review.alternatives = pool.length - list.length
+  review.alternatives = scored.length - list.length
   review.kept = list.length
   review.withinBudget = list.filter((candidate) => candidate.priceKrw <= input.budgetWon).length
   review.lowestKrw = list[0]?.priceKrw ?? null

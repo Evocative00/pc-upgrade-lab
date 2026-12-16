@@ -1,0 +1,129 @@
+PC Upgrade Lab · 제품 사진 출처
+
+사진별 이용 조건은 아래 원본과 같습니다. 표기한 변경을 적용한 사진에도 원본과 같은 라이선스를 적용합니다.
+사진의 라이선스는 앱 코드와 독립적입니다.
+
+amd-ryzen-5-3600.webp
+Photo: Fritzchens Fritz, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://commons.wikimedia.org/wiki/File:AMD@7nm(12nmIO)@Zen2@Matisse@Ryzen_5_3600@100-000000031_BF_1923SUT_9HM6935R90062_DSCx1.jpg
+웹용 변환
+
+amd-ryzen-5-5600g.webp
+Photo: FritzchensFritz, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://commons.wikimedia.org/wiki/File:AMD@7nm@Zen3@Cezanne@Ryzen_5_5600G@100-000000252_EF_2127SUS_9JP9827S10002_DSCx1.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-5-5600x.webp
+Photo: Phiarc, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_5_5600X.jpg
+웹용 변환
+
+amd-ryzen-5-7600.webp
+Photo: Rainer Knäpper, Free Art License (https://artlibre.org/licence/lal/en/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_5_7600_top_IMGP6773_smial_wp.jpg
+웹용 변환
+
+amd-ryzen-5-9600x.webp
+Photo: 极客湾Geekerwan, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1227244852
+자르기 · 웹용 변환
+
+amd-ryzen-7-3700x.webp
+Photo: Rainer Knäpper, Free Art License (https://artlibre.org/licence/lal/en/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_7_3700X_top_IMGP3165_smial_wp.jpg
+웹용 변환
+
+amd-ryzen-7-5700x.webp
+Photo: Qurren, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_7_5700X_1.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-7-5800x.webp
+Photo: Michael Wolf, Penig, CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_7_5800X_19339.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-7-5800x3d.webp
+Photo: Phiarc, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_7_5800X3D.jpg
+웹용 변환
+
+amd-ryzen-7-7700x.webp
+Photo: 极客湾Geekerwan, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1227251196
+자르기 · 웹용 변환
+
+amd-ryzen-7-7800x3d.webp
+Photo: FritzchensFritz, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://commons.wikimedia.org/wiki/File:AMD@5nmCCD(6nmIOD)@Zen4@Raphael@Ryzen_7_7800X3D@100-000000910_BS_2312PGY_9LW3390030138_DSCx01.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-7-9700x.webp
+Photo: 极客湾Geekerwan, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1227244797
+자르기 · 웹용 변환
+
+amd-ryzen-7-9800x3d.webp
+Photo: 极客湾Geekerwan, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=953654514
+자르기 · 웹용 변환
+
+amd-ryzen-9-3900x.webp
+Photo: Phillip Voß, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_9_3900X_-_ISO_by_Phillip_Voss.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-9-5900x.webp
+Photo: BugWarp, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_9_5900X_by_BugWarp_01.jpg
+자르기 · 웹용 변환
+
+amd-ryzen-9-7900x.webp
+Photo: CristoCalis, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:AMD_Ryzen_9_7900X.jpg
+웹용 변환
+
+amd-ryzen-9-7950x.webp
+Photo: 极客湾Geekerwan, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1227251196
+자르기 · 웹용 변환
+
+intel-core-i5-12400f.webp
+Photo: Fritzchens Fritz, CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+https://commons.wikimedia.org/w/index.php?oldid=955092208
+자르기 · 회전 · 웹용 변환
+
+intel-core-i7-12700k.webp
+Photo: Eric Gaba – Wikimedia Commons user: Sting, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File%3AIntel_CPU_Core_i7_12700K_Alder_Lake_top.jpg
+자르기 · 웹용 변환
+
+intel-core-i7-13700k.webp
+Photo: 4300streetcar, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1236483136
+자르기 · 웹용 변환
+
+intel-core-i7-14700kf.webp
+Photo: Мой Компьютер, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1082242813
+자르기 · 웹용 변환
+
+intel-core-i9-14900k.webp
+Photo: ArtyomK2707, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:Intel_i9-14900K.webp
+원본
+
+intel-core-i9-14900kf.webp
+Photo: Phil Strahl (Pstrahl), CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/w/index.php?oldid=1305627162
+자르기 · 웹용 변환
+
+msi-geforce-gtx-1070-gaming-x-8g.webp
+Photo: Doyagoz, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:Gtx660_%26_Gtx1070.jpg
+자르기 · 웹용 변환
+
+sapphire-pulse-radeon-rx-9070-xt-16gb.webp
+Photo: Chaddy, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+https://commons.wikimedia.org/wiki/File:Sapphire_Pulse_Radeon_RX_9070_XT_-_L%C3%BCfter_1.jpg
+웹용 변환

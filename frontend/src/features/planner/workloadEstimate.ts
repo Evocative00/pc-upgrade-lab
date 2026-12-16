@@ -19,7 +19,15 @@ import {
 export type Verdict = 'PASS' | 'FAIL' | 'UNKNOWN'
 export type RequirementCheck = { level: string; item: string; required: string; actual: string; verdict: Verdict }
 type RequirementLevel = { level: string; verdict: Verdict; checks: RequirementCheck[] }
-export type WorkloadEstimate = { title: string; value: string; detail: string; known: boolean; playback?: PlaybackLevel | null }
+export type WorkloadEstimate = {
+  title: string
+  value: string
+  detail: string
+  known: boolean
+  playback?: PlaybackLevel | null
+  // 동일 작업의 소요 시간을 하나의 범위로 표시할 때만 제공한다. CPU·GPU별 렌더 시간은 따로 유지한다.
+  seconds?: { low: number; high: number }
+}
 export type ProgramDiagnosis = {
   profile: ProgramProfile
   levels: RequirementLevel[]
@@ -162,7 +170,7 @@ function compileTime(facts: PcFacts): WorkloadEstimate {
   if (!estimate) return unknown(title, facts.cpuScore ? '기준 자료 없음' : 'CPU 점수 자료 없음')
   const { anchor, seconds } = estimate
   const [low, high] = range(seconds, 0.3)
-  return { title, known: true, value: `약 ${low}~${high}초`,
+  return { title, known: true, value: `약 ${low}~${high}초`, seconds: { low, high },
     detail: `${anchor.cpu}(${anchor.seconds}초) 기준 환산 · 오차 ±30%` }
 }
 
@@ -214,6 +222,8 @@ function premiereEstimates(facts: PcFacts, resolution: VideoResolution): Workloa
   const label = resolution === 'FHD' ? '1080p' : resolution
   return [
     { title: `내보내기 시간 (${label} ${EXPORT_CLIP_SECONDS / 60}분 영상 → H.264)`, value: exportText(result),
+      seconds: result.exportLow !== null && result.exportHigh !== null
+        ? { low: result.exportLow, high: result.exportHigh } : undefined,
       detail: result.exportDetail, known: result.exportLow !== null },
     { title: `타임라인 재생 (${label})`, value: result.playback ? PLAYBACK_TEXT[result.playback] : '추정 불가',
       detail: result.playbackDetail, known: result.playback !== null, playback: result.playback },

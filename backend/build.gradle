@@ -438,6 +438,23 @@ tasks.register('previewPowerCaseCatalog', JavaExec) {
     }
 }
 
+// The desktop manifest is packaged with the application. DB access always requires an explicit mode.
+tasks.register('importDesktopCatalog', JavaExec) {
+    group = 'application'
+    description = 'Validate the desktop expansion. Explicit flags enable a read-only check or transactional import.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.pcupgradelab.catalog.desktop.DesktopCatalogImportApplication'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    doFirst {
+        def check = providers.gradleProperty('checkDesktopCatalogDb').getOrElse('false')
+        def apply = providers.gradleProperty('applyDesktopCatalog').getOrElse('false')
+        if (getArgs() || !(check in ['true', 'false']) || !(apply in ['true', 'false']) || (check == 'true' && apply == 'true'))
+            throw new GradleException('Use only -PcheckDesktopCatalogDb=true or -PapplyDesktopCatalog=true')
+        setArgs(apply == 'true' ? ['--apply'] : check == 'true' ? ['--check-db'] : [])
+    }
+}
+
 // Separate explicit DB modes preserve the default DB-free preview and require an exact approval file before writes.
 tasks.register('importPowerCaseCatalog', JavaExec) {
     group = 'application'

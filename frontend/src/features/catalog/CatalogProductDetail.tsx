@@ -5,6 +5,7 @@ import { CatalogPrice, CatalogPriceSource } from './CatalogPrice.tsx'
 import { MotherboardStorageDetail } from './MotherboardStorageDetail.tsx'
 import { CatalogLinkedModel } from './CatalogLinkedModel.tsx'
 import { PriceInsightSection } from './PriceInsightSection.tsx'
+import { catalogProductRender, renderUrl } from './productRenders.ts'
 import type { CatalogAttribution, CatalogDetail, CatalogModel, CatalogProduct } from './catalogTypes.ts'
 
 export function CatalogAttributions({ items }: { items: CatalogAttribution[] }) {
@@ -21,9 +22,30 @@ export function CatalogAttributions({ items }: { items: CatalogAttribution[] }) 
   )
 }
 
-export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectModel, current }: {
+function CatalogRender({ src, modelName }: { src: string; modelName: string }) {
+  const [view, setView] = useState<'compact' | 'expanded' | 'failed'>('compact')
+  if (view === 'failed') return null
+  const expanded = view === 'expanded'
+  return (
+    <button type="button" className="catalog-render" aria-expanded={expanded}
+      aria-label={`${modelName} AI 렌더 ${expanded ? '축소' : '확대'}`}
+      onClick={() => setView(expanded ? 'compact' : 'expanded')}>
+      <img src={src} alt={`${modelName} AI 렌더`} draggable={false} onError={() => setView('failed')} />
+      <span>AI 렌더
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M12.5 12.5 18 18M5.5 8h5" />
+          {!expanded && <path d="M8 5.5v5" />}
+        </svg>
+      </span>
+    </button>
+  )
+}
+
+export function CatalogProductDetail({ detail, listed, onSelect, onRefresh, onSelectModel, current }: {
   current?: PartDraft
   detail: CatalogDetail
+  listed: CatalogProduct
   onSelect: (product: CatalogProduct) => void
   onRefresh: () => void
   onSelectModel?: (model: CatalogModel) => void
@@ -31,6 +53,7 @@ export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectMode
   const headingId = useId()
   const [showTrend, setShowTrend] = useState(false)
   const { product, specification, sources } = detail
+  const render = catalogProductRender(product, specification, listed)
   const installed = current?.specs.capacityBytes
   const capacityMismatch = product.type === 'RAM' && typeof installed === 'number' && installed > 0 &&
     typeof specification.moduleCapacityBytes === 'number' && specification.moduleCapacityBytes > 0 &&
@@ -47,11 +70,9 @@ export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectMode
           <p className="muted">{product.manufacturer}</p>
           <h3 id={headingId}>{product.modelName}</h3>
           <p className="muted">부품번호 {product.partNumber ?? '미확인'}</p>
+          {render && <CatalogRender key={product.id} src={renderUrl(render)} modelName={product.modelName} />}
         </div>
-        <div className="catalog-detail__price">
-          <CatalogPrice product={product} />
-          <CatalogPriceSource product={product} />
-        </div>
+        <CatalogPrice product={product} />
 
         {product.type === 'RAM' && (
           <p className="notice">
@@ -83,7 +104,10 @@ export function CatalogProductDetail({ detail, onSelect, onRefresh, onSelectMode
 
         <details className="catalog-trend" onToggle={event => setShowTrend(event.currentTarget.open)}>
           <summary>가격 판단 및 이력</summary>
-          {showTrend && <PriceInsightSection productId={product.id} />}
+          {showTrend && <>
+            <CatalogPriceSource product={product} />
+            <PriceInsightSection productId={product.id} />
+          </>}
         </details>
         <CatalogLinkedModel key={`${product.id}:${product.modelId ?? ''}`} product={product} onSelectModel={onSelectModel} />
         <div className="catalog-sources">

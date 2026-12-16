@@ -1,5 +1,5 @@
 import type { CatalogDetail, CatalogModel, CatalogProduct, CatalogSpecification } from '../catalog/catalogTypes.ts'
-import { hasObservedReferencePrice, isCurrentPriceIncluded } from '../catalog/catalogPresentation.ts'
+import { projectPrice } from '../catalog/projectPrice.ts'
 import type { PartType } from '../pc-scan/types.ts'
 import { clearStaleVram } from '../pc/gpuVram.ts'
 import { createManualDraft, getPartStatus, linkCatalog, linkCatalogModel, renameDraft, withEmptyRows } from '../pc/partDraft.ts'
@@ -134,34 +134,20 @@ export type PriceLine = { draft: PartDraft; detail: CatalogDetail | null }
 
 // 일반 부품은 장치 수, RAM은 동일 제품의 실제 모듈 합계를 판매 묶음 수로 바꿔 계산한다.
 // 묶음이 딱 맞지 않거나 단위가 미확인이면 임의로 나누거나 올림하지 않는다.
-export function priceTotal(lines: PriceLine[]): { currentKrw: number; pricedItems: number; unpriced: number; quantityNeedsCheck: number } {
-  const { amountKrw, ...counts } = calculatePrices(lines, false)
-  return { currentKrw: amountKrw, ...counts }
-}
-
-// 참고 합계는 확인한 판매가(과거 관측 포함)를 우선하고, 없을 때만 별도 참고가를 쓴다.
-export function referencePriceTotal(lines: PriceLine[]): { referenceKrw: number; pricedItems: number; unpriced: number; quantityNeedsCheck: number } {
-  const { amountKrw, ...counts } = calculatePrices(lines, true)
-  return { referenceKrw: amountKrw, ...counts }
-}
-
-function calculatePrices(lines: PriceLine[], reference: boolean) {
-  let currentKrw = 0
+export function priceTotal(lines: PriceLine[]) {
+  let amountKrw = 0
   let pricedItems = 0
   let unpriced = 0
   let quantityNeedsCheck = 0
   const ramGroups = new Map<string, { amount: number; kit: unknown; quantity: number; items: number; valid: boolean }>()
   function addPrice(amount: number, items: number) {
-    if (Number.isSafeInteger(amount) && Number.isSafeInteger(currentKrw + amount)) {
-      currentKrw += amount
+    if (Number.isSafeInteger(amount) && Number.isSafeInteger(amountKrw + amount)) {
+      amountKrw += amount
       pricedItems += items
-    } else quantityNeedsCheck += 1
+    } else quantityNeedsCheck += items
   }
   for (const { draft, detail } of lines) {
-    const observed = detail && (reference ? hasObservedReferencePrice(detail.product) : isCurrentPriceIncluded(detail.product))
-      ? detail.product.currentPrice : null
-    const estimate = reference && !observed ? detail?.product.referenceEstimate : null
-    const price = observed ?? estimate
+    const price = detail && projectPrice(detail.product)
     if (!detail || detail.product.type !== draft.type || !price ||
       draft.catalogModelId && !draft.catalogProductId) {
       unpriced += 1
@@ -172,23 +158,22 @@ function calculatePrices(lines: PriceLine[], reference: boolean) {
       else quantityNeedsCheck += 1
       continue
     }
-    const kit = estimate ? estimate.moduleCount === detail.specification.moduleCount ? estimate.moduleCount : undefined
-      : detail.specification.moduleCount
+    const kit = detail.specification.moduleCount
     const group = ramGroups.get(detail.product.id) ?? {
       amount: price.amountKrw, kit, quantity: 0, items: 0, valid: true,
     }
     group.quantity += draft.quantity
     group.items += 1
     group.valid &&= validQuantity(draft.quantity) && group.amount === price.amountKrw &&
-      group.kit === kit
+      group.kit === kit && (price.moduleCount === undefined || price.moduleCount === kit)
     ramGroups.set(detail.product.id, group)
   }
   for (const { amount, kit, quantity, items, valid } of ramGroups.values()) {
-    if (valid && typeof kit === 'number' && Number.isInteger(kit) && kit > 0 && quantity % kit === 0) {
+    if (valid && typeof kit === 'number' && validQuantity(kit) && quantity % kit === 0) {
       addPrice(amount * (quantity / kit), items)
-    } else quantityNeedsCheck += 1
+    } else quantityNeedsCheck += items
   }
-  return { amountKrw: currentKrw, pricedItems, unpriced, quantityNeedsCheck }
+  return { amountKrw, pricedItems, unpriced, quantityNeedsCheck }
 }
 
 // 최신 입력을 기준으로 연결한다. 검색 중 수량을 고쳤거나 항목을 지워도 옛 상태를 복원하지 않는다.

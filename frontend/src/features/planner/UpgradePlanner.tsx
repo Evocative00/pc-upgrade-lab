@@ -3,7 +3,7 @@ import { isBoolean, isRecord, isString } from '../../lib/pageState.ts'
 import { replacePlannerStep, usePlannerStep, type PlannerStep } from '../../lib/router.ts'
 import { usePageState } from '../../lib/usePageState.ts'
 import type { PartInput } from '../pc-scan/types.ts'
-import { getPartTypeInfo } from '../pc/partCategories.ts'
+import { PcParts } from './PlanContext.tsx'
 import { GameRequirementsDiagnosis } from './GameRequirementsDiagnosis.tsx'
 import { WorkloadDiagnosis } from './WorkloadDiagnosis.tsx'
 import { UpgradeGoalForm } from './UpgradeGoalForm.tsx'
@@ -38,11 +38,7 @@ type Props = {
 function CurrentPc({ pcName, parts }: Pick<Props, 'pcName' | 'parts'>) {
   return <details className="planner-card planner-details">
     <summary>내 PC 부품 보기 · {pcName.trim() || '이름 없는 PC'} ({parts.length}개)</summary>
-    <div className="planner-part-grid">
-      {parts.map((part, index) => <div key={`${part.type}-${index}`} className="planner-part-item">
-        <span>{getPartTypeInfo(part.type).label}</span><strong>{part.displayName}{part.quantity > 1 && ` × ${part.quantity}`}</strong>
-      </div>)}
-    </div>
+    <PcParts parts={parts} />
   </details>
 }
 
@@ -66,14 +62,13 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
   const [otherOverrides, setOtherOverrides] = usePageState<OtherPlanOverrides>(`${stateKey}otherPlanOverrides`, {}, isOtherPlanOverrides)
   // 호환성 검사에서 맞지 않아 후보에서 뺀 카탈로그 상품
   const [excludedIds, setExcludedIds] = usePageState<string[]>(`${stateKey}excludedProducts`, [], isIdList)
-  const [includeEstimates, setIncludeEstimates] = usePageState(`${stateKey}includeEstimates`, false, isBoolean)
   const [compareMore, setCompareMore] = usePageState(`${stateKey}compareMore`, false, isBoolean)
   // 같은 PC에서 마지막으로 적용한 제안만 되돌린다. PC 저장·로그인 상태와는 분리한다.
   const [previous, setPrevious] = useState<{
     stateKey: string; goal: typeof goal; option: PlanOption; compareMore: boolean
   } | null>(null)
   // 진단을 보는 동안 추천에 필요한 상품과 가격을 준비한다.
-  const planState = useUpgradePlan({ parts, goal, option, overrides, otherOverrides, excludedIds, enabled: step >= 3, compareMore, includeEstimates })
+  const planState = useUpgradePlan({ parts, goal, option, overrides, otherOverrides, excludedIds, enabled: step >= 3, compareMore })
   const clearEdits = () => {
     if (Object.keys(overrides).length) setOverrides({})
     if (Object.keys(otherOverrides).length) setOtherOverrides({})
@@ -107,13 +102,25 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
     }
     setOption(next)
   }
-  const heading = useRef<HTMLHeadingElement>(null)
+  const results = useRef<HTMLDivElement>(null)
   const returnToResults = useRef(false)
+  const editResultGoal = (next?: typeof goal) => {
+    if (!next) return setStep(2)
+    if (!goalIsReady(next)) return
+    // 창 안에서 변경했다가 돌려놓은 선택도 보존한다. 예산만 바꾸면 2단계와 같이 추가 비교를 이어간다.
+    const samePurpose = Object.entries(goal).every(([key, value]) =>
+      key === 'budgetWon' || JSON.stringify(value) === JSON.stringify(next[key as keyof typeof goal]))
+    if (samePurpose && goal.budgetWon === next.budgetWon) return
+    returnToResults.current = true
+    if (samePurpose) return changeBudget(String(next.budgetWon))
+    changeGoal(next)
+    setBudgetText(String(next.budgetWon))
+  }
   useLayoutEffect(() => {
     if (!returnToResults.current) return
     returnToResults.current = false
-    heading.current?.focus({ preventScroll: true })
-    heading.current?.scrollIntoView({ block: 'start' })
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ block: 'start' })
   })
   const applyRecovery = (preview: RecoveryPreview) => {
     if (Object.keys(overrides).length || !goalIsReady(preview.goal)) return
@@ -125,15 +132,10 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
       return
     }
     clearEdits()
-    if (preview.kind === 'ESTIMATES') {
-      // 가격 범위는 기존 토글로 복원한다.
-      setIncludeEstimates(true)
-    } else {
-      setPrevious({ stateKey, goal, option, compareMore })
-      setGoal(preview.goal)
-      setBudgetText(String(preview.goal.budgetWon))
-      setCompareMore(false)
-    }
+    setPrevious({ stateKey, goal, option, compareMore })
+    setGoal(preview.goal)
+    setBudgetText(String(preview.goal.budgetWon))
+    setCompareMore(false)
     // 미리 검증한 예산 내 추천으로 연다. 최고 성능은 예산을 50% 넘을 수 있다.
     setOption('BALANCED')
   }
@@ -162,13 +164,12 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
   return <div className="planner-shell">
     <PlannerStepper current={step} choosePcHref={choosePcHref} canGo={(target) => target === 1 || target === 2 || goalIsReady(goal)}
       onGo={(target) => target === 1 ? onBackToPc() : setStep(target)} />
-    <header className="planner-heading">
+    {step === 3 && <header className="planner-heading">
       <div>
-        <h1 ref={heading} tabIndex={-1}>{step === 3 ? '현재 구성 진단' : '추천 플랜'}</h1>
+        <h1 tabIndex={-1}>현재 구성 진단</h1>
         <p className="planner-goal-line">{goalSummary(goal)} · 예산 ₩{goal.budgetWon.toLocaleString('ko-KR')}</p>
       </div>
-      {step === 4 && <button type="button" className="button button--ghost" onClick={() => setStep(2)}>예산·목적 변경</button>}
-    </header>
+    </header>}
     {step === 3 && <div className="planner-main">
         {goal.purpose === 'GAME' ? <GameRequirementsDiagnosis games={goal.games} parts={parts} resolution={goal.resolution} targetFps={goal.targetFps} /> :
           goal.purpose === 'CREATION' || goal.purpose === 'DEVELOPMENT'
@@ -177,20 +178,19 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
             <p className="muted">다음 단계에서 예산을 기준으로 CPU와 그래픽카드를 비교할 수 있습니다.</p></section>}
       <CurrentPc pcName={pcName} parts={parts} />
     </div>}
-    {step === 4 && <div className="planner-main">
-      <UpgradeRecommendationPanel parts={parts} goal={goal} state={planState} option={option} onOptionChange={chooseOption}
-        onEditGoal={() => setStep(2)} onDiagnosis={() => setStep(3)} onApplyRecovery={applyRecovery}
+    {step === 4 && <div className="planner-main planner-results" ref={results} tabIndex={-1}>
+      <UpgradeRecommendationPanel pcName={pcName} parts={parts} goal={goal} state={planState} option={option}
+        onOptionChange={next => { returnToResults.current = next !== option; chooseOption(next) }}
+        onEditGoal={editResultGoal} onDiagnosis={() => setStep(3)} onApplyRecovery={applyRecovery}
         previousGoal={previous?.stateKey === stateKey ? previous.goal : undefined} onUndoRecovery={undoRecovery}
         compareMore={compareMore} onCompareMore={(enabled) => { clearEdits(); setCompareMore(enabled) }}
-        includeEstimates={includeEstimates} onIncludeEstimates={(enabled) => { clearEdits(); setIncludeEstimates(enabled) }}
         overrides={overrides} onOverride={override} onResetOverrides={() => setOverrides({})}
-        excludedIds={excludedIds} excludedCount={excludedIds.length} onResetExcluded={() => { clearEdits(); setExcludedIds([]) }}
-        onLinkParts={onBackToPc} onExclude={(ids) => { clearEdits(); setExcludedIds([...new Set([...excludedIds, ...ids])]) }} />
+        excludedIds={excludedIds} excludedCount={excludedIds.length} onResetExcluded={() => { returnToResults.current = true; clearEdits(); setExcludedIds([]) }}
+        onLinkParts={onBackToPc} onExclude={(ids) => { returnToResults.current = true; clearEdits(); setExcludedIds([...new Set([...excludedIds, ...ids])]) }} />
     </div>}
-    <div className="planner-actions">
-      {step < 4 ? <button type="button" className="button button--primary button--lg" onClick={() => setStep((step + 1) as PlannerStep)}>
-        추천 플랜 보기 →</button> :
-        <button type="button" className="button button--ghost button--lg" onClick={onBackToPc}>내 PC 구성 수정</button>}
-    </div>
+    {step < 4 && <div className="planner-actions">
+      <button type="button" className="button button--primary button--lg" onClick={() => setStep((step + 1) as PlannerStep)}>
+        추천 플랜 보기 →</button>
+    </div>}
   </div>
 }

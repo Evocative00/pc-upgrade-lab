@@ -1,5 +1,7 @@
 import type { PartType } from '../pc-scan/types.ts'
 import type { CatalogProduct, CatalogSpecification, PowerConnector, PsuPowerConnector } from './catalogTypes.ts'
+import { formatKrw } from './priceInsightPresentation.ts'
+import { projectPrice } from './projectPrice.ts'
 
 export function formatCatalogPrice(price: CatalogProduct['referencePrice']): string {
   if (price.status === 'INSUFFICIENT_HISTORY') return '가격 자료 부족'
@@ -8,33 +10,8 @@ export function formatCatalogPrice(price: CatalogProduct['referencePrice']): str
 }
 
 export function formatProjectPrice(product: CatalogProduct): string {
-  const price = product.currentPrice ?? product.referenceEstimate
-  return price ? `${price.amountKrw.toLocaleString('ko-KR')}원` : '가격 미확인'
-}
-
-// 참고 합계는 확인된 과거 관측도 사용한다. 현재 구매가 합계의 만료·장애 규칙과 별도로 계산한다.
-export function hasObservedReferencePrice(product: CatalogProduct): boolean {
-  const price = product.currentPrice
-  if (!price || !Number.isSafeInteger(price.amountKrw) || price.amountKrw <= 0 || price.amountKrw > 999_999_999_999) return false
-  const status = product.priceStatus
-  return !status || status.origin === 'LOCAL' && status.lookupStatus === 'NOT_IN_SCOPE'
-    || status.origin === 'SHARED' && Boolean(status.catalogVersion) && Boolean(status.lastSuccessAt)
-    && ['OK', 'UNAVAILABLE'].includes(status.lookupStatus) && ['FRESH', 'STALE', 'EXPIRED'].includes(String(status.freshness))
-}
-
-// 중앙 서버가 전달한 신선도·합계 정책을 따른다. 브라우저 시계로 관측 나이를 다시 판정하지 않는다.
-export function isCurrentPriceIncluded(product: CatalogProduct): boolean {
-  const price = product.currentPrice
-  if (!price || !Number.isSafeInteger(price.amountKrw) || price.amountKrw <= 0) return false
-  const status = product.priceStatus
-  if (!status) return true
-  if (!status.includedInTotal) return false
-  if (status.origin === 'LOCAL') return status.lookupStatus === 'NOT_IN_SCOPE' && status.freshness === null &&
-    status.catalogVersion === null && status.checkedAt === null && status.lastSuccessAt === null
-  return status.origin === 'SHARED' && status.lookupStatus === 'OK' &&
-    (status.freshness === 'FRESH' || status.freshness === 'STALE') &&
-    typeof status.catalogVersion === 'string' && status.catalogVersion.trim().length > 0 &&
-    typeof status.checkedAt === 'string' && typeof status.lastSuccessAt === 'string'
+  const price = projectPrice(product)
+  return price ? formatKrw(price.amountKrw) : '가격 미확인'
 }
 
 type Field = [key: string, label: string, unit?: string]
@@ -83,6 +60,10 @@ const FIELDS: Partial<Record<PartType, Field[]>> = {
     ['lengthMm', '길이', 'mm'], ['widthMm', '너비', 'mm'], ['heightMm', '높이', 'mm'],
     ['dimensionsBasis', '치수 기준'], ['heatsinkIncluded', '방열판 포함'],
   ],
+  COOLER: [
+    ['coolingType', '냉각 방식'], ['heightMm', '높이', 'mm'], ['widthMm', '너비', 'mm'],
+    ['depthMm', '깊이', 'mm'], ['fanDiameterMm', '팬 지름', 'mm'],
+  ],
   PSU: [
     ['ratedPowerW', '정격 출력', 'W'], ['formFactor', '장착 규격'], ['atxVersion', 'ATX 전원 규격'],
     ['lengthMm', '깊이', 'mm'], ['widthMm', '너비', 'mm'], ['heightMm', '높이', 'mm'],
@@ -103,6 +84,7 @@ export function formatValue(value: CatalogSpecification[string] | undefined, uni
     return `${number.toLocaleString('ko-KR', { maximumFractionDigits: 3 })}${unit ? ` ${unit}` : ''}`
   }
   const labels: Record<string, string> = {
+    AIR: '공랭',
     MICRO_ATX: 'Micro-ATX', MINI_ITX: 'Mini-ITX', MINI_DTX: 'Mini-DTX', E_ATX: 'E-ATX', SFX_L: 'SFX-L',
     UNBUFFERED: '비버퍼', REGISTERED: '레지스터', LOAD_REDUCED: '부하 감소형',
     ATX_3_1: 'ATX 3.1', ATX_3_0: 'ATX 3.0',
@@ -170,6 +152,10 @@ export function specificationRows(type: PartType, specs: CatalogSpecification): 
   if (type === 'MONITOR') {
     rows.splice(1, 0, ['기본 해상도', typeof specs.nativeWidthPx === 'number' && typeof specs.nativeHeightPx === 'number'
       ? `${specs.nativeWidthPx} × ${specs.nativeHeightPx}` : '미확인'])
+  }
+  if (type === 'COOLER') {
+    const sockets = specs.supportedSockets
+    rows.push(['지원 소켓', Array.isArray(sockets) && sockets.length > 0 ? sockets.join(', ') : '미확인'])
   }
   if (type === 'GPU' || type === 'PSU') {
     const connectors = Array.isArray(specs.powerConnectors) ? specs.powerConnectors.filter(

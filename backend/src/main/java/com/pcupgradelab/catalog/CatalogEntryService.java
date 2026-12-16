@@ -33,6 +33,7 @@ public class CatalogEntryService {
     private final StorageSpecRepository storage;
     private final PsuSpecRepository psus;
     private final CaseSpecRepository cases;
+    private final CoolerSpecRepository coolers;
     private final CatalogProductSourceRepository sources;
     private final CatalogPriceDatabaseTimeZone sourceTimeZone;
     private final SharedPriceAdapter sharedPrices;
@@ -41,9 +42,9 @@ public class CatalogEntryService {
                                CpuSpecRepository cpus, MotherboardSpecRepository motherboards,
                                RamSpecRepository ram, GpuSpecRepository gpus,
                                MonitorSpecRepository monitors, StorageSpecRepository storage,
-                               PsuSpecRepository psus, CaseSpecRepository cases,
+                               PsuSpecRepository psus, CaseSpecRepository cases, CoolerSpecRepository coolers,
                                CatalogProductSourceRepository sources, CatalogPriceDatabaseTimeZone sourceTimeZone) {
-        this(productService, products, cpus, motherboards, ram, gpus, monitors, storage, psus, cases, sources,
+        this(productService, products, cpus, motherboards, ram, gpus, monitors, storage, psus, cases, coolers, sources,
                 sourceTimeZone, SharedPriceAdapter.disabled());
     }
 
@@ -52,7 +53,7 @@ public class CatalogEntryService {
                                CpuSpecRepository cpus, MotherboardSpecRepository motherboards,
                                RamSpecRepository ram, GpuSpecRepository gpus,
                                MonitorSpecRepository monitors, StorageSpecRepository storage,
-                               PsuSpecRepository psus, CaseSpecRepository cases,
+                               PsuSpecRepository psus, CaseSpecRepository cases, CoolerSpecRepository coolers,
                                CatalogProductSourceRepository sources, CatalogPriceDatabaseTimeZone sourceTimeZone,
                                SharedPriceAdapter sharedPrices) {
         this.productService = productService;
@@ -65,6 +66,7 @@ public class CatalogEntryService {
         this.storage = storage;
         this.psus = psus;
         this.cases = cases;
+        this.coolers = coolers;
         this.sources = sources;
         this.sourceTimeZone = sourceTimeZone;
         this.sharedPrices = sharedPrices;
@@ -104,6 +106,8 @@ public class CatalogEntryService {
             psus.saveAndFlush(new PsuSpec(product, power));
         } else if (specification instanceof CatalogSpecification.Case enclosure) {
             cases.saveAndFlush(new CaseSpec(product, enclosure));
+        } else if (specification instanceof CatalogSpecification.Cooler cooler) {
+            coolers.saveAndFlush(new CoolerSpec(product, cooler));
         } else {
             throw new IllegalArgumentException("Unsupported catalog specification type");
         }
@@ -151,11 +155,12 @@ public class CatalogEntryService {
         var drive = storage.findById(product.id());
         var power = psus.findById(product.id());
         var enclosure = cases.findById(product.id());
+        var cooler = coolers.findById(product.id());
         int specificationCount = (cpu.isPresent() ? 1 : 0)
                 + (motherboard.isPresent() ? 1 : 0) + (memory.isPresent() ? 1 : 0)
                 + (gpu.isPresent() ? 1 : 0) + (monitor.isPresent() ? 1 : 0)
                 + (drive.isPresent() ? 1 : 0) + (power.isPresent() ? 1 : 0)
-                + (enclosure.isPresent() ? 1 : 0);
+                + (enclosure.isPresent() ? 1 : 0) + (cooler.isPresent() ? 1 : 0);
         if (specificationCount != 1) {
             throw new IllegalStateException("Catalog entry requires exactly one specification: " + product.id());
         }
@@ -175,6 +180,8 @@ public class CatalogEntryService {
             specification = drive.orElseThrow().toSpecification();
         } else if (power.isPresent()) {
             specification = power.orElseThrow().toSpecification();
+        } else if (cooler.isPresent()) {
+            specification = cooler.orElseThrow().toSpecification();
         } else {
             specification = enclosure.orElseThrow().toSpecification();
         }
@@ -182,9 +189,9 @@ public class CatalogEntryService {
             throw new IllegalStateException("Stored product and specification types do not match: " + product.id());
         }
         String productId = product.id();
-        // PSU/CASE manufacturer evidence was inserted in the explicit UTC importer scope.
+        // PSU/CASE/COOLER manufacturer evidence was inserted in the explicit UTC importer scope.
         // Keep its query and DTO conversion in that same scope; legacy seed timestamps retain their original read contract.
-        var sourceViews = power.isPresent() || enclosure.isPresent()
+        var sourceViews = power.isPresent() || enclosure.isPresent() || cooler.isPresent()
                 ? sourceTimeZone.read(() -> loadSourceViews(productId)) : loadSourceViews(productId);
         if (sourceViews.isEmpty()) {
             throw new IllegalStateException("Catalog entry is missing its sources: " + product.id());

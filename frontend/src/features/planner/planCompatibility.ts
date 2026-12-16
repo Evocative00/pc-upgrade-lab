@@ -113,8 +113,8 @@ export function summarizeReplacementCompatibility(drafts: PartDraft[], replaceme
   return { ...scope, state, result, guide, byIndex, badReplacedIds }
 }
 
-export function usePlanCompatibility(finalParts: PartInput[], plan: UpgradePlan): PlanCompatibility {
+export function usePlanCompatibility(finalParts: PartInput[], plan: UpgradePlan, enabled = true): PlanCompatibility {
   const drafts: PartDraft[] = finalParts.map((part, index) => ({ ...part, key: `${part.type}-${index}`, edited: false, persisted: false }))
-  const state = useCompatibility(drafts, true, { delayMs: 0, reuseSuccess: true })
+  const state = useCompatibility(drafts, enabled, { delayMs: 0, reuseSuccess: true })
   return summarizePlanCompatibility(drafts, plan, state)
 }

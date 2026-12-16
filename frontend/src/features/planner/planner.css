@@ -178,7 +178,6 @@
 .planner-frame-preview { display: grid; gap: 4px; margin-top: 16px; padding: 10px 14px; border-left: 2px solid var(--accent); background: var(--accent-bg); font-size: 13px; }
 
 /* 추천 플랜: 우선순위 탭 · 부품 선택 · 추천 제품 */
-.planner-price-line small { color: var(--text); font-size: 13px; }
 .planner-price-line { display: inline-grid; max-width: 320px; justify-items: end; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 /* 교체 대안의 조회 및 검사 실패 */
 .planner-compat-action { display: grid; gap: 10px; justify-items: start; margin: 8px 0 16px; padding: 14px 16px; border-left: 3px solid var(--danger); }
@@ -194,7 +193,6 @@
 .planner-details { margin-top: 14px; }
 .planner-details > summary { cursor: pointer; width: fit-content; color: var(--accent); font-size: 13px; list-style-position: inside; }
 .planner-details[open] > summary { margin-bottom: 12px; }
-.planner-build-card > .planner-details > p { margin: 8px 0 0; font-size: 14px; line-height: 1.65; word-break: keep-all; }
 .planner-card.planner-details > summary { font-size: 15px; font-weight: 700; color: var(--text-h); }
 .planner-card.planner-details { margin-top: 0; }
 .planner-detail-notes { margin: 12px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
@@ -211,8 +209,8 @@
 .planner-review-row { display: grid; grid-template-columns: 110px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
 .planner-review-row strong, .planner-review-row span { color: var(--text-h); }
 .planner-review-row small { display: block; margin-top: 3px; font-size: 13px; }
-.planner-price-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--text); }
-.planner-price-scope button { flex: none; }
+.planner-compare-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--text); }
+.planner-compare-more button { flex: none; }
 .planner-recovery, .recovery-applied {
   padding: 18px 22px;
   border-left: 3px solid var(--accent);
@@ -255,9 +253,7 @@
 .platform-heading h2 { margin: 0 0 4px; }
 .platform-heading p, .platform-alternative .planner-caveat { margin: 0; overflow-wrap: anywhere; }
 .platform-heading > div, .platform-checked { min-width: 0; }
-.platform-heading button, .platform-scope label { flex: none; }
-.platform-scope label { display: flex; align-items: center; gap: 7px; color: var(--text-h); cursor: pointer; }
-.platform-scope input { width: 16px; height: 16px; accent-color: var(--accent); }
+.platform-heading button { flex: none; }
 .platform-checked .planner-plan-summary { padding-inline: 0; border-inline: 0; border-radius: 0; }
 .platform-products { margin: 12px 0; border-block: 1px solid var(--border); }
 .platform-products > div {

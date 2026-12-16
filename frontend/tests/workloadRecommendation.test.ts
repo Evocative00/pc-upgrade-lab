@@ -11,7 +11,7 @@ function part(type: PartInput['type'], displayName: string, specs: PartInput['sp
   return { type, displayName, specs, quantity, source: 'MANUAL', rawName: null, matchStatus: 'UNMATCHED', catalogProductId: null }
 }
 function product(name: string, priceKrw: number, specification: PricedProduct['specification']): PricedProduct {
-  return { name, id: name, priceKind: 'CURRENT', priceKrw, priceSource: 'TEST', priceUrl: null, specification }
+  return { name, id: name, priceKrw, specification }
 }
 const blender: UpgradeGoal = { ...defaultGoal(), purpose: 'CREATION', programs: ['Blender'], workload: 'LIGHT' }
 const resolve: UpgradeGoal = { ...blender, programs: ['DaVinci Resolve'] }

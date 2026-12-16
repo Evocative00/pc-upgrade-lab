@@ -200,6 +200,25 @@ test('파워·케이스의 모순된 목록과 잘못된 케이블 수·규격�
   await assert.rejects(wrongType.get(details[0].product.id), hasCode('INVALID_RESPONSE'))
 })
 
+test('쿨러 상세에서 치수와 팬 지름 단위를 확인하고 중복·혼합 소켓 코드를 거절한다', async () => {
+  const product = { ...details[0].product, type: 'COOLER' as const }
+  const spec = { coolingType: 'AIR', heightMm: 155, widthMm: 127, depthMm: 97.5, fanDiameterMm: 120,
+    supportedSockets: ['LGA1700', 'AM5', 'AM4'] }
+  const read = (specification: unknown) => createHttpCatalogClient(async () =>
+    json({ ...details[0], product, specification })).get(product.id)
+  assert.deepEqual((await read(spec)).specification, spec)
+  const partial = { ...spec, heightMm: null, fanDiameterMm: null, supportedSockets: [] }
+  assert.deepEqual((await read(partial)).specification, partial)
+  for (const patch of [
+    { coolingType: 'AIO' }, { heightMm: 0 }, { widthMm: -1 }, { depthMm: 10.002 },
+    { fanDiameterMm: 3.5 }, { fanDiameterMm: 32768 }, { supportedSockets: null }, { supportedSockets: 'LGA1700' },
+    { supportedSockets: ['AM4', 'AM4'] }, { supportedSockets: ['AM4/AM5'] }, { supportedSockets: [''] },
+    { supportedSockets: [null] }, { powerConnectors: [] },
+  ]) await assert.rejects(read({ ...spec, ...patch }), hasCode('INVALID_RESPONSE'))
+  const invalid = createHttpCatalogClient(async () => json({ ...details[0], specification: spec }))
+  await assert.rejects(invalid.get(product.id), hasCode('INVALID_RESPONSE'))
+})
+
 test('빈 목록은 정상 응답이며 미확정 가격을 0으로 바꾸지 않는다', async () => {
   const emptyClient = createHttpCatalogClient(async () => json(page([])))
   assert.deepEqual((await emptyClient.search('STORAGE', '')).items, [])

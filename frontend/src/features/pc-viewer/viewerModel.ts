@@ -41,6 +41,7 @@ const products = {
 export type ProductDesign = keyof typeof products
 const designKeys = Object.keys(products) as ProductDesign[]
 const designs = { ...products, ...previews }
+const designTypes = new Set<PartType>(Object.values(designs).map(item => item.type))
 export type DesignKey = keyof typeof designs
 
 const demos = {
@@ -73,6 +74,13 @@ export function availableParts(parts: PartInput[]) {
   return parts.filter(part => part.type !== 'MONITOR' && part.displayName.trim() !== '')
 }
 
+// 저장 PC의 상세 조회와 PC 구성에서 전달된 제원에 동일한 제품 연결 기준을 적용한다.
+export function viewerProductId(part: PartInput) {
+  if (!designTypes.has(part.type) || part.matchStatus !== 'MATCHED' || part.recognitionLevel === 'SPEC_GROUP') return null
+  if (part.recognitionLevel === 'MODEL' && part.type !== 'MOTHERBOARD') return null
+  return part.catalogProductId || null
+}
+
 type Match = { design?: DesignKey; badge?: ViewItem['badge'] }
 
 function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, model?: CatalogModel): Match {
@@ -81,11 +89,12 @@ function matchProduct(part: PartInput, entries: Record<string, DetailEntry>, mod
     const design = matchBoardModel(model)
     return design ? { design, badge: '모델 참고' } : {}
   }
-  if (!part.catalogProductId || part.matchStatus !== 'MATCHED' || part.recognitionLevel === 'SPEC_GROUP') return {}
-  const entry = entries[part.catalogProductId]
+  const id = viewerProductId(part)
+  if (!id) return {}
+  const entry = entries[id]
   if (entry?.status !== 'done') return {}
   const { product } = entry.detail
-  if (product.id !== part.catalogProductId || product.type !== part.type) return {}
+  if (product.id !== id || product.type !== part.type) return {}
   const profile = matchCatalogDesign(product)
   if (profile && product.identityKind !== 'PHYSICAL_VARIANT') {
     return part.recognitionLevel === 'PHYSICAL_VARIANT' ? {} : { design: profile, badge: '모델 참고' }
@@ -115,6 +124,10 @@ export function assemblyLimit(items: ViewItem[]) {
   }
   if (chassis === 'nr200' && key('PSU') === 'mag') {
     return 'NR200은 SFX 장착 위치만 재현해 ATX 파워를 분리해 표시합니다.'
+  }
+  const cooler = key('COOLER')
+  if (chassis === 'nr200' && (cooler === 'u12s' || cooler === 'ak400')) {
+    return '이 3D 모델에서는 타워형 쿨러와 NR200 측면 패널이 겹쳐 분해 상태로 표시합니다.'
   }
 }
 

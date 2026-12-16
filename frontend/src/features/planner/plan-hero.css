@@ -1,0 +1,177 @@
+.planner-shell:has(.planner-results) > .planner-toolbar { margin-bottom: 16px; }
+.planner-results {
+  --result-accent: light-dark(#08759f, #84d9fd);
+  --result-action: light-dark(#076f99, #86dcff);
+  --result-ink: light-dark(#fff, #062739);
+  --result-text: light-dark(#3b4c5c, #c6d1db);
+  --result-line: light-dark(#ccd6e0, #434c55);
+  scroll-margin-top: 92px;
+  letter-spacing: -.022em;
+}
+.planner-results:focus { outline: none; }
+.planner-results .planner-plan-card { gap: 12px; }
+.plan-context, .plan-conditions, .plan-conditions strong, .plan-context > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.plan-conditions { margin-right: auto; gap: 8px 14px; flex-wrap: wrap; }
+.plan-conditions strong { color: var(--result-text); font-weight: 600; }
+.plan-conditions span { border-left: 1px solid var(--result-line); padding-left: 14px; line-height: 1; }
+.plan-context > button {
+  flex-shrink: 0;
+  padding: 6px 9px;
+  background: none;
+  border: 0;
+  font: 600 13px/1.45 var(--sans);
+  border-radius: 6px;
+}
+.plan-context button svg, .plan-conditions strong svg { flex-shrink: 0; }
+.plan-context > button:hover { background: var(--accent-bg); color: var(--accent); }
+.plan-result { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 21px; }
+.plan-conclusion {
+  margin: 0;
+  color: var(--text-h);
+  font-size: clamp(25px, 2.8cqi, 32px);
+  font-weight: 720;
+  letter-spacing: -.043em;
+  line-height: 1.26;
+}
+.plan-conclusion .is-accent { color: var(--result-accent); }
+.plan-conclusion .is-warning, .plan-deficit, .plan-eyebrow.is-offer { color: var(--manual); }
+.plan-conclusion .is-danger, .plan-eyebrow.is-blocked { color: var(--danger); }
+.plan-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+  min-height: 300px;
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.plan-studio { position: relative; }
+.plan-studio:has(.plan-visual-tabs) { --product-top: 44px; }
+.plan-visual-tabs {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  display: flex;
+  padding: 3px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  gap: 4px;
+}
+.plan-visual-tabs button {
+  padding: 5px 10px;
+  font: 600 12px/1.3 var(--sans);
+  border-radius: 5px;
+  color: var(--text);
+  border: 0;
+  background: none;
+}
+.plan-visual-tabs button:is([aria-pressed='true'], :hover) { background: var(--accent-bg); color: var(--result-accent); }
+.plan-offer {
+  align-self: center;
+  padding: clamp(20px, 2.65cqi, 33px) clamp(24px, 3.5cqi, 42px);
+  line-height: 1.4;
+}
+.plan-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 680;
+  margin-bottom: 7px;
+  color: var(--result-accent);
+  font-size: 13px;
+}
+.plan-eyebrow .link-button { margin-left: auto; font-size: 13px; }
+.plan-offer h2 {
+  font-size: clamp(25px, 3.65cqi, 37px);
+  font-weight: 710;
+  line-height: 1.21;
+  letter-spacing: -.042em;
+  margin: 0;
+  color: var(--text-h);
+  text-wrap: balance;
+}
+.plan-offer h2.is-long { font-size: clamp(21px, 2.45cqi, 28px); }
+.plan-offer h2 small { display: block; font-size: 13px; margin-top: 5px; letter-spacing: -.02em; }
+.plan-variant { color: var(--result-text); font-size: 14px; font-weight: 500; letter-spacing: 0; margin: 5px 0 0; }
+.plan-installed { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); margin: 8px 0 0; }
+.plan-installed svg { flex-shrink: 0; }
+.plan-replacement.is-multi { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; margin-top: 13px; }
+.plan-replacement.is-multi h2 { font-size: 16px; line-height: 1.4; font-weight: 650; letter-spacing: -.02em; text-wrap: pretty; }
+.plan-replacement.is-multi b { font-size: 14px; color: var(--result-text); font-weight: 600; }
+.plan-replacement.is-multi .plan-installed { grid-column: 1 / -1; margin: 3px 0 0; }
+.plan-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 3px 12px;
+  flex-wrap: wrap;
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+  margin: 19px 0 17px;
+  color: var(--text);
+  font-size: 13px;
+}
+.plan-amount strong {
+  font-size: clamp(22px, 2.8cqi, 28px);
+  font-weight: 720;
+  letter-spacing: -.034em;
+  color: var(--text-h);
+  line-height: 1.23;
+}
+.plan-amount small { font-size: .7em; font-weight: 600; padding-left: 2px; }
+.plan-offer-actions { display: flex; align-items: stretch; gap: 9px; flex-wrap: wrap; }
+.plan-offer-actions button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--result-line);
+  border-radius: 8px;
+  color: var(--text-h);
+  font: 650 14px/1.4 var(--sans);
+  background: transparent;
+  min-height: 41px;
+}
+.plan-offer-actions button:first-child:nth-last-child(3) { flex-basis: 100%; }
+.plan-offer-actions button:hover { background: var(--code-bg); }
+.plan-offer-actions .plan-main-action { border-color: transparent; background: var(--result-action); color: var(--result-ink); }
+.plan-offer-actions .plan-main-action:hover { background: color-mix(in srgb, var(--result-action), var(--text-h) 12%); }
+.plan-explanation { font-size: 14px; line-height: 1.55; color: var(--text); }
+.plan-explanation strong { color: var(--text-h); font-size: 16px; margin-right: 14px; }
+.plan-explanation p { margin: 4px 0; }
+.plan-excluded { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--manual); }
+.plan-excluded .link-button { padding: 0; font-size: 13px; }
+.plan-sources { font-size: 14px; line-height: 1.65; color: var(--text); }
+.plan-sources .planner-details { margin: 6px 0 0; }
+.plan-sources summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text);
+  padding-block: 6px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.plan-sources summary:hover { color: var(--accent); }
+.plan-sources .planner-details > p { margin: 8px 0; }
+@media (max-height: 820px) {
+  .planner-shell:has(.planner-results) > .planner-toolbar { margin-bottom: 10px; }
+  .planner-results .planner-plan-card { gap: 9px; }
+  .plan-result { row-gap: 16px; }
+  .plan-hero { min-height: 272px; }
+  .plan-offer { padding-block: 22px; }
+  .plan-amount { margin-block: 14px; padding-top: 12px; }
+}
+@container (max-width: 965px) {
+  .plan-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-offer { padding-inline: 22px; }
+  .plan-offer-actions button { padding-inline: 8px; }
+  .plan-conditions, .plan-conditions strong { font-size: 13px; }
+}

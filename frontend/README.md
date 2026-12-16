@@ -19,9 +19,9 @@ PC 구성의 **부품 배치도** 또는 저장된 PC 상세의 **부품 구성*
 | --- | --- | --- |
 | 케이스 | [Fractal Pop Air Black Solid](https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-black-solid/), [ASUS Prime AP201 Mesh](https://www.asus.com/sg/motherboards-components/cases/prime/asus-prime-ap201-microatx-case/techspec/), [Cooler Master NR200](https://www.coolermaster.com/en-us/products/masterbox-nr200.html) | 승인 목록의 검은색 3종을 품번까지 대조한다. 강판과 타공망, 후면 슬롯 수와 팬 위치를 구분한다. |
 | 메인보드 | [TUF B860-PLUS WIFI](https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b860-plus-wifi/techspec/), [B650M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B650M-MORTAR-WIFI/Specification), [B860M MORTAR WIFI](https://www.msi.com/Motherboard/MAG-B860M-MORTAR-WIFI/Specification), [B850M Pro RS](https://www.asrock.com/mb/AMD/B850M%20Pro%20RS/index.asp#Specification), [B650I EDGE WIFI](https://www.msi.com/Motherboard/MPG-B650I-EDGE-WIFI/Specification) | TUF 판매 상품과 참조 행을 구분한다. 모델 참조 4종과 EDGE의 기존 미분류 행은 모델 참고로만 표시한다. |
-| CPU 쿨러 | [Noctua NH-U12S](https://www.noctua.at/en/products/nh-u12s/specifications), [DeepCool AK400 ZERO DARK](https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml), [Noctua NH-L9a-AM5](https://www.noctua.at/en/products/nh-l9a-am5/specifications) | 승인 목록에 쿨러가 없어 예시와 단독 미리보기에서만 고른다. 사용자 PC의 쿨러 이름은 자동 연결에 쓰지 않는다. |
+| CPU 쿨러 | [Noctua NH-U12S](https://www.noctua.at/en/products/nh-u12s/specifications), [DeepCool AK400 ZERO DARK](https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml), [Noctua NH-L9a-AM5](https://www.noctua.at/en/products/nh-l9a-am5/specifications) | [데스크톱 카탈로그 확장 v1](../docs/desktop-catalog.md) 적용 후 해당 제품을 연결하면 전용 외형을 표시한다. 이름만 입력하면 공통 외형을 쓴다. |
 
-[외형 등록부](src/features/pc-viewer/catalogDesigns.ts)에서는 [승인 상품 목록](../workers/catalog-prices/generated/catalog-power-case-approved.json)의 상품 공통 ID와 [모델 검토 목록](../data/catalog-review/pilot-import-preview-2026-10-10.json)의 모델 공통 ID를 따로 검증한다. 예시의 SFX 파워는 특정 상품과 연결되지 않은 공통 모델이다. 전용 케이스와 메인보드의 장착점이 맞지 않거나 NR200에 전용 ATX 파워가 선택되면 분해 상태로 표시한다. 이는 뷰어에 구현된 장착 위치의 제약이다. 구매 전 실제 규격과 호환성 검사 결과를 별도로 확인한다.
+[외형 등록부](src/features/pc-viewer/catalogDesigns.ts)에서는 [승인 상품](../workers/catalog-prices/generated/catalog-power-case-approved.json)과 [추가 쿨러](../backend/src/main/resources/catalog/desktop-expansion-v1.json)의 상품 공통 ID, [모델 검토 목록](../data/catalog-review/pilot-import-preview-2026-10-10.json)의 모델 공통 ID를 구분한다. 예시의 SFX 파워는 특정 상품과 연결되지 않은 공통 모델이다. 전용 케이스와 메인보드의 장착점이 맞지 않거나 NR200에 전용 ATX 파워, NH-U12S 또는 AK400 ZERO DARK를 조합하면 분해 상태로 표시한다. 이 동작은 뷰어의 장착 위치 제약을 반영한다. 호환성 검사는 쿨러 장착과 간섭 여부를 판정하지 않는다.
 
 ### 조명과 냉각 장치
 
@@ -86,6 +86,21 @@ PC 구성, PC 수정, 내 PC 목록·상세와 업그레이드 플랜은 같은 
 - 배치도의 RAM 두 자리는 각 모듈의 원래 입력 행을 가리킨다. 한 행의 수량이 2개이면 어느 쪽을 눌러도 같은 행을 편집한다. 판매 묶음의 수량·용량으로 장착 정보를 덮어쓰지 않는다.
 
 구성 화면과 플랜의 열 수는 사이드바를 제외한 **본문 폭**을 기준으로 바뀐다. 구성 화면은 본문 1100px 이하에서 두 열, 760px 이하에서 한 열로 표시한다. 플랜은 본문 800px 이하에서 한 열로 표시한다. 모바일의 저장 버튼 줄은 공간이 부족하면 다음 줄로 내려가고, PC 목록 카드와 선택 표시도 화면 안에 들어오게 한다.
+
+## 부품 선택과 추천 결과의 제품 이미지
+
+- [제품 자료 목록](src/features/planner/productMediaCatalog.ts)은 카탈로그의 CPU·그래픽카드별 제조사 페이지와 확인한 사진을 관리한다. [연결 규칙](src/features/planner/productMedia.ts)은 공통 식별자, 부품 종류, 제조사, 전체 모델명, 품번이 모두 일치할 때만 자료를 노출한다. 품번이 양쪽 모두 미기재인 경우에도 나머지 값이 일치해야 한다. 로컬 DB의 상품 번호나 이름만으로 사진을 추정하지 않는다.
+- [제품별 참고 이미지 11종](../art/planner-products/README.md)은 부품 선택 상세와 추천 카드에서 **AI 렌더**로 표시한다. [렌더 목록](src/features/catalog/productRenders.ts)은 실물 사진과 분리한다. RAM은 모듈 수와 개당 용량을 필수로 확인한다. CPU 소켓, GPU 칩셋·VRAM, RAM 세대·전송률이 제공되면 등록한 제원과 충돌하지 않는지도 확인한다.
+- 선택한 이미지 한 장을 로컬에서 읽는다. 부품 선택에서는 이미지를 눌러 확대하고 다시 눌러 축소한다. 추천 카드의 확대 창은 실물 사진에는 출처와 라이선스를, 렌더에는 제작 방식과 실물 차이 안내를 표시한다. **참고 3D**에서는 기존 앞뒷면과 지원 모델의 360° 회전을 사용한다. 로드에 실패하면 선택 상세에서는 이미지를 숨기고 추천 카드에서는 참고 외형을 보여 준다. 제조사 페이지는 링크를 눌렀을 때만 연다.
+- 새 사진은 각인·제품 표기와 제조사 제원을 대조하고 사용 범위를 확인한 뒤 [사진 폴더](public/planner-products/photos)에 WebP로 넣는다. 목록의 해당 제품에만 `photo`를 추가하고 [출처 안내](public/planner-products/photos/NOTICE.txt)에 저자, 원본 주소, 라이선스, 변경 내역을 함께 기록한다. `silhouette`은 카드에서 배경을 가릴 때 쓰는 선택 속성이다. 확대 창은 저장된 사진 전체를 보여 준다.
+- `node --test tests/planProductVisual.test.ts tests/recommendationProducts.test.ts tests/plannerNavigation.test.mjs`로 등록 자료와 카탈로그·제조사 출처의 일치, 이미지 파일, 플랜 전환과 로딩 실패를 확인한다.
+
+## 부품 가격과 추천 비용
+
+- [공통 단가](src/features/catalog/projectPrice.ts)는 [시연용 가격표](src/features/catalog/comparisonPrices.ts)에 지정된 상품과 적용 조건이 맞으면 해당 금액을 쓴다. 신규 13종과 기존 5종의 빈 가격을 보완하고, 기존 CPU·GPU 7종은 지정한 금액과 시각이 일치하는 기록에만 보정을 적용한다. 나머지는 마지막 유효 관측, 해당 상품의 참고 금액 순으로 확인한다. 모두 없으면 가격 미확인으로 표시한다.
+- 부품 검색, PC 구성 합계, 기존 보드 유지 추천, 보드 교체 대안, 예산 조정에 같은 가격을 쓴다. 추천은 가격 출처로 후보를 제한하지 않는다. 장착 확인 전용 모델은 교체 후보에서 제외한다.
+- 현재 구성은 입력한 수량을 반영하며 RAM은 동일 제품의 모듈 수를 판매 묶음 수로 환산한다. 묶음이 맞지 않으면 확인이 필요한 항목으로 분리한다. 추천 비용에는 교체하는 제품만 포함한다.
+- 제품 상세의 **가격 판단 및 이력**에서 비교 금액 안내와 원자료를 확인한다. 시연용 금액을 서버에 기록하지 않으며 가격 판단에는 기존 관측 자료만 사용한다.
 
 ## 호환성 안내
 

@@ -1,0 +1,394 @@
+{
+  "reviewedAt": "2026-12-15T05:51:54Z",
+  "products": [
+    {
+      "canonicalId": "da83964c-92c5-4a66-ac1b-0f2f86b33cf8",
+      "type": "COOLER",
+      "manufacturer": "Noctua",
+      "modelName": "NH-U12S",
+      "partNumber": null,
+      "sourceUrl": "https://www.noctua.at/en/products/nh-u12s/specifications",
+      "specification": {
+        "coolingType": "AIR",
+        "heightMm": 158,
+        "widthMm": 125,
+        "depthMm": 71,
+        "fanDiameterMm": 120,
+        "supportedSockets": [
+          "AM5",
+          "AM4",
+          "LGA1700",
+          "LGA1851",
+          "LGA1954",
+          "LGA1156",
+          "LGA1155",
+          "LGA1150",
+          "LGA1151",
+          "LGA1200"
+        ]
+      }
+    },
+    {
+      "canonicalId": "e892d604-c891-4839-86a3-24b3e58c00a9",
+      "type": "COOLER",
+      "manufacturer": "DeepCool",
+      "modelName": "AK400 ZERO DARK",
+      "partNumber": "R-AK400-BKNNMN-G-2",
+      "sourceUrl": "https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-ZERO-DARK-Performance-CPU-Cooler-1700-AM5/2022/16140.shtml",
+      "specification": {
+        "coolingType": "AIR",
+        "heightMm": 155,
+        "widthMm": 127,
+        "depthMm": 97,
+        "fanDiameterMm": 120,
+        "supportedSockets": [
+          "AM5",
+          "AM4",
+          "LGA1700",
+          "LGA1200",
+          "LGA1151",
+          "LGA1150",
+          "LGA1155"
+        ]
+      }
+    },
+    {
+      "canonicalId": "6afe7ec4-8c1b-4b3e-bf2d-3a278bbd05c9",
+      "type": "COOLER",
+      "manufacturer": "Noctua",
+      "modelName": "NH-L9a-AM5",
+      "partNumber": null,
+      "sourceUrl": "https://www.noctua.at/en/products/nh-l9a-am5/specifications",
+      "specification": {
+        "coolingType": "AIR",
+        "heightMm": 37,
+        "widthMm": 114,
+        "depthMm": 92,
+        "fanDiameterMm": 92,
+        "supportedSockets": [
+          "AM5"
+        ]
+      }
+    },
+    {
+      "canonicalId": "6544495b-7ee3-43db-a990-feb8a0c10b34",
+      "type": "STORAGE",
+      "manufacturer": "Samsung",
+      "modelName": "870 EVO 500GB",
+      "partNumber": "MZ-77E500BW",
+      "sourceUrl": "https://www.samsung.com/tr/memory-storage/sata-ssd/mz-77e500bw/",
+      "specification": {
+        "storageKind": "SSD",
+        "capacityBytes": 500000000000,
+        "advertisedCapacityGb": 500,
+        "capacityBasis": "DECIMAL_GB",
+        "formFactor": "TWO_POINT_FIVE_INCH",
+        "busInterface": "SATA",
+        "interfaceProtocol": null,
+        "pcieVersion": null,
+        "pcieLanes": null,
+        "nvmeVersion": null,
+        "sataVersion": "3.0",
+        "connectorKey": null,
+        "m2LengthCode": null,
+        "lengthMm": 100,
+        "widthMm": 69.85,
+        "heightMm": 6.8,
+        "dimensionsBasis": "PUBLISHED",
+        "heatsinkIncluded": null
+      }
+    },
+    {
+      "canonicalId": "2332cfa8-505f-44cf-b05c-819a89505f3b",
+      "type": "STORAGE",
+      "manufacturer": "Samsung",
+      "modelName": "970 EVO Plus 1TB",
+      "partNumber": "MZ-V7S1T0BW",
+      "sourceUrl": "https://www.samsung.com/sec/support/model/MZ-V7S1T0BW/",
+      "specification": {
+        "storageKind": "SSD",
+        "capacityBytes": 1000000000000,
+        "advertisedCapacityGb": 1000,
+        "capacityBasis": "DECIMAL_GB",
+        "formFactor": "M2",
+        "busInterface": "PCIE",
+        "interfaceProtocol": "NVME",
+        "pcieVersion": "3.0",
+        "pcieLanes": 4,
+        "nvmeVersion": "1.3",
+        "sataVersion": null,
+        "connectorKey": null,
+        "m2LengthCode": "2280",
+        "lengthMm": 80.15,
+        "widthMm": 22.15,
+        "heightMm": 2.38,
+        "dimensionsBasis": "MANUFACTURER_MAXIMUM",
+        "heatsinkIncluded": false
+      }
+    },
+    {
+      "canonicalId": "5eb2558e-e8ea-49d3-a1fb-dab8f789782a",
+      "type": "STORAGE",
+      "manufacturer": "Samsung",
+      "modelName": "990 PRO 2TB",
+      "partNumber": "MZ-V9P2T0BW",
+      "sourceUrl": "https://www.samsung.com/es/memory-storage/nvme-ssd/990-pro-2tb-nvme-pcie-gen-4-mz-v9p2t0bw/",
+      "specification": {
+        "storageKind": "SSD",
+        "capacityBytes": 2000000000000,
+        "advertisedCapacityGb": 2000,
+        "capacityBasis": "DECIMAL_GB",
+        "formFactor": "M2",
+        "busInterface": "PCIE",
+        "interfaceProtocol": "NVME",
+        "pcieVersion": "4.0",
+        "pcieLanes": 4,
+        "nvmeVersion": "2.0",
+        "sataVersion": null,
+        "connectorKey": null,
+        "m2LengthCode": "2280",
+        "lengthMm": 80,
+        "widthMm": 22,
+        "heightMm": 2.3,
+        "dimensionsBasis": "PUBLISHED",
+        "heatsinkIncluded": false
+      }
+    },
+    {
+      "canonicalId": "104b7f2f-d320-4df3-863c-b9089d6686ca",
+      "type": "STORAGE",
+      "manufacturer": "Samsung",
+      "modelName": "9100 PRO 1TB",
+      "partNumber": "MZ-VAP1T0BW",
+      "sourceUrl": "https://www.samsung.com/uk/memory-storage/nvme-ssd/9100-pro-1tb-nvme-pcie-gen-5-mz-vap1t0bw/",
+      "specification": {
+        "storageKind": "SSD",
+        "capacityBytes": 1000000000000,
+        "advertisedCapacityGb": 1000,
+        "capacityBasis": "DECIMAL_GB",
+        "formFactor": "M2",
+        "busInterface": "PCIE",
+        "interfaceProtocol": "NVME",
+        "pcieVersion": "5.0",
+        "pcieLanes": 4,
+        "nvmeVersion": "2.0",
+        "sataVersion": null,
+        "connectorKey": null,
+        "m2LengthCode": "2280",
+        "lengthMm": 80.15,
+        "widthMm": 22.15,
+        "heightMm": 2.38,
+        "dimensionsBasis": "MANUFACTURER_MAXIMUM",
+        "heatsinkIncluded": false
+      }
+    },
+    {
+      "canonicalId": "e05fa5f2-e734-4434-8b1c-83f5bddb3643",
+      "type": "STORAGE",
+      "manufacturer": "KIOXIA",
+      "modelName": "EXCERIA PLUS G3 1TB",
+      "partNumber": "LSD10Z001TG8",
+      "sourceUrl": "https://europe.kioxia.com/en-europe/personal/ssd/exceria-plus-g3-nvme-ssd.html",
+      "specification": {
+        "storageKind": "SSD",
+        "capacityBytes": 1000000000000,
+        "advertisedCapacityGb": 1000,
+        "capacityBasis": "DECIMAL_GB",
+        "formFactor": "M2",
+        "busInterface": "PCIE",
+        "interfaceProtocol": "NVME",
+        "pcieVersion": "4.0",
+        "pcieLanes": 4,
+        "nvmeVersion": "1.4",
+        "sataVersion": null,
+        "connectorKey": null,
+        "m2LengthCode": "2280",
+        "lengthMm": 80.15,
+        "widthMm": 22.15,
+        "heightMm": 2.63,
+        "dimensionsBasis": "PUBLISHED",
+        "heatsinkIncluded": null
+      }
+    },
+    {
+      "canonicalId": "86fad4a5-b8f1-4b4a-b65f-d42948d5507e",
+      "type": "PSU",
+      "manufacturer": "MSI",
+      "modelName": "MAG A550BN",
+      "partNumber": null,
+      "sourceUrl": "https://us.msi.com/Power-Supply/MAG-A550BN/Specification",
+      "specification": {
+        "ratedPowerW": 550,
+        "formFactor": "ATX",
+        "lengthMm": 140,
+        "widthMm": 150,
+        "heightMm": 86,
+        "atxVersion": null,
+        "powerConnectorsKnown": true,
+        "powerConnectors": [
+          {
+            "connectorType": "ATX_24PIN",
+            "connectorCount": 1,
+            "independentCableCount": null,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "EPS_4_4PIN",
+            "connectorCount": 1,
+            "independentCableCount": null,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "PCIE_6_2PIN",
+            "connectorCount": 2,
+            "independentCableCount": null,
+            "maxPowerW": null
+          }
+        ]
+      }
+    },
+    {
+      "canonicalId": "c00a66f9-585b-42f8-9099-7001abfd1da9",
+      "type": "PSU",
+      "manufacturer": "MSI",
+      "modelName": "MAG A750BN PCIE5",
+      "partNumber": null,
+      "sourceUrl": "https://www.msi.com/Power-Supply/MAG-A750BN-PCIE5/Specification",
+      "specification": {
+        "ratedPowerW": 750,
+        "formFactor": "ATX",
+        "lengthMm": 140,
+        "widthMm": 150,
+        "heightMm": 86,
+        "atxVersion": null,
+        "powerConnectorsKnown": true,
+        "powerConnectors": [
+          {
+            "connectorType": "ATX_24PIN",
+            "connectorCount": 1,
+            "independentCableCount": null,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "EPS_4_4PIN",
+            "connectorCount": 2,
+            "independentCableCount": null,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "PCIE_6_2PIN",
+            "connectorCount": 2,
+            "independentCableCount": null,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "PCIE_16PIN_UNSPECIFIED",
+            "connectorCount": 1,
+            "independentCableCount": null,
+            "maxPowerW": 300
+          }
+        ]
+      }
+    },
+    {
+      "canonicalId": "6a75d5c8-af80-4743-a8d5-3349f3fe3ada",
+      "type": "PSU",
+      "manufacturer": "Corsair",
+      "modelName": "RM850x ATX 3.1",
+      "partNumber": "CP-9020270-KR",
+      "sourceUrl": "https://www.corsair.com/kr/ko/p/psu/cp-9020270-kr/rmx-series-rm850x-fully-modular-power-supply-kr-cp-9020270-kr",
+      "specification": {
+        "ratedPowerW": 850,
+        "formFactor": "ATX",
+        "lengthMm": 160,
+        "widthMm": 150,
+        "heightMm": 86,
+        "atxVersion": "3.1",
+        "powerConnectorsKnown": true,
+        "powerConnectors": [
+          {
+            "connectorType": "ATX_24PIN",
+            "connectorCount": 1,
+            "independentCableCount": 1,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "EPS_4_4PIN",
+            "connectorCount": 2,
+            "independentCableCount": 2,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "PCIE_6_2PIN",
+            "connectorCount": 3,
+            "independentCableCount": 3,
+            "maxPowerW": null
+          },
+          {
+            "connectorType": "PCIE_12V_2X6",
+            "connectorCount": 1,
+            "independentCableCount": 1,
+            "maxPowerW": null
+          }
+        ]
+      }
+    },
+    {
+      "canonicalId": "96b613c7-352a-4626-83cb-47edeb87ec9a",
+      "type": "CASE",
+      "manufacturer": "Fractal Design",
+      "modelName": "Pop Mini Air RGB Black TG Clear Tint",
+      "partNumber": "FD-C-POR1M-06",
+      "sourceUrl": "https://www.fractal-design.com/products/cases/pop-series/pop-mini-air/pop-mini-air-rgb-black-tg-clear-tint/",
+      "specification": {
+        "motherboardFormFactorsKnown": true,
+        "motherboardFormFactors": [
+          "MICRO_ATX",
+          "MINI_ITX"
+        ],
+        "psuFormFactorsKnown": true,
+        "psuFormFactors": [
+          "ATX"
+        ],
+        "maxPsuLengthMm": 150,
+        "maxGpuLengthMm": 365,
+        "maxGpuHeightMm": null,
+        "maxGpuThicknessMm": null,
+        "expansionSlotCount": 4,
+        "gpuClearanceConditions": "전면 팬을 포함한 길이입니다. 라디에이터를 추가하는 경우 장착 공간을 확인해 주세요.",
+        "psuClearanceConditions": "제조사가 공표한 ATX 파워의 최대 길이입니다. 케이블 여유 공간도 확인해 주세요.",
+        "gpuClearanceUnconditional": false,
+        "psuClearanceUnconditional": true
+      }
+    },
+    {
+      "canonicalId": "8f5aca31-bc07-4c57-943c-92a459f9b858",
+      "type": "CASE",
+      "manufacturer": "Fractal Design",
+      "modelName": "Pop 2 Air Black TG",
+      "partNumber": "FD-C-POA2A-02",
+      "sourceUrl": "https://www.fractal-design.com/products/cases/pop-series/pop-2-air/pop-2-air-black-tg/",
+      "specification": {
+        "motherboardFormFactorsKnown": true,
+        "motherboardFormFactors": [
+          "ATX",
+          "MICRO_ATX",
+          "MINI_ITX"
+        ],
+        "psuFormFactorsKnown": true,
+        "psuFormFactors": [
+          "ATX"
+        ],
+        "maxPsuLengthMm": 180,
+        "maxGpuLengthMm": 416,
+        "maxGpuHeightMm": null,
+        "maxGpuThicknessMm": null,
+        "expansionSlotCount": 7,
+        "gpuClearanceConditions": "최대 길이 기준입니다. 전면 장착물과 전원 케이블 여유 공간을 확인해 주세요.",
+        "psuClearanceConditions": "제조사가 공표한 ATX 파워의 최대 길이입니다. 케이블 여유 공간도 확인해 주세요.",
+        "gpuClearanceUnconditional": false,
+        "psuClearanceUnconditional": true
+      }
+    }
+  ]
+}

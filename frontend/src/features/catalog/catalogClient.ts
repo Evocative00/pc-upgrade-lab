@@ -99,7 +99,7 @@ function isReferenceEstimate(value: unknown, type: unknown): boolean {
       && (value.confidence === 'ESTIMATED' || q.saleUnit === value.saleUnit && q.moduleCount === value.moduleCount))
 }
 
-function isPriceStatus(value: unknown, currentPrice: unknown): boolean {
+export function isPriceStatus(value: unknown, currentPrice: unknown): boolean {
   if (value === undefined || value === null) return true
   if (!isObject(value) || typeof value.includedInTotal !== 'boolean') return false
   const hasPrice = currentPrice !== null && currentPrice !== undefined
@@ -177,6 +177,7 @@ function isSpecification(type: PartType, value: unknown): value is CatalogSpecif
       (['GPU', 'PSU'].includes(type) && key === 'powerConnectors' && Array.isArray(item) && item.every((connector: unknown) =>
         isObject(connector) && isText(connector.connectorType) &&
         Number.isSafeInteger(connector.connectorCount) && Number(connector.connectorCount) > 0)) ||
+      (type === 'COOLER' && key === 'supportedSockets' && Array.isArray(item)) ||
       (type === 'CASE' && ['motherboardFormFactors', 'psuFormFactors'].includes(key)
         && Array.isArray(item) && item.every((factor) => typeof factor === 'string'))) &&
     validHardwareSpecification(type, value)
@@ -213,6 +214,15 @@ function validHardwareSpecification(type: PartType, specs: Record<string, unknow
   const uniqueCodes = (value: unknown, allowed: string[]) => Array.isArray(value)
     && new Set(value).size === value.length && value.every((code) => typeof code === 'string' && allowed.includes(code))
   const psuFactors = ['ATX', 'SFX', 'SFX_L']
+  if (type === 'COOLER') {
+    const sockets = specs.supportedSockets
+    return specs.coolingType === 'AIR'
+      && ['heightMm', 'widthMm', 'depthMm'].every((key) => optional(specs[key],
+        (value) => positive(value) && Number(value) < 1_000_000 && Number(Number(value).toFixed(2)) === value))
+      && optional(specs.fanDiameterMm, (value) => integer(value) && Number(value) <= 32767)
+      && Array.isArray(sockets) && new Set(sockets).size === sockets.length
+      && sockets.every((code) => isText(code, 32) && /^[A-Z0-9][A-Z0-9_+.-]*$/.test(code))
+  }
   if (type === 'PSU') {
     const allowed = ['ATX_24PIN', 'EPS_4_4PIN', 'PCIE_6_2PIN', 'PCIE_6PIN', 'PCIE_8PIN',
       'PCIE_16PIN_UNSPECIFIED', 'PCIE_12VHPWR', 'PCIE_12V_2X6']

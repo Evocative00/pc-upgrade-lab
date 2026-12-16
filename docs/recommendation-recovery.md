@@ -17,11 +17,11 @@
 
 ## 조건 변경과 복원
 
-1. [추천 계산](../frontend/src/features/planner/upgradeRecommendation.ts)에서 같은 예산과 가격 범위로 원래 게임 목표를 통과하는 조합을 먼저 찾는다. 사용자가 제외한 제품은 다시 넣지 않는다. [미리보기](../frontend/src/features/planner/recoveryPreview.ts)에서도 현재 추천의 GPU만 바꿔 해결할 수 있는지 확인한다.
-2. 목표를 유지하면서 참고 추정가를 포함하는 방법과 예산을 늘리는 방법을 각각 계산한다. 예산 밖에 통과하는 게임 구성이 있으면 그중 가장 저렴한 총액으로 다시 검증한다. 부품별 최저가 합계나 최고 성능 안의 금액도 재검사에 쓸 수 있다. 실제로 목표를 통과하고 변경 후 추천 플랜 총액이 제안 예산과 일치할 때만 증액을 제안한다.
+1. [추천 계산](../frontend/src/features/planner/upgradeRecommendation.ts)에서 같은 예산으로 원래 게임 목표를 통과하는 조합을 먼저 찾는다. 사용자가 제외한 제품은 다시 넣지 않는다. [미리보기](../frontend/src/features/planner/recoveryPreview.ts)에서도 현재 추천의 GPU만 바꿔 해결할 수 있는지 확인한다.
+2. 모든 후보에 [같은 가격 규칙](catalog-current-prices.md#화면과-합계)을 적용하고, 목표를 유지하면서 예산을 늘리는 방법을 계산한다. 예산 밖에 통과하는 게임 구성이 있으면 그중 가장 저렴한 총액으로 다시 검증한다. 부품별 최저가 합계나 최고 성능 안의 금액도 재검사에 쓸 수 있다. 실제로 목표를 통과하고 변경 후 추천 플랜 총액이 제안 예산과 일치할 때만 증액을 제안한다.
 3. 현재 목적에 맞춰 게임 FPS 또는 해상도, Premiere Pro 편집 해상도, DaVinci Resolve 작업 규모 중 하나씩 조정한다. 선택지 간 거리가 가까운 순서로 확인한다. 예산을 올리는 방법만 찾은 경우에는 한 단계 조정으로 현재 PC를 유지할 수 있는지도 확인한다.
 4. 실제 화면과 같은 부품 선택 규칙과 추천 계산을 사용한다. [최종 구성 진단](../frontend/src/features/planner/planPerformance.ts)이 모든 목표를 충족한다고 판정한 안만 최대 두 개까지 보여 준다. 일부 목표가 미확인이면 성공으로 표시하지 않는다.
-5. [적용과 복원](../frontend/src/features/planner/UpgradePlanner.tsx)은 사용자 선택으로 실행한다. 예산이나 목표를 바꾼 경우 같은 PC의 열린 화면에서 직전 조건과 플랜을 복원할 수 있다. 직접 입력하거나 화면을 새로 열면 이 복원 기록은 사라진다. GPU 변경은 직접 선택 초기화로, 추정가 포함은 가격 범위 버튼으로 되돌린다.
+5. [적용과 복원](../frontend/src/features/planner/UpgradePlanner.tsx)은 사용자 선택으로 실행한다. 예산이나 목표를 바꾼 경우 같은 PC의 열린 화면에서 직전 조건과 플랜을 복원할 수 있다. 직접 입력하거나 화면을 새로 열면 이 복원 기록은 사라진다. GPU 변경은 직접 선택 초기화로 되돌린다.
 
 모든 사양을 채우더라도 특정 작업의 속도는 떨어질 수 있다. 예를 들어 CPU까지 바꾸기 위해 GPU를 다른 제품으로 교체하면 Blender 렌더 시간이 늘어날 수 있다. 같은 작업 조건에서 선택한 플랜의 교체 제품이 바뀌면 첫 번째 프로그램의 대표 수치를 비교한다. 양쪽 값이 모두 확인되고 표시값에 차이가 있을 때만 비교를 보여 준다.
 
@@ -29,4 +29,4 @@
 
 ## 회귀 검증
 
-`frontend`에서 `npm.cmd test`를 실행한다. [조건별 계산 테스트](../frontend/tests/recoveryPreview.test.ts)는 가격 범위, 예산 상한, 제외 목록, 목표 변경, FPS 경계와 미확인 사양을 다룬다. [화면 테스트](../frontend/tests/plannerNavigation.test.mjs)는 변경 전후 입력값, 복원, 상품 재조회, 직접 선택 보존과 안내 버튼의 동작을 검증한다.
+`frontend`에서 `npm.cmd test`를 실행한다. [조건별 계산 테스트](../frontend/tests/recoveryPreview.test.ts)는 교체 비용, 예산 상한, 제외 목록, 목표 변경, FPS 경계와 미확인 사양을 다룬다. [화면 테스트](../frontend/tests/plannerNavigation.test.mjs)는 변경 전후 입력값, 복원, 상품 재조회, 직접 선택 보존과 안내 버튼의 동작을 검증한다.

@@ -29,7 +29,7 @@ test('서버의 단일 필드와 RAM 인덱스를 최종 구성 순서로 연결
   const drafts = [draft('CPU', 'cpu'), draft('STORAGE', 'ssd'), draft('RAM', 'ram-a'), draft('MOTHERBOARD', 'board'),
     draft('RAM', 'ram-b'), draft('GPU', 'gpu'), draft('PSU', 'psu'), draft('CASE', 'case')]
   const replacement: ScoredProduct = {
-    id: 'ram-b', name: '교체 RAM', priceKrw: 10_000, priceKind: 'ESTIMATE', priceSource: null, priceUrl: null,
+    id: 'ram-b', name: '교체 RAM', priceKrw: 10_000,
     score: 32, ratio: 2, vramGiB: null, meetsTarget: true,
   }
   const replacedPlan: UpgradePlan = { ...plan, items: [{ kind: 'RAM', currentLabel: '기존 RAM',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { boardFitsMemory, installedMemory } from '../src/features/planner/platformMemory.ts'
+import { noCandidateReason, reviewDetails } from '../src/features/planner/candidateReview.ts'
 import * as platform from '../src/features/planner/upgradePlatform.ts'
 import type { PartInput, PartType } from '../src/features/pc-scan/types.ts'
 import { defaultGoal, type UpgradeGoal } from '../src/features/planner/plannerGoal.ts'
@@ -17,8 +18,8 @@ function part(type: PartType, displayName: string, specs: PartInput['specs'] = {
   return { type, displayName, rawName: null, specs, quantity, source: 'MANUAL',
     catalogProductId: null, matchStatus: 'UNMATCHED' }
 }
-function product(name: string, priceKrw: number, priceKind: PricedProduct['priceKind'] = 'CURRENT'): PricedProduct {
-  return { id: name, name, priceKrw, priceKind, priceSource: 'TEST', priceUrl: null }
+function product(name: string, priceKrw: number): PricedProduct {
+  return { id: name, name, priceKrw }
 }
 
 const pc = [part('CPU', 'AMD Ryzen 5 5600'), part('MOTHERBOARD', 'MSI B550M PRO-VDH'),
@@ -34,7 +35,7 @@ const products: PlanInput['productsByKind'] = {
       specification: { moduleCount: 2, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR5' } }],
 }
 const need = (minScore: number | null, needed: boolean | null = true): KindTarget => ({ minScore, minVramGiB: null, needed })
-function plan(overrides: Partial<PlanInput>) {
+function plan(overrides: Partial<Parameters<typeof buildUpgradePlan>[0]>) {
   return buildUpgradePlan({ parts: pc, productsByKind: products, kinds: ['CPU', 'GPU', 'RAM'],
     targets: { GPU: need(200), CPU: need(60), RAM: need(32) }, priority: 'BUDGET', budgetWon: 2_000_000, cpuMetric: 'GAME',
     ...overrides })
@@ -81,10 +82,13 @@ test('부족하지 않은 부품은 예산 위주에서 바꾸지 않는다', ()
   assert.equal(result.items.find((item) => item.kind === 'CPU')?.note, null)
 })
 
-test('판매가 제품이 있으면 더 빠른 참고 추정가 제품보다 먼저 고른다', () => {
-  const result = plan({ kinds: ['GPU'], priority: 'PERFORMANCE', budgetWon: 800_000, productsByKind: { GPU: [
-    ...products.GPU ?? [], product('MSI GeForce RTX 3080 VENTUS 3X PLUS 10G OC LHR', 709_000, 'ESTIMATE')] } })
-  assert.equal(result.items[0].choice?.name, 'Sapphire PULSE Radeon RX 7700 XT 12GB')
+test('성능 우선과 예산 위주가 같은 후보를 성능과 비용에 따라 다르게 고른다', () => {
+  const fastest = product('MSI GeForce RTX 3080 VENTUS 3X PLUS 10G OC LHR', 709_000)
+  const options = buildUpgradeOptions({ ...optionInput(), kinds: ['GPU'], targets: { GPU: need(200) }, budgetWon: 800_000,
+    productsByKind: { GPU: [...products.GPU!, fastest] } })
+  assert.equal(options.bestWithinBudget.items[0].choice?.id, fastest.id)
+  assert.equal(options.cheapestWithinBudget.items[0].choice?.id, products.GPU![0].id)
+  assert.ok(!options.candidates.GPU?.some(p => p.id === products.GPU![2].id))
 })
 
 test('최종 구성은 교체 부품만 바꾸고 나머지 부품과 순서를 유지한다', () => {
@@ -149,6 +153,36 @@ test('3단계 진단에서 권장 사양 부족인 부품은 추천 플랜에서
 
 const optionInput = () => ({ parts: pc, productsByKind: products, kinds: ['CPU', 'GPU', 'RAM'] as ('CPU' | 'GPU' | 'RAM')[],
   targets: { GPU: need(200), CPU: need(60), RAM: need(32) }, budgetWon: 2_000_000, cpuMetric: 'GAME' as const })
+
+test('동가·동용량 RAM은 장착한 모듈 수와 같은 제품, 그 다음 상품명 순으로 고른다', () => {
+  const single = { ...product('Kingston ValueRAM DDR4-3200 32GB (1x32GB)', 356_000),
+    specification: { moduleCount: 1, moduleCapacityBytes: 32 * GIB, memoryType: 'DDR4' } }
+  const pair = { ...product('G.SKILL Ripjaws V DDR4-3200 32GB (2x16GB)', 356_000),
+    specification: { moduleCount: 2, moduleCapacityBytes: 16 * GIB, memoryType: 'DDR4' } }
+  const other = { ...pair, name: 'Kingston FURY Beast DDR4-3200 CL16 32GB (2x16GB)' }
+  const choose = (parts: PartInput[], input: PricedProduct[]) => buildUpgradeOptions({
+    ...optionInput(), parts, kinds: ['RAM'], targets: { RAM: need(32) },
+    productsByKind: { RAM: input.map((item, i) => ({ ...item, id: String(i) })) },
+  }).plans.BALANCED.items[0].choice
+  for (const entries of [[single, other, pair], [pair, single, other]]) {
+    assert.equal(choose(pc, entries)?.name, pair.name)
+    const row = part('RAM', 'DDR4', { capacityBytes: 8 * GIB })
+    assert.equal(choose([row, row], entries)?.name, pair.name)
+    assert.equal(choose([part('RAM', 'DDR4', { capacityBytes: 16 * GIB })], entries)?.name, single.name)
+  }
+  assert.equal(choose(pc, [pair, { ...single, priceKrw: 355_999 }])?.name, single.name)
+  assert.equal(choose(pc, [single, { ...pair, specification: { ...pair.specification, memoryType: 'DDR5' } }])?.name, single.name)
+})
+
+test('가격과 성능이 같으면 같은 GPU 중 상품명으로 결정하고 이름도 같으면 ID로 구분한다', () => {
+  const early = { ...product('ASUS GeForce RTX 4060', 420_000), id: 'y' }
+  const late = { ...product('MSI GeForce RTX 4060', 420_000), id: 'a' }
+  const choose = (GPU: PricedProduct[]) => buildUpgradeOptions({
+    ...optionInput(), kinds: ['GPU'], targets: { GPU: need(200) }, productsByKind: { GPU },
+  }).plans.BALANCED.items[0].choice
+  assert.equal(choose([late, { ...early, id: 'z' }, early])?.id, early.id)
+  assert.equal(choose([early, { ...late, name: 'MSI GeForce RTX 4070' }])?.id, late.id)
+})
 
 test('추천 안 3개: 가성비는 가격 대비 성능이 가장 좋고, 추천·최고 성능 순으로 빨라진다', () => {
   const { plans } = buildUpgradeOptions(optionInput())
@@ -329,12 +363,32 @@ test('최고 성능 안은 예산의 1.5배까지 넘어도 가장 빠른 조합
   assert.ok(bestWithinBudget.totalKrw <= 700_000)
 })
 
-test('실제 관측 가격(지난 판매가 포함) 제품이 있으면 계산한 추정가 제품보다 먼저 고른다', () => {
-  const past: PricedProduct = { ...product('Sapphire PULSE Radeon RX 7700 XT 12GB', 726_440), priceKind: 'PAST' }
-  const estimate: PricedProduct = { ...product('MSI GeForce RTX 3080 VENTUS 3X PLUS 10G OC LHR', 709_000), priceKind: 'ESTIMATE' }
-  const { plans } = buildUpgradeOptions({ ...optionInput(), kinds: ['GPU'], targets: { GPU: need(200) }, budgetWon: 800_000,
-    productsByKind: { GPU: [past, estimate] } })
-  assert.equal(plans.BALANCED.items[0].choice?.priceKind, 'PAST')
+test('가격이 있는 장착 확인용 CPU도 자동 추천과 직접 교체 후보에서 제외한다', () => {
+  const cpu = products.CPU![0]
+  const reference = { ...cpu, id: 'model', priceKrw: 1, referenceOnly: true }
+  const input: PlanInput = { ...optionInput(), kinds: ['CPU'], targets: { CPU: need(60) }, budgetWon: 600_000,
+    productsByKind: { CPU: [reference, cpu] } }
+  const options = buildUpgradeOptions(input)
+  assert.equal(options.plans.BALANCED.items[0].choice?.id, cpu.id)
+  assert.equal(options.cheapestFixKrw, cpu.priceKrw)
+  assert.equal(options.reviews.CPU?.referenceOnly, 1)
+  assert.equal(reviewDetails(options.reviews.CPU!), '장착 모델 확인용 1개')
+  assert.equal(applyOverrides(options.plans.BALANCED, { CPU: reference.id }, options).custom, false)
+  const alone = buildUpgradeOptions({ ...input, productsByKind: { CPU: [reference] } })
+  assert.equal(alone.plans.BALANCED.totalKrw, 0)
+  assert.equal(alone.cheapestFixKrw, null)
+  assert.match(noCandidateReason('CPU', alone.reviews.CPU!), /장착 모델 확인용/)
+})
+
+test('양의 정수 원화 가격이 아닌 후보는 추천과 최저 비용에서 빠진다', () => {
+  const gpu = products.GPU![0]
+  const invalid = [0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]
+    .map((priceKrw, index) => ({ ...gpu, id: String(index), priceKrw }))
+  const options = buildUpgradeOptions({ ...optionInput(), kinds: ['GPU'], targets: { GPU: need(200) },
+    productsByKind: { GPU: [...invalid, gpu] } })
+  assert.equal(options.reviews.GPU?.noPrice, invalid.length)
+  assert.equal(options.reviews.GPU?.kept, 1)
+  assert.equal(options.cheapestFixKrw, gpu.priceKrw)
 })
 
 
@@ -441,26 +495,20 @@ test('Premiere의 선택한 해상도를 우선하고 여러 프로그램은 각
   assert.equal(missing.CPU?.needed, null)
 })
 
-test('관측가 우선·추정가 비교를 전환하면 예산 안 후보와 모듈 가격이 함께 바뀐다', () => {
+test('같은 구성의 메모리는 더 저렴한 키트 하나로 추천과 최저 비용을 계산한다', () => {
   const base = products.RAM![1]
   const input: PlanInput = { ...optionInput(), parts: [part('RAM', 'DDR5', { capacityBytes: 16 * GIB })],
     budgetWon: 920_000, kinds: ['RAM'], targets: { RAM: need(32) },
     productsByKind: { RAM: [
-      { ...base, priceKrw: 939_000, priceKind: 'PAST' },
-      { ...base, id: 'other', priceKrw: 919_000, priceKind: 'ESTIMATE' },
+      { ...base, priceKrw: 939_000 },
+      { ...base, id: 'other', priceKrw: 919_000 },
     ] } }
-  const observed = buildUpgradeOptions(input)
-  assert.equal(observed.plans.BALANCED.totalKrw, 0)
-  assert.equal(observed.plans.BEST.totalKrw, 939_000)
-  assert.equal(observed.reviews.RAM?.estimatesHeld, 1)
-  assert.equal(observed.reviews.RAM?.withinBudget, 0)
-  const expanded = buildUpgradeOptions({ ...input, includeEstimates: true })
-  assert.equal(expanded.plans.BALANCED.totalKrw, 919_000)
-  assert.equal(expanded.plans.BALANCED.items[0].choice?.priceKind, 'ESTIMATE')
-  assert.equal(expanded.reviews.RAM?.withinBudget, 1)
-  assert.equal(expanded.reviews.RAM?.estimatesHeld, 0)
-  assert.equal(expanded.reviews.RAM?.alternatives, 1)
-  const low = buildUpgradeOptions({ ...input, budgetWon: 500_000, includeEstimates: true })
+  const options = buildUpgradeOptions(input)
+  assert.equal(options.plans.BALANCED.totalKrw, 919_000)
+  assert.equal(options.plans.BALANCED.items[0].choice?.id, 'other')
+  assert.equal(options.reviews.RAM?.withinBudget, 1)
+  assert.equal(options.reviews.RAM?.alternatives, 1)
+  const low = buildUpgradeOptions({ ...input, budgetWon: 500_000 })
   assert.equal(low.plans.BEST.totalKrw, 0)
   assert.equal(low.cheapestFixKrw, 919_000)
 })
@@ -593,8 +641,10 @@ test('보드 교체용 RAM 규격은 기존 보드나 다른 모듈만 보고 �
   assert.equal(installedMemory([board, part('RAM', 'DDR5', { capacityBytes: 8 * GIB })]).status, 'CONFLICT')
   assert.equal(installedMemory([ddr4, part('RAM', 'DDR5')]).status, 'CONFLICT')
   assert.equal(installedMemory([part('RAM', 'DDR4', { smbiosMemoryType: 34 })]).status, 'CONFLICT')
-  for (const fields of [{ memoryType: 'LPDDR5X' }, { smbiosMemoryType: 35 }, { moduleFormFactor: 'SODIMM' },
-    { bufferType: 'REGISTERED' }]) {
+  const unsupported: PartInput['specs'][] = [
+    { memoryType: 'LPDDR5X' }, { smbiosMemoryType: 35 }, { moduleFormFactor: 'SODIMM' }, { bufferType: 'REGISTERED' },
+  ]
+  for (const fields of unsupported) {
     assert.equal(installedMemory([part('RAM', '모듈', { ...fields, capacityBytes: 8 * GIB })]).status, 'UNSUPPORTED')
   }
 })

@@ -108,14 +108,17 @@ export function frameEstimateGames(games: string[]): string[] {
   return games.filter(supportsFrameEstimate)
 }
 
-export function goalSummary(goal: UpgradeGoal): string {
-  const purpose = PURPOSES.find((item) => item.value === goal.purpose)?.label ?? '용도 미선택'
+export function goalSettings(goal: UpgradeGoal): string {
   if (goal.purpose === 'GAME') {
-    const frame = frameEstimateGames(goal.games).length > 0 ? ` · ${goal.resolution} · ${goal.targetFps}fps 목표` : ''
-    return `${purpose} · ${goal.games.join(', ') || '게임 미선택'}${frame}`
+    return frameEstimateGames(goal.games).length > 0 ? `${goal.resolution} · ${goal.targetFps}fps 목표` : ''
   }
   const premiere = goal.purpose === 'CREATION' && goal.programs.includes('Premiere Pro')
     ? ` · Premiere ${goal.videoResolution === 'FHD' ? '1080p' : goal.videoResolution}` : ''
-  return `${purpose} · ${goal.programs.join(', ') || '프로그램 미선택'} · ${
-    { LIGHT: '가벼운 작업', MEDIUM: '보통 작업', HEAVY: '무거운 작업' }[goal.workload]}${premiere}`
+  return { LIGHT: '가벼운 작업', MEDIUM: '보통 작업', HEAVY: '무거운 작업' }[goal.workload] + premiere
+}
+
+export function goalSummary(goal: UpgradeGoal): string {
+  const purpose = PURPOSES.find((item) => item.value === goal.purpose)?.label ?? '용도 미선택'
+  const names = goal.purpose === 'GAME' ? goal.games.join(', ') || '게임 미선택' : goal.programs.join(', ') || '프로그램 미선택'
+  return [purpose, names, goalSettings(goal)].filter(Boolean).join(' · ')
 }

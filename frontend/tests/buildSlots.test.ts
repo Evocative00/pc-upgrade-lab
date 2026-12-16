@@ -4,7 +4,7 @@ import test from 'node:test'
 import ts from 'typescript'
 import {
   applyCatalogSelection, applyCatalogModelSelection, applyManualSelection, assignSlots, diagramTarget, resolvePickTarget,
-  chipLabel, shortPartName, priceTotal, referencePriceTotal, ramLabel, ramModuleViews, slotInfo, slotOfDraft,
+  chipLabel, shortPartName, priceTotal, ramLabel, ramModuleViews, slotInfo, slotOfDraft,
 } from '../src/features/builder/buildSlots.ts'
 import { createManualDraft, toPartInputs, withEmptyRows } from '../src/features/pc/partDraft.ts'
 import { isPickTarget } from '../src/features/pc/pcFormState.ts'
@@ -38,7 +38,7 @@ const estimate = (overrides: Partial<ReferenceEstimate> = {}): ReferenceEstimate
     sourceDate: '2026-10-06', saleUnit: 'PRODUCT', moduleCount: null }], ...overrides,
 })
 
-test('참고 합계는 만료된 실제 가격을 우선하며 별도 추정가를 중복 합산하지 않는다', () => {
+test('구성 합계는 과거 관측과 다른 제품의 추정 금액을 함께 쓰고 같은 제품의 금액은 중복 합산하지 않는다', () => {
   const old = detail('CPU')
   old.product.priceStatus = sharedStatus({ freshness: 'EXPIRED', includedInTotal: false })
   old.product.referenceEstimate = estimate()
@@ -46,29 +46,30 @@ test('참고 합계는 만료된 실제 가격을 우선하며 별도 추정가�
   pending.product.currentPrice = null
   pending.product.referenceEstimate = estimate()
   const lines = [{ draft: named('CPU', 'old'), detail: old }, { draft: named('GPU', 'estimate', { quantity: 2 }), detail: pending }]
-  assert.equal(priceTotal(lines).currentKrw, 0)
-  assert.deepEqual(referencePriceTotal(lines), { referenceKrw: 260000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal(lines), { amountKrw: 260000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
   assert.equal(old.product.priceStatus.includedInTotal, false)
   assert.equal(pending.product.currentPrice, null)
 })
 
-test('참고 합계는 모델만 연결한 부품과 확인한 관측이 없는 장애 가격을 제외한다', () => {
+test('모델만 연결한 부품은 제외하고 확인한 관측이 없는 장애 시 검증된 대체 가격만 합산한다', () => {
   const entry = detail('CPU')
   entry.product.priceStatus = sharedStatus({ lookupStatus: 'UNAVAILABLE', lastSuccessAt: null, includedInTotal: false })
-  assert.equal(referencePriceTotal([{ draft: named('CPU', 'invalid observation'), detail: entry }]).pricedItems, 0)
+  const lines = [{ draft: named('CPU', 'invalid observation'), detail: entry }]
+  assert.equal(priceTotal(lines).pricedItems, 0)
   entry.product.referenceEstimate = estimate()
+  assert.equal(priceTotal(lines).amountKrw, 80000)
   const model = named('CPU', 'model only', { catalogModelId: 'model', catalogProductId: null })
-  assert.deepEqual(referencePriceTotal([{ draft: model, detail: entry }]), { referenceKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal([{ draft: model, detail: entry }]), { amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
 })
 
 test('RAM 참고가는 원래 키트 단위로 실제 장착 모듈을 환산하며 수량 불일치를 제외한다', () => {
   const kit = detail('RAM', 2)
   kit.product.currentPrice = null
   kit.product.referenceEstimate = estimate({ saleUnit: 'RAM_KIT', moduleCount: 2 })
-  assert.equal(referencePriceTotal([{ draft: named('RAM', 'kit', { quantity: 4 }), detail: kit }]).referenceKrw, 160000)
-  assert.equal(referencePriceTotal([{ draft: named('RAM', 'one module'), detail: kit }]).quantityNeedsCheck, 1)
+  assert.equal(priceTotal([{ draft: named('RAM', 'kit', { quantity: 4 }), detail: kit }]).amountKrw, 160000)
+  assert.equal(priceTotal([{ draft: named('RAM', 'one module'), detail: kit }]).quantityNeedsCheck, 1)
   kit.product.referenceEstimate.moduleCount = 4
-  assert.equal(referencePriceTotal([{ draft: named('RAM', 'unit mismatch', { quantity: 4 }), detail: kit }]).quantityNeedsCheck, 1)
+  assert.equal(priceTotal([{ draft: named('RAM', 'unit mismatch', { quantity: 4 }), detail: kit }]).quantityNeedsCheck, 1)
 })
 
 test('CPU 이름은 굵은 줄과 작은 줄로 나눈다', () => {
@@ -130,7 +131,7 @@ test('저장장치는 실제 SSD/HDD 종류를 추정하지 않고 위치 이름
   assert.equal(slotOfDraft(drafts, extra), 'SSD')
 })
 
-test('현재 상품가는 일반 부품의 장치 수를 곱하고 없는 가격은 따로 센다', () => {
+test('구성 합계는 일반 부품의 장치 수를 곱하고 없는 가격은 따로 센다', () => {
   const confirmed = detail('MONITOR')
   const pending = detail('GPU')
   pending.product.currentPrice = null
@@ -138,18 +139,18 @@ test('현재 상품가는 일반 부품의 장치 수를 곱하고 없는 가격
     { draft: named('MONITOR', 'monitor', { quantity: 2 }), detail: confirmed },
     { draft: named('GPU', 'gpu'), detail: pending },
     { draft: named('CPU', 'unlinked'), detail: null },
-  ]), { currentKrw: 200000, pricedItems: 1, unpriced: 2, quantityNeedsCheck: 0 })
+  ]), { amountKrw: 200000, pricedItems: 1, unpriced: 2, quantityNeedsCheck: 0 })
 })
 
-test('확정 기준가격만 있어도 현재 상품가 합계는 산정하지 않는다', () => {
+test('이전 기준가격 필드만으로 구성 합계를 산정하지 않는다', () => {
   const legacy = detail('CPU')
   legacy.product.currentPrice = null
   assert.deepEqual(priceTotal([{ draft: named('CPU', 'cpu'), detail: legacy }]), {
-    currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0,
+    amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0,
   })
 })
 
-test('중앙 최근·오래된 관측은 서버 정책대로 합산하고 만료·장애 캐시 가격은 제외한다', () => {
+test('최근 관측과 오래된 관측, 만료·장애 시 남아 있는 유효한 관측은 같은 합계에 반영한다', () => {
   const lines = (['FRESH', 'STALE', 'EXPIRED'] as const).map((freshness) => {
     const entry = detail('GPU', undefined, freshness)
     entry.product.priceStatus = sharedStatus({ freshness, includedInTotal: freshness !== 'EXPIRED' })
@@ -158,7 +159,7 @@ test('중앙 최근·오래된 관측은 서버 정책대로 합산하고 만료
   const unavailable = detail('CPU')
   unavailable.product.priceStatus = sharedStatus({ lookupStatus: 'UNAVAILABLE', includedInTotal: false })
   lines.push({ draft: named('CPU', 'last cached price'), detail: unavailable })
-  assert.deepEqual(priceTotal(lines), { currentKrw: 200000, pricedItems: 2, unpriced: 2, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal(lines), { amountKrw: 400000, pricedItems: 4, unpriced: 0, quantityNeedsCheck: 0 })
   assert.equal(lines[0].detail.product.currentPrice?.observedAt, '2026-10-06T01:00:00Z')
 })
 
@@ -168,7 +169,7 @@ test('중앙 미확인·미등록·장애와 잘못된 합계 포함 플래그�
     entry.product.currentPrice = null
     entry.product.priceStatus = sharedStatus({ lookupStatus, freshness: 'NO_PRICE', includedInTotal: false })
     assert.deepEqual(priceTotal([{ draft: named('CPU', lookupStatus), detail: entry }]), {
-      currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0,
+      amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0,
     })
   }
   for (const overrides of [{ freshness: 'EXPIRED' as const }, { lookupStatus: 'UNAVAILABLE' as const },
@@ -186,19 +187,19 @@ test('범위 밖 로컬 가격과 이전 응답의 가격 합계는 그대로 �
   const legacy = detail('CPU')
   legacy.product.priceStatus = null
   assert.deepEqual(priceTotal([{ draft: named('GPU', 'local'), detail: local }, { draft: named('CPU', 'legacy'), detail: legacy }]),
-    { currentKrw: 200000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
+    { amountKrw: 200000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
 })
 
-test('중앙 RAM 가격도 실제 모듈 수를 키트로 환산하며 만료·모델만 확인한 항목은 제외한다', () => {
+test('RAM은 관측 시점과 무관하게 실제 모듈 수를 키트로 환산하며 모델만 확인한 항목은 제외한다', () => {
   const kit = detail('RAM', 2)
   kit.product.priceStatus = sharedStatus({ freshness: 'STALE' })
   const draft = named('RAM', 'kit', { quantity: 2, catalogProductId: kit.product.id })
-  assert.deepEqual(priceTotal([{ draft, detail: kit }]), { currentKrw: 100000, pricedItems: 1, unpriced: 0, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal([{ draft, detail: kit }]), { amountKrw: 100000, pricedItems: 1, unpriced: 0, quantityNeedsCheck: 0 })
   kit.product.priceStatus = sharedStatus({ freshness: 'EXPIRED', includedInTotal: false })
-  assert.deepEqual(priceTotal([{ draft, detail: kit }]), { currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal([{ draft, detail: kit }]), { amountKrw: 100000, pricedItems: 1, unpriced: 0, quantityNeedsCheck: 0 })
   kit.product.priceStatus = sharedStatus()
   const modelOnly = { ...draft, catalogProductId: null, catalogModelId: 'model-only', recognitionLevel: 'MODEL' as const }
-  assert.deepEqual(priceTotal([{ draft: modelOnly, detail: kit }]), { currentKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
+  assert.deepEqual(priceTotal([{ draft: modelOnly, detail: kit }]), { amountKrw: 0, pricedItems: 0, unpriced: 1, quantityNeedsCheck: 0 })
 })
 
 test('같은 RAM 제품의 여러 행은 모듈 합계를 판매 묶음 수로 환산한다', () => {
@@ -206,20 +207,29 @@ test('같은 RAM 제품의 여러 행은 모듈 합계를 판매 묶음 수로 �
   assert.deepEqual(priceTotal([
     { draft: named('RAM', 'module A'), detail: kit },
     { draft: named('RAM', 'module B'), detail: kit },
-  ]), { currentKrw: 100000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
-  assert.equal(priceTotal([{ draft: named('RAM', '4 modules', { quantity: 4 }), detail: kit }]).currentKrw, 200000)
+  ]), { amountKrw: 100000, pricedItems: 2, unpriced: 0, quantityNeedsCheck: 0 })
+  assert.equal(priceTotal([{ draft: named('RAM', '4 modules', { quantity: 4 }), detail: kit }]).amountKrw, 200000)
+})
+
+test('같은 RAM 상품을 여러 행에 나눠 담고 묶음이 맞지 않으면 모든 해당 항목을 수량 확인으로 센다', () => {
+  const kit = detail('RAM', 2)
+  assert.deepEqual(priceTotal([
+    { draft: named('RAM', '첫 항목'), detail: kit },
+    { draft: named('RAM', '둘째 항목', { quantity: 2 }), detail: kit },
+    { draft: named('CPU', 'cpu'), detail: detail('CPU') },
+  ]), { amountKrw: 100000, pricedItems: 1, unpriced: 0, quantityNeedsCheck: 2 })
 })
 
 test('RAM 묶음이 맞지 않거나 모르면 가격을 임의로 나누거나 올림하지 않는다', () => {
   for (const kit of [detail('RAM', 2), detail('RAM')]) {
     assert.deepEqual(priceTotal([{ draft: named('RAM', 'one module'), detail: kit }]), {
-      currentKrw: 0, pricedItems: 0, unpriced: 0, quantityNeedsCheck: 1,
+      amountKrw: 0, pricedItems: 0, unpriced: 0, quantityNeedsCheck: 1,
     })
   }
   const differentKits = [detail('RAM', 2, 'A'), detail('RAM', 2, 'B')]
   assert.equal(priceTotal(differentKits.map((kit) => ({ draft: named('RAM', kit.product.id), detail: kit }))).quantityNeedsCheck, 2)
   assert.deepEqual(priceTotal([{ draft: named('MONITOR', 'invalid', { quantity: Number.NaN }), detail: detail('MONITOR') }]), {
-    currentKrw: 0, pricedItems: 0, unpriced: 0, quantityNeedsCheck: 1,
+    amountKrw: 0, pricedItems: 0, unpriced: 0, quantityNeedsCheck: 1,
   })
 })
 

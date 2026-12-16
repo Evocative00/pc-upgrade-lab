@@ -7,14 +7,13 @@ import {
   type PricedProduct, type UpgradeOptions, type UpgradePartKind, type UpgradePlan,
 } from './upgradeRecommendation.ts'
 
-type Change = 'BUDGET' | 'GOAL' | 'ESTIMATES'
+type Change = 'BUDGET' | 'GOAL'
 export type RecoveryPreview = {
   goal: UpgradeGoal
   totalKrw: number
   products: string[]
   comparison?: { label: string; before: string; after: string }
-  priceKinds: PricedProduct['priceKind'][]
-} & ({ kind: Change } | { kind: 'GPU'; product: PricedProduct })
+} & ({ kind: 'GOAL' } | { kind: 'BUDGET'; plan: UpgradePlan } | { kind: 'GPU'; product: PricedProduct })
 
 type PreviewInput = {
   parts: PartInput[]
@@ -23,7 +22,6 @@ type PreviewInput = {
   selected: UpgradePartKind[]
   options: UpgradeOptions
   selectedPlan?: UpgradePlan
-  includeEstimates: boolean
   excludedIds: string[]
 }
 
@@ -50,7 +48,7 @@ function verified(input: PreviewInput, goal: UpgradeGoal, plan: UpgradePlan) {
   const finalParts = applyPlan(input.parts, plan)
   if (plan.totalKrw > goal.budgetWon || assessPerformance(finalParts, goal).tone !== 'good') return null
   const choices = plan.items.flatMap(item => item.choice ? [item.choice] : [])
-  const result = { goal, totalKrw: plan.totalKrw, priceKinds: choices.map(p => p.priceKind), products: choices.map(p => p.name) }
+  const result = { goal, totalKrw: plan.totalKrw, products: choices.map(p => p.name) }
   // 사양을 모두 채우면서 기존 플랜의 더 빠른 부품이 빠질 수 있다. 같은 작업 조건에서만 수치를 비교한다.
   const selected = input.selectedPlan ?? input.options.plans.BALANCED
   if (goal.purpose !== 'CREATION' && goal.purpose !== 'DEVELOPMENT') return result
@@ -65,7 +63,7 @@ function verified(input: PreviewInput, goal: UpgradeGoal, plan: UpgradePlan) {
 
 /** 조건 하나를 바꿔 실제 추천 안을 계산하고 최종 구성이 목표를 충족할 때만 제안한다. */
 export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
-  const { parts, goal, products, selected, options, includeEstimates, excludedIds } = input
+  const { parts, goal, products, selected, options, excludedIds } = input
   const current = options.plans.BALANCED
   if (!isUpgradeGoal(goal) || !goalIsReady(goal) || current.custom) return []
 
@@ -99,7 +97,7 @@ export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
     if (unknown) return
     if (satisfied) {
       if (kind === 'GOAL' && assessPerformance(parts, next).tone === 'good') {
-        results.push({ kind, goal: next, totalKrw: 0, products: [], priceKinds: [] })
+        results.push({ kind, goal: next, totalKrw: 0, products: [] })
       }
       return
     }
@@ -107,30 +105,29 @@ export function previewRecovery(input: PreviewInput): RecoveryPreview[] {
     if (kinds.some(key => !selected.includes(key) ||
       (targets[key]?.needed && !products[key]?.some(p => p.priceKrw <= next.budgetWon)))) return
     const plan = buildUpgradeOptions({ parts, targets, kinds, productsByKind: products, excludedIds,
-      budgetWon: next.budgetWon, cpuMetric: next.purpose === 'GAME' ? 'GAME' : 'WORK',
-      includeEstimates: includeEstimates || kind === 'ESTIMATES' }).plans.BALANCED
+      budgetWon: next.budgetWon, cpuMetric: next.purpose === 'GAME' ? 'GAME' : 'WORK' }).plans.BALANCED
     const result = verified(input, next, plan)
-    if (!result || (kind === 'ESTIMATES' && !result.priceKinds.includes('ESTIMATE'))) return
+    if (!result) return
     if (kind === 'BUDGET' && plan.totalKrw !== next.budgetWon) return
-    results.push({ kind, ...result })
+    // 예산 변경 전 미리보기에서도 이름으로 상품을 재식별하지 않고 검증한 조합을 표시한다.
+    results.push(kind === 'BUDGET' ? { kind, plan, ...result } : { kind, ...result })
   }
 
-  if (!includeEstimates && selected.some(key => options.reviews[key]?.estimatesHeld)) check('ESTIMATES', goal)
   for (const budgetWon of new Set([current.fullFixKrw, options.plans.BEST.totalKrw])) {
     if (!isBudgetInRange(budgetWon) || budgetWon <= goal.budgetWon) continue
     check('BUDGET', { ...goal, budgetWon })
-    if (results.some(result => result.kind === 'BUDGET')) break
+    if (results.length) break
   }
   if (!results.length) {
     for (const change of lowerGoals(goal)) {
       check('GOAL', change.goal)
       if (results.length) break
     }
-  } else if (results.length === 1 && results[0].kind === 'BUDGET') {
+  } else {
     // 한 단계만 낮춰 현재 구성을 유지할 수 있다면 지출을 늘리는 안과 나란히 비교한다.
     const free = lowerGoals(goal).find(change => change.distance === 1 &&
       planSelection(planTargets(parts, change.goal)).satisfied && assessPerformance(parts, change.goal).tone === 'good')
-    if (free) results.unshift({ kind: 'GOAL', goal: free.goal, totalKrw: 0, products: [], priceKinds: [] })
+    if (free) results.unshift({ kind: 'GOAL', goal: free.goal, totalKrw: 0, products: [] })
   }
   return results
 }
