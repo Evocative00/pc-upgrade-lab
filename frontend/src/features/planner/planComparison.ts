@@ -1,6 +1,7 @@
 import type { PartInput } from '../pc-scan/types.ts'
 import { estimateGameFrames, frameText, type FrameEstimate } from './frameEstimate.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import type { EstimateKind } from './workloadData.ts'
 import { diagnoseProgram } from './workloadEstimate.ts'
 
@@ -51,7 +52,7 @@ function frameMetrics(parts: PartInput[], after: PartInput[], goal: UpgradeGoal)
       const quality = separateQuality ? '중간 설정 기준' : current.preset.label.replace(/\s*\(.*\)$/, '')
       const detail = separateQuality ? undefined : current.preset.label.match(/\((.+)\)$/)?.[1]
       return {
-        key: `fps:${game}:${resolution}:${index}`, game, label: `${game} · ${resolution} · ${quality}`, detail,
+        key: `fps:${game}:${resolution}:${index}`, game, label: `${game} · ${RESOLUTION_TEXT[resolution]} · ${quality}`, detail,
         before: frameText(current), after: frameText(next), verdict: next.target, cpuLimited: next.cpuLimited,
         beforeFrame: current, afterFrame: next,
       }

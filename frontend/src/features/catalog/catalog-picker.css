@@ -39,6 +39,8 @@
 .catalog-search,
 .catalog-modes,
 .catalog-list__head,
+.catalog-search-guide,
+.catalog-search-actions,
 .catalog-picker__bar {
   display: flex;
   align-items: center;
@@ -135,7 +137,16 @@
   flex: 1;
 }
 .catalog-list { border-right: 1px solid var(--border); }
-.catalog-shortcuts { padding-left: 16px; font-size: 12px; }
+.catalog-search-guide {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 7px 24px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  span + span { font-size: 12px; }
+}
+.catalog-search-actions { flex-wrap: wrap; gap: 8px; }
 .catalog-list__head {
   justify-content: space-between;
   padding: 10px 24px;
@@ -195,6 +206,7 @@
   padding: 9px 16px;
   gap: 20px;
   .button { padding: 4px 12px; min-height: 32px; }
+  &[aria-busy="true"] .button { cursor: wait; opacity: .6; }
 }
 .catalog-list > .catalog-attribution {
   padding: 4px 20px;

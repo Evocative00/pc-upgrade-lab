@@ -7,6 +7,7 @@ import { GPU_RELATIVE_DATASET } from './gpuRelativeScores.ts'
 import type { VideoResolution, Workload } from './plannerGoal.ts'
 import { estimatePremiere, EXPORT_CLIP_SECONDS, exportText, hasQuickSync, PLAYBACK_TEXT, type PlaybackLevel } from './premiereEstimate.ts'
 import { primaryGpu } from './primaryGpu.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import {
   BLENDER_RENDER_ANCHOR, COMPILE_ANCHORS, CONTAINER_ASSUMPTION, EMULATOR_ASSUMPTION, PROGRAM_PROFILES,
   type ProgramProfile, type Requirement,
@@ -213,19 +214,19 @@ function videoLevel(program: string, facts: PcFacts): WorkloadEstimate {
   const sync = program === 'Premiere Pro' ? hasQuickSync(facts.cpuName) : null
   const quickSync = sync === null ? '' : sync ? ' · Quick Sync 있음(H.264·HEVC 유리)' : ' · Quick Sync 없음(GPU로 디코딩)'
   return { title, known: true, value: parts.join(' · '),
-    detail: `기준: ${reference.cpu.replace(/^Core /, '')} · ${reference.gpu.replace(/^GeForce /, '')} (4K 편집 원활, 팀 설정)${quickSync}` }
+    detail: `기준: ${reference.cpu.replace(/^Core /, '')} · ${reference.gpu.replace(/^GeForce /, '')} · ${RESOLUTION_TEXT['4K']} 편집 원활(팀 설정)${quickSync}` }
 }
 
 function premiereEstimates(facts: PcFacts, resolution: VideoResolution): WorkloadEstimate[] {
   const result = estimatePremiere(resolution, { cpuScore: facts.cpuScore, gpuRelative: facts.gpuRelative,
     vramGiB: facts.vramGiB, quickSync: hasQuickSync(facts.cpuName) })
-  const label = resolution === 'FHD' ? '1080p' : resolution
+  const label = RESOLUTION_TEXT[resolution]
   return [
-    { title: `내보내기 시간 (${label} ${EXPORT_CLIP_SECONDS / 60}분 영상 → H.264)`, value: exportText(result),
+    { title: `내보내기 시간 · ${label} ${EXPORT_CLIP_SECONDS / 60}분 영상 → H.264`, value: exportText(result),
       seconds: result.exportLow !== null && result.exportHigh !== null
         ? { low: result.exportLow, high: result.exportHigh } : undefined,
       detail: result.exportDetail, known: result.exportLow !== null },
-    { title: `타임라인 재생 (${label})`, value: result.playback ? PLAYBACK_TEXT[result.playback] : '추정 불가',
+    { title: `타임라인 재생 · ${label}`, value: result.playback ? PLAYBACK_TEXT[result.playback] : '추정 불가',
       detail: result.playbackDetail, known: result.playback !== null, playback: result.playback },
   ]
 }

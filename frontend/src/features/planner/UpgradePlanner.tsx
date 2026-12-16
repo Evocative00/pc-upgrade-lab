@@ -73,6 +73,17 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
     if (Object.keys(overrides).length) setOverrides({})
     if (Object.keys(otherOverrides).length) setOtherOverrides({})
   }
+  // PC와 다른 탭의 입력은 그대로 두고 현재 PC의 추천 조건만 새로 시작한다.
+  const resetCriteria = () => {
+    const initial = defaultGoal()
+    setGoal(initial)
+    setBudgetText(String(initial.budgetWon))
+    setOption('BALANCED')
+    clearEdits()
+    setPrevious(null)
+    setExcludedIds([])
+    setCompareMore(false)
+  }
   const changeGoal = (next: typeof goal) => {
     // 폼에서 이미 선택된 화질·작업 규모 등을 다시 눌러도 편집은 유지한다.
     if (Object.entries(goal).every(([key, value]) => next[key as keyof typeof goal] === value)) return
@@ -158,7 +169,7 @@ export function UpgradePlanner({ stateKey, pcName, parts, onBackToPc, choosePcHr
   }
 
   if (step === 2) return <UpgradeGoalForm stateKey={stateKey} pcName={pcName} parts={parts} goal={goal} onChange={changeGoal}
-    budgetText={budgetText} onBudgetTextChange={changeBudget}
+    budgetText={budgetText} onBudgetTextChange={changeBudget} onReset={resetCriteria}
     onBack={onBackToPc} choosePcHref={choosePcHref} onNext={() => setStep(3)} onStep={setStep} />
 
   return <div className="planner-shell">

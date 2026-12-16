@@ -1,8 +1,8 @@
 package com.pcupgradelab.catalog.identity;
 
+import com.pcupgradelab.catalog.CatalogSearch;
 import com.pcupgradelab.common.ApiException;
 import com.pcupgradelab.pc.PartType;
-import java.util.Locale;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -25,10 +25,12 @@ public class CatalogModelQueryService {
     public CatalogIdentityDtos.PageResponse search(PartType type, String q, int page, int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE || q != null && q.length() > 100)
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "모델 검색 범위와 검색어를 확인해 주세요.");
-        String keyword = q == null ? "" : q.strip().replace("®", "").replace("™", "")
-                .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-        String pattern = "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        var result = models.searchForReview(type, pattern, PageRequest.of(page, size, Sort.by("type", "manufacturer", "modelName", "id")));
+        var pageable = PageRequest.of(page, size, Sort.by("type", "manufacturer", "modelName", "id"));
+        var result = q == null || q.isBlank() ? models.browseForReview(type, pageable)
+                : CatalogSearch.page(q, pageable, models.searchCandidates(type).stream().map(row -> {
+                    var model = row.getModel();
+                    return CatalogSearch.Entry.model(model, model.getManufacturer(), model.getModelName(), row.getAliasText());
+                }));
         return new CatalogIdentityDtos.PageResponse(result.getContent().stream().map(CatalogIdentityDtos.Model::from).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }

@@ -3,11 +3,13 @@ import { GPU_BLENDER_DATASET } from './gpuBlenderScores.ts'
 import { CPU_GAMING_DATASET } from './cpuGamingScores.ts'
 import { supportsFrameEstimate } from './frameEstimate.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import {
   PLAN_OPTION_LABEL, PLAN_OPTIONS, UPGRADE_PART_KINDS, UPGRADE_PART_LABEL,
   type PlanOption, type UpgradePartKind, type UpgradePlan, type UpgradeOptions,
 } from './upgradeRecommendation.ts'
 import { useComparisonCompatibility } from './useComparisonCompatibility.ts'
+import { planReviewStatus, REVIEW_MESSAGE } from './planCompatibility.ts'
 import { pcFacts } from './workloadEstimate.ts'
 import { priceLabel } from './planPresentation.ts'
 import { CandidateReviewPanel } from './CandidateReviewPanel.tsx'
@@ -147,7 +149,7 @@ function RankingMethod({ goal }: { goal: UpgradeGoal }) {
     {goal.programs.length > 1 && <p>프로그램별 개선율에 같은 비중을 둡니다. 비교 기준을 바꿔도 추천 순서는 같습니다.</p>}
     {goal.programs.includes('Blender') && <p>Blender는 <a href={GPU_BLENDER_DATASET.sourceUrl} target="_blank" rel="noreferrer">Blender Open Data</a>의
       렌더 점수로 비교합니다. CPU와 GPU를 함께 검토할 때는 더 빠른 장치 한 대를 기준으로 합니다.</p>}
-    {goal.programs.includes('Premiere Pro') && <p>Premiere Pro는 {goal.videoResolution} 영상의 H.264 내보내기 시간 추정식을 사용합니다.</p>}
+    {goal.programs.includes('Premiere Pro') && <p>Premiere Pro는 {RESOLUTION_TEXT[goal.videoResolution]} 영상의 H.264 내보내기 시간 추정식을 사용합니다.</p>}
     {goal.programs.includes('DaVinci Resolve') && <p>DaVinci Resolve는 CPU 렌더 점수와 GPU 상대 점수의 개선율을 같은 비중으로 반영합니다.</p>}
     {goal.purpose === 'DEVELOPMENT' && <p>CPU는 리눅스 커널 컴파일 예상 시간으로 비교합니다. 그래픽카드는 VRAM이 부족할 때만 검토합니다.</p>}
     <p>표시한 배율은 부품별 지표의 변화입니다. 실제 작업 시간은 프로젝트와 설정에 따라 달라집니다.</p>
@@ -170,12 +172,14 @@ function PlanResults(props: RecommendationProps & {
   const changed = plan.items.flatMap(item => item.choice ? [item.kind] : [])
   const compatibility = useComparisonCompatibility(previews, option, dialog === 'compare')
   const compat = compatibility[option]
-  const blocked = compat.result?.status === 'INCOMPATIBLE'
+  const review = planReviewStatus(compat, plan)
+  const blocked = review === 'blocked'
+  const ready = review === 'ready'
   const conflict = blocked ? purchaseGuide(compat.guide, plan).conflicts[0]?.checks[0]?.code ?? 'UNKNOWN' : undefined
   const ramGoal = state.targets.RAM?.minScore
   const ram = ramGoal ? pcFacts(finalParts).ramGiB : null
   const hasChanges = PLAN_OPTIONS.some(key => displayed[key].items.some(item => item.choice) || options.plans[key].items.some(item => item.choice))
-  const choices = useRecoveryChoices(props, props.board, blocked)
+  const choices = useRecoveryChoices(props, props.board, !ready)
   const { budget } = choices
   const shown = budget?.plan ?? plan
   const notices = [...new Map(shown.items.flatMap(item => item.choice?.attributions ?? [])
@@ -189,9 +193,10 @@ function PlanResults(props: RecommendationProps & {
 
   return <>
     <section className="plan-result" aria-label="선택한 플랜 요약">
-      <PlanVerdict goal={goal} changed={changed} performance={assessment} custom={plan.custom}
+      {review === 'ready' || review === 'blocked' ? <PlanVerdict goal={goal} changed={changed} performance={assessment} custom={plan.custom}
         metric={metric} conflict={conflict} extraBudget={budget && budget.totalKrw - goal.budgetWon}
         ramShortage={ramGoal && ram !== null ? ramGoal - ram : undefined} />
+        : <h1 className="plan-conclusion" aria-live="polite" aria-atomic="true">{REVIEW_MESSAGE[review]}</h1>}
       <PlanChanges parts={parts} plan={shown} blocked={blocked} onReset={onResetOverrides}
         originalBudget={budget && goal.budgetWon}>
         {budget && <button type="button" className="plan-main-action" onClick={() => props.onApplyRecovery(budget)}>
@@ -210,7 +215,7 @@ function PlanResults(props: RecommendationProps & {
         <p>예산을 조정하면 위 구성으로 성능 목표를 충족할 것으로 예상합니다. 적용 후 호환성을 확인하세요.</p>
         {budget.comparison && <p>{budget.comparison.label} · {budget.comparison.before} → {budget.comparison.after}</p>}
       </div> : <>
-        {!blocked && (changed.length ? <PlanPerformanceChart metric={metric} metrics={metrics} onMetric={onMetric}
+        {ready && (changed.length ? <PlanPerformanceChart metric={metric} metrics={metrics} onMetric={onMetric}
           performance={assessment} targetFps={goal.targetFps} /> : <div className="plan-explanation">
           <strong>{assessment.title}</strong>{metric && <span>{metric.label} · 현재 {metric.before}</span>}
           <p>{assessment.detail}</p>
@@ -224,9 +229,9 @@ function PlanResults(props: RecommendationProps & {
     <details className="plan-sources">
       <summary>추천 근거와 상세 내역</summary>
       <CandidateReviewPanel state={state} />
-      {goal.purpose === 'GAME' && changed.length > 0 && !blocked && <FrameChange metrics={metrics} goal={goal} />}
+      {goal.purpose === 'GAME' && changed.length > 0 && ready && <FrameChange metrics={metrics} goal={goal} />}
       <details className="planner-details"><summary>계산 기준·주의</summary>
-        <Diagnosis state={state} goal={goal} />
+        {ready && <Diagnosis state={state} goal={goal} />}
         <p>교체 비용은 새로 선택한 부품의 비교용 가격을 합산한 금액으로 실제 구매 금액과 다를 수 있습니다.
           기본 추천은 현재 메인보드를 유지하며 CPU 소켓과 메모리 규격을 확인합니다. 성능은 추정치입니다.</p>
         <RankingMethod goal={goal} />

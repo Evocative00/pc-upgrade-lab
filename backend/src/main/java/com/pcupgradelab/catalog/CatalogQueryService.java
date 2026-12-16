@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -62,12 +61,10 @@ public class CatalogQueryService {
         if (q != null && q.length() > 100) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "검색어는 최대 100자까지 가능합니다.");
         }
-        String keyword = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
-        // %, _, !도 검색어 자체로 처리한다. SQL 구문에는 사용자 입력을 이어 붙이지 않는다.
-        String pattern = "%" + keyword.replace("!", "!!").replace("%", "!%")
-                .replace("_", "!_") + "%";
         var pageable = PageRequest.of(page, size, Sort.by("type", "manufacturer", "modelName", "id"));
-        var result = products.searchForReview(type, pattern, pageable);
+        // 추천 엔진의 전체 순회는 DB 페이지 조회를 유지한다. 입력 검색만 전체 후보에서 순위를 정한다.
+        var result = q == null || q.isBlank() ? products.browseForReview(type, pageable)
+                : CatalogSearch.page(q, pageable, products.searchCandidates(type).stream().map(ProductSearchRow::entry));
 
         // 페이지 내 기준가격만 한 번에 읽는다. 목록 조회에서 제품마다 상세 제원·출처를 읽지 않는다.
         var ids = result.getContent().stream().map(CatalogProduct::getId).toList();

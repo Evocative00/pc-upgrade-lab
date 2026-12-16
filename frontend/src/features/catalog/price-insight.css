@@ -1,0 +1,44 @@
+.price-insight {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  h4 { color: var(--text-h); font-size: 15px; margin: 0 0 4px; }
+  p { margin: 0; }
+  summary { cursor: pointer; }
+  details[open] > summary { margin-bottom: 8px; }
+}
+
+.price-insight__summary {
+  h4[data-tone="GOOD_PRICE"] { color: var(--linked); }
+  h4[data-tone="WAIT"] { color: var(--manual); }
+}
+.price-insight__latest, .price-insight__point, .price-insight__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.price-insight__latest {
+  strong { font-size: 16px; color: var(--text-h); }
+  a { margin-inline-start: auto; }
+}
+.price-insight__basis .catalog-specs { margin-top: 8px; }
+.price-insight__chart {
+  min-width: 0;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  svg { display: block; width: 100%; height: auto; max-height: 164px; margin-top: 8px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  figcaption, li { margin-top: 8px; }
+  details { margin-top: 4px; }
+}
+.price-insight__point {
+  padding-block: 4px;
+  border-top: 1px solid var(--border);
+  span { margin-inline-start: auto; color: var(--text-h); }
+}
+.price-insight__note { font-size: 12px; }

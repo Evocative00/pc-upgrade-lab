@@ -205,19 +205,26 @@ class CatalogPilotSearchPcIntegrationTests {
         assertThat(ids(search(PRODUCT_URL, PartType.STORAGE, "MZ-V9P1T0"))).containsExactly(productIds.get(14));
         assertThat(ids(search(PRODUCT_URL, PartType.STORAGE, "MZ-V9P1T0CW"))).isEmpty();
         assertThat(ids(search(PRODUCT_URL, PartType.GPU, "GeForce RTX 5060"))).containsExactly(productIds.get(11));
-        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "NVIDIA GeForce RTX 5060"))).isEmpty();
+        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "NVIDIA GeForce RTX 5060"))).containsExactly(productIds.get(11));
+        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "엔비디아 지포스 5060"))).containsExactly(productIds.get(11));
         assertThat(ids(search(MODEL_URL, PartType.GPU, "NVIDIA GeForce RTX 5060")))
                 .containsExactly(modelIds.get(plan.parts().get(10).modelCanonicalId()));
-        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "AMD Radeon RX 9060 XT"))).isEmpty();
+        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "AMD Radeon RX 9060 XT"))).containsExactly(productIds.get(12));
+        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "AMD RX 9060 XT 16GB"))).containsExactly(productIds.get(12));
+        assertThat(ids(search(PRODUCT_URL, PartType.GPU, "AMD RX 9060 XT 6GB"))).isEmpty();
         assertThat(ids(search(MODEL_URL, PartType.GPU, "AMD Radeon RX 9060 XT")))
                 .containsExactly(modelIds.get(plan.parts().get(11).modelCanonicalId()));
-        assertThat(ids(search(PRODUCT_URL, PartType.STORAGE, "Samsung SSD 990 PRO 1TB"))).isEmpty();
+        assertThat(ids(search(PRODUCT_URL, PartType.STORAGE, "Samsung SSD 990 PRO 1TB"))).containsExactly(productIds.get(14));
+        assertThat(ids(search(PRODUCT_URL, PartType.STORAGE, "삼성 990 PRO SSD"))).containsExactly(productIds.get(14));
+        // 저장장치 분류는 제품 제원에만 있다. 모델 검색에서는 제원을 추정하지 않는다.
         assertThat(ids(search(MODEL_URL, PartType.STORAGE, "Samsung SSD 990 PRO 1TB"))).isEmpty();
         assertThat(ids(search(MODEL_URL, PartType.CPU, "AMD Ryzen 5 9600X 6-Core Processor"))).isEmpty();
-        assertThat(ids(search(MODEL_URL, PartType.CPU, "Intel(R) Core(TM) Ultra 5 245K"))).isEmpty();
+        assertThat(ids(search(MODEL_URL, PartType.CPU, "Intel(R) Core(TM) Ultra 5 245K")))
+                .containsExactly(modelIds.get(plan.parts().get(2).modelCanonicalId()));
         assertThat(ids(search(PRODUCT_URL, PartType.CPU, "BX80768245K"))).isEmpty();
         assertThat(ids(search(PRODUCT_URL, PartType.CPU, "BX80768250K"))).isEmpty();
         assertThat(count("pc_configuration")).isZero();
+        assertThat(count("pc_part")).isZero();
         assertThat(count("catalog_price_observation")).isEqualTo(8);
     }
 

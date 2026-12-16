@@ -35,8 +35,19 @@ test('예산은 범위 밖이면 진단을 시작하지 않고 목적 요약에 
   for (const invalid of ['5000000', [5_000_000], 5_000_000.5]) {
     assert.equal(isUpgradeGoal({ ...game, budgetWon: invalid }), false)
   }
-  assert.match(goalSummary(game), /FHD · 60fps 목표/)
+  assert.match(goalSummary(game), /FHD\(1080p\) · 60fps 목표/)
   assert.doesNotMatch(goalSummary(game), /예상|원/)
+})
+
+test('같은 해상도의 게임과 편집 목표를 같은 이름으로 표시하고 기존 저장 키를 유지한다', () => {
+  const game = { ...changePurpose(defaultGoal(), 'GAME'), games: ['발로란트'] }
+  const edit = { ...changePurpose(defaultGoal(), 'CREATION'), programs: ['Premiere Pro'] }
+  for (const [value, label] of [['FHD', 'FHD(1080p)'], ['4K', '4K(2160p)']] as const) {
+    assert.ok(goalSummary({ ...game, resolution: value }).includes(label))
+    assert.ok(goalSummary({ ...edit, videoResolution: value }).includes(label))
+    assert.equal(isUpgradeGoal({ ...edit, videoResolution: value }), true)
+    assert.equal(isUpgradeGoal({ ...edit, videoResolution: label }), false)
+  }
 })
 
 test('예전에 저장된 목표에 편집 해상도가 없으면 4K로 채우고, 잘못된 값은 거부한다', () => {

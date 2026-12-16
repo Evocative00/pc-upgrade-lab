@@ -40,6 +40,10 @@ body:has(.plan-dialog[open]) { overflow: hidden; }
 .plan-dialog-heading button:hover { color: var(--text-h); background: var(--code-bg); }
 .plan-dialog-body { padding: 22px 24px 24px; }
 .plan-dialog.plan-pc { width: min(690px, 100vw - 80px); }
+.plan-dialog.plan-reset { width: min(460px, 100vw - 80px); }
+.plan-reset p { margin: 0 0 8px; line-height: 1.65; word-break: keep-all; }
+.plan-reset p + p { color: var(--text); }
+.plan-reset footer { display: flex; justify-content: end; gap: 8px; margin-top: 22px; }
 .plan-pc .planner-part-grid { grid-template-columns: 1fr; margin: 12px 0 20px; }
 .plan-dialog.plan-adjust { width: min(1140px, 100vw - 80px); }
 .plan-adjust .plan-build-heading h2 { margin: 0 auto 0 0; font-size: 17px; }

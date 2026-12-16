@@ -3,6 +3,7 @@ import { diagnoseTier, type Verdict } from './gameDiagnosis.ts'
 import { gameGoalChecks } from './gameGoal.ts'
 import { GAME_REQUIREMENTS } from './gameRequirements.ts'
 import type { UpgradeGoal } from './plannerGoal.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import { diagnoseProgram } from './workloadEstimate.ts'
 
 export type PlanPerformance = {
@@ -63,7 +64,7 @@ function assessProgram(name: string, parts: PartInput[], goal: UpgradeGoal): Ass
     : issues(checks).join(', ')
   // 사양 통과와 실제 재생 품질·작업 시간 추정은 별개다.
   const playback = estimates.find((item) => item.playback === 'PROXY' || item.playback === 'OCCASIONAL')
-  const missing = estimates.filter((item) => !item.known).map((item) => item.title.replace(/\s*\(.*\)$/, ''))
+  const missing = estimates.filter((item) => !item.known).map((item) => item.title.split(' · ', 1)[0].replace(/\s*\(.*\)$/, ''))
   const note = playback ? `재생 시 ${playback.value}` : missing.length ? `${missing.join('·')} 추정 불가` : ''
   return { verdict: target.verdict, detail: [name, reason, note].filter(Boolean).join(' · ') }
 }
@@ -87,7 +88,7 @@ export function assessPerformance(parts: PartInput[], goal: UpgradeGoal): PlanPe
   const cpuLabel = results.length === 1 ? 'CPU' : `${estimated.map(item => item.detail).join(', ')} CPU`
   const detail = goal.purpose !== 'GAME' ? details(results)
     : estimated.length
-      ? `${goal.games.join(', ')} · ${goal.resolution} ${goal.targetFps} FPS 충족 예상 · ${cpuLabel}는 프레임 기준 추정`
-      : `${goal.games.join(', ')} · 권장 사양과 ${goal.resolution} ${goal.targetFps} FPS 충족 예상`
+      ? `${goal.games.join(', ')} · ${RESOLUTION_TEXT[goal.resolution]} ${goal.targetFps} FPS 충족 예상 · ${cpuLabel}는 프레임 기준 추정`
+      : `${goal.games.join(', ')} · 권장 사양과 ${RESOLUTION_TEXT[goal.resolution]} ${goal.targetFps} FPS 충족 예상`
   return { tone: 'good', title: goal.purpose === 'GAME' ? '목표 충족 예상' : '사양 기준 충족', detail }
 }

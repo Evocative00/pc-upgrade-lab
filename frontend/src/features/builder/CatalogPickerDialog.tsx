@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef } from 'react'
 import { CatalogPicker } from '../catalog/CatalogPicker.tsx'
-import type { CatalogModel, CatalogProduct } from '../catalog/catalogTypes.ts'
+import type { CatalogModel, CatalogProduct, CatalogSpecification } from '../catalog/catalogTypes.ts'
 import type { PartType } from '../pc-scan/types.ts'
 import type { PartDraft } from '../pc/types.ts'
+import { installedQuantityLabel } from '../pc/partDraft.ts'
 import { VramHelpButton } from '../pc/components/VramHelp.tsx'
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
   current?: PartDraft
   onManual?: (name: string) => void
   onClose: () => void
-  onSelect: (product: CatalogProduct) => void
+  onSelect: (product: CatalogProduct, specification: CatalogSpecification) => void
   onSelectModel: (model: CatalogModel) => void
 }
 
@@ -64,7 +65,8 @@ export function CatalogPickerDialog({ label, current, ...picker }: Props) {
         <div className="catalog-current">
           <span>현재 구성</span>
           <strong title={current?.displayName}>{current?.displayName.trim() || '미입력'}</strong>
-          {current && current.quantity > 1 && <span>× {current.quantity}개</span>}
+          {current && current.displayName.trim() && (current.type === 'RAM' || current.quantity > 1) &&
+            <span>{installedQuantityLabel(current)}</span>}
           {current?.catalogProductId && <span>제품 연결됨</span>}
         </div>
         <button type="button" className="button button--ghost" onClick={onClose}>

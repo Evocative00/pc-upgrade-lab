@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { shorterCatalogQuery } from '../src/features/catalog/catalogSearchState.ts'
 import { catalogSpecSummary, formatCatalogPrice, formatProjectPrice, ramKitLabel, specificationRows } from '../src/features/catalog/catalogPresentation.ts'
 import type { CatalogPriceStatus, CatalogProduct, CurrentPrice, ReferenceEstimate } from '../src/features/catalog/catalogTypes.ts'
 
@@ -8,6 +9,23 @@ const price: CurrentPrice = { amountKrw: 123456, sourceName: 'DANAWA', sourceUrl
 const sharedStatus = (overrides: Partial<CatalogPriceStatus> = {}): CatalogPriceStatus => ({
   origin: 'SHARED', lookupStatus: 'OK', freshness: 'FRESH', catalogVersion: 'pilot-2026-10-10-v1',
   checkedAt: '2026-10-10T12:00:00Z', lastSuccessAt: '2026-10-10T11:00:00Z', includedInTotal: true, ...overrides,
+})
+
+test('짧은 재검색 제안은 부품 종류별로 검색어에 있는 모델명이나 규격만 사용한다', () => {
+  assert.equal(shorterCatalogQuery('GPU', 'MSI GTX1660SUPER 6GB'), '1660')
+  assert.equal(shorterCatalogQuery('GPU', 'Arc B580 Challenger 12GB'), 'B580')
+  assert.equal(shorterCatalogQuery('CPU', 'i7-12700F'), '12700')
+  assert.equal(shorterCatalogQuery('MOTHERBOARD', 'MSI B760M-P DDR4'), 'B760')
+  assert.equal(shorterCatalogQuery('RAM', 'FURY DDR4-3200 16GB'), 'DDR4')
+  assert.equal(shorterCatalogQuery('STORAGE', 'Samsung 990 Pro 1TB'), '990')
+  assert.equal(shorterCatalogQuery('CASE', 'NR200 Black'), 'NR200')
+  assert.equal(shorterCatalogQuery('COOLER', 'AK400 ZERO DARK'), 'AK400')
+  assert.equal(shorterCatalogQuery('PSU', 'MAG A650BN'), '650')
+  assert.equal(shorterCatalogQuery('GPU', ' 1660 '), null)
+  assert.equal(shorterCatalogQuery('GPU', 'RTX 8GB'), null)
+  assert.equal(shorterCatalogQuery('GPU', '123456789'), null)
+  assert.equal(shorterCatalogQuery('STORAGE', '1000GB'), null)
+  assert.equal(shorterCatalogQuery('MONITOR', '24인치'), null)
 })
 
 test('CPU 쿨러는 냉각 방식·치수·팬 지름과 제조사가 명시한 소켓을 구분한다', () => {

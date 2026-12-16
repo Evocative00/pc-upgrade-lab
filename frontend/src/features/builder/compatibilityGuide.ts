@@ -14,6 +14,7 @@ export type CompatibilityGuide = {
   summary: { tone: 'good' | 'caution' | 'danger' | 'neutral'; title: string; detail: string }
   conflicts: GuideItem[]
   actions: GuideItem[]
+  caseFitConfirmed: boolean
   references: GuideItem[]
   waiting: GuideItem | null
   scope: CompatibilityScope
@@ -252,8 +253,13 @@ export function buildCompatibilityGuide(state: CompatibilityState, scope: Compat
   const referenceChecks = new Set(references.flatMap(item => item.checks))
   const covered = new Set(checks.flatMap(check => partTypes(check.affectedFields)))
   const partial = unchecked || checkedTypes.some(type => !covered.has(type))
+  // 충돌이 사라진 것만으로는 통과가 아니다. 부품을 빼거나 제원이 없는 제품으로 바꿀 수도 있다.
+  const caseFitConfirmed = state.status === 'done' && state.result.status !== 'INCOMPATIBLE' &&
+    !partial && !waiting && !scope.missing.length && !scope.unlinked.length && !invalidTypes.size && !conflicts.length &&
+    ['CPU_SOCKET', 'MOTHERBOARD_CASE_FORM', 'PSU_CASE_FORM', 'PSU_CASE_LENGTH'].every(code =>
+      checks.some(check => check.code === code && check.status === 'COMPATIBLE'))
   return {
-    ...findings, status: state.status, scope,
+    ...findings, status: state.status, scope, caseFitConfirmed,
     displayStatus: check => waitingChecks.has(check) ? 'WAITING' : referenceChecks.has(check) ? 'INFO' : check.status,
     summary: summarize(state, findings, partial), error: state.status === 'error' ? state.message : undefined,
   }

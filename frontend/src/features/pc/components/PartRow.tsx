@@ -15,6 +15,7 @@ import {
   linkCatalogModel,
   renameDraft,
   setCapacityInput,
+  setQuantity,
   unlinkCatalog,
 } from '../partDraft.ts'
 import type { PartDraft } from '../types.ts'
@@ -128,13 +129,7 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
               step={1}
               inputMode="numeric"
               value={Number.isNaN(draft.quantity) ? '' : draft.quantity}
-              onChange={(event) =>
-                onChange({
-                  ...draft,
-                  quantity: event.target.value === '' ? NaN : Number(event.target.value),
-                  edited: true,
-                })
-              }
+              onChange={(event) => onChange(setQuantity(draft, event.target.value === '' ? NaN : Number(event.target.value)))}
             />
           </span>
         )}
@@ -207,8 +202,8 @@ export function PartRow({ stateKey, draft, index, count, onChange, onRemove, onS
             setPickerOpen(false)
           }}
           onClose={() => setPickerOpen(false)}
-          onSelect={(product) => {
-            onChange(clearStaleVram(draft, linkCatalog(draft, product)))
+          onSelect={(product, specification) => {
+            onChange(clearStaleVram(draft, linkCatalog(draft, product, specification)))
             setPickerOpen(false)
           }}
           onSelectModel={(model) => {

@@ -20,14 +20,27 @@ public interface CatalogProductRepository extends JpaRepository<CatalogProduct, 
                                                          @Param("model") String model, @Param("sku") String sku);
 
     // 검토용 검색이므로 비활성·미검증 제품도 포함한다. 공개 카탈로그의 노출 조건으로 재사용하지 않는다.
-    // pattern은 서비스에서 SQL LIKE 특수문자를 이스케이프한 뒤 바인딩한다.
+    @Query("select p from CatalogProduct p where :type is null or p.type = :type")
+    Page<CatalogProduct> browseForReview(@Param("type") PartType type, Pageable pageable);
+
+    // 검색용 단일 값만 함께 읽는다. 제원 미등록 상품도 보존하고 1:N 커넥터/가격 이력은 조인하지 않는다.
     @Query("""
-            select p from CatalogProduct p
-            where (:type is null or p.type = :type)
-              and (lower(concat(concat(p.manufacturer, ' '), p.modelName)) like :pattern escape '!'
-                   or lower(p.partNumber) like :pattern escape '!')
+            select new com.pcupgradelab.catalog.ProductSearchRow(
+                p, g.chipVendor, g.chipset, g.vramBytes, g.memoryType,
+                r.memoryType, r.moduleCapacityBytes, r.moduleCount, r.dataRateMts,
+                b.socketCode, b.chipset, b.memoryType, b.formFactor, c.socketCode,
+                s.storageKind, s.interfaceProtocol, s.formFactor, s.advertisedCapacityGb,
+                w.ratedPowerW, w.formFactor, m.panelType, m.nativeStandardRefreshHz)
+            from CatalogProduct p
+            left join GpuSpec g on g.productId = p.id
+            left join RamSpec r on r.productId = p.id
+            left join MotherboardSpec b on b.productId = p.id
+            left join CpuSpec c on c.productId = p.id
+            left join StorageSpec s on s.productId = p.id
+            left join PsuSpec w on w.productId = p.id
+            left join MonitorSpec m on m.productId = p.id
+            where :type is null or p.type = :type
+            order by p.type, p.manufacturer, p.modelName, p.id
             """)
-    Page<CatalogProduct> searchForReview(@Param("type") PartType type,
-                                         @Param("pattern") String pattern,
-                                         Pageable pageable);
+    java.util.List<ProductSearchRow> searchCandidates(@Param("type") PartType type);
 }

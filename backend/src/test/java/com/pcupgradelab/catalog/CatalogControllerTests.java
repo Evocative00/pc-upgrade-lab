@@ -1,6 +1,7 @@
 package com.pcupgradelab.catalog;
 
 import com.pcupgradelab.catalog.seed.CatalogSeedBatch;
+import com.pcupgradelab.catalog.seed.CatalogSeedLoader;
 import com.pcupgradelab.catalog.seed.CatalogSeedService;
 import com.pcupgradelab.pc.PartType;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,7 @@ class CatalogControllerTests {
 
     @Autowired WebApplicationContext context;
     @Autowired CatalogSeedService seeds;
+    @Autowired CatalogSeedLoader seedLoader;
     @Autowired CatalogProductService products;
     @Autowired CatalogEntryService entries;
     @Autowired jakarta.persistence.EntityManager entityManager;
@@ -169,7 +171,7 @@ class CatalogControllerTests {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PartType.class, names = {"CPU", "MOTHERBOARD"})
+    @EnumSource(value = PartType.class, names = {"CPU", "GPU", "MOTHERBOARD", "RAM"})
     void optInFailsClosedWhenAPageProductHasNoSpecification(PartType type) throws Exception {
         products.create(new CatalogProductCreateRequest(type, "Missing Spec Fixture", "Unspecified " + type, null));
         assertSearch(type.name(), "Missing Spec Fixture", 1);
@@ -208,6 +210,78 @@ class CatalogControllerTests {
         assertSearch("GPU", "Ryzen", 0);
         assertSearch("MONITOR", "   ", 3);
         assertSearch("MONITOR", "no-such-model", 0);
+    }
+
+    @Test
+    void gpuSearchCombinesBrandChipsetAndVerifiedVramWithoutConfusingSuperAndTi() throws Exception {
+        String superId = addSeedProduct(seedLoader.load(CatalogSeedBatch.GPU_EXPANSION),
+                "GeForce GTX 1660 SUPER VENTUS XS OC");
+        String tiId = addSeedProduct(seedLoader.load(CatalogSeedBatch.EXPAND_300),
+                "GeForce GTX 1660 Ti VENTUS XS 6G OC");
+        var both = body(mvc.perform(get(URL).param("type", "GPU").param("q", "GTX1660"))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(ids(both)).containsExactlyInAnyOrder(superId, tiId);
+        for (String q : List.of("MSI GTX 1660 SUPER VENTUS XS OC", "GTX1660 SUPER", "1660super", "1660 슈퍼",
+                "엔비디아 지포스 GTX1660 SUPER 6GB", "6GB VENTUS MSI GTX 1660 SUPER XS OC",
+                "MSI GeForce GTX 1660 SUPER VENTUS XS OC 6GB", "1660 SUPER 6G", "1660 SUPER 6GiB", "1660 SUPER 6기가")) {
+            assertThat(findId("GPU", q)).as(q).isEqualTo(superId);
+        }
+        assertThat(findId("GPU", "GTX 1660 Ti 6GB")).isEqualTo(tiId);
+        assertSearch("GPU", "1660 SUPER 16GB", 0);
+        assertSearch("GPU", "1660 SUPER Ti", 0);
+        assertSearch("CPU", "1660super", 0);
+        mvc.perform(get(URL).param("q", "MSI GTX1660 SUPER 6GB"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(superId))
+                .andExpect(jsonPath("$.items[0].modelId").doesNotExist())
+                .andExpect(jsonPath("$.specifications").doesNotExist());
+    }
+
+    @Test
+    void gpuResultsRankTheRequestedChipBeforeTiAcrossPagesAndKeepSpecificationsScoped() throws Exception {
+        var batch = seedLoader.load(CatalogSeedBatch.EXPAND_300);
+        String ti = addSeedProduct(batch, "GeForce RTX 5060 Ti 8G VENTUS 2X OC PLUS");
+        String base = addSeedProduct(batch, "GeForce RTX 5060 8G VENTUS 2X OC");
+        assertThat(findId("GPU", "G5060-8V2C")).isEqualTo(base);
+        assertThat(findId("GPU", "g5060-8v")).isEqualTo(base);
+        assertThat(findId("GPU", "G506T-8V2CP")).isEqualTo(ti);
+        assertThat(findId("GPU", "VENTUS RTX 5060 Ti")).isEqualTo(ti);
+        // 이 값의 20G는 품번의 일부다. 실제 VRAM은 8 GiB다.
+        assertThat(findId("GPU", "11310-01-20G")).isNotBlank();
+        assertSearch("GPU", "RX 6600 20GB", 0);
+
+        String query = "RTX 5060 VENTUS";
+        var all = body(mvc.perform(get(URL).param("type", "GPU").param("q", query))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(ids(all)).containsExactly(base, ti);
+        for (int page = 0; page < 3; page++) {
+            var result = body(mvc.perform(get(URL).param("type", "GPU").param("q", query)
+                            .param("size", "1").param("page", String.valueOf(page)).param("includeSpecifications", "true"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.items", hasSize(page < 2 ? 1 : 0))).andReturn());
+            var specs = result.get("specifications");
+            assertThat(specs.size()).isEqualTo(page < 2 ? 1 : 0);
+            if (page < 2) {
+                assertThat(result.get("items").get(0)).isEqualTo(all.get("items").get(page));
+                assertThat(specs.get(page == 0 ? base : ti).get("vramBytes").longValue()).isEqualTo(8L << 30);
+            }
+        }
+    }
+
+    @Test
+    void memorySearchKeepsSingleModulesAndKitsSeparateForTheSameBrandAndCapacity() throws Exception {
+        seeds.seed(CatalogSeedBatch.RAM);
+        String kit = findId("RAM", "KF432C16BBK2/16");
+        String single = findId("RAM", "KF432C16BB/8");
+        assertThat(kit).isNotEqualTo(single);
+        for (String q : List.of("Kingston 2x8GB DDR4", "FURY 2x8G", "8GBx2 Beast DDR4")) {
+            assertThat(findId("RAM", q)).as(q).isEqualTo(kit);
+        }
+        assertThat(findId("RAM", "Beast DDR4 1x8GB")).isEqualTo(single);
+        assertSearch("RAM", "KF432C16BB/8 2x8GB", 0);
+        assertSearch("RAM", "KF432C16BBK2/16 1x8GB", 0);
     }
 
     @Test
@@ -833,6 +907,12 @@ class CatalogControllerTests {
                 .andExpect(status().isMethodNotAllowed());
         mvc.perform(delete(URL + "/{id}", id)).andExpect(status().isMethodNotAllowed());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_product", Integer.class)).isEqualTo(18);
+    }
+
+    private String addSeedProduct(List<CatalogEntryCreateRequest> batch, String modelName) {
+        var request = batch.stream().filter(item -> item.product().modelName().equals(modelName))
+                .findFirst().orElseThrow();
+        return entries.create(request).product().id();
     }
 
     private void assertSearch(String type, String q, int count) throws Exception {

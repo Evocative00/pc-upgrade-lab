@@ -3,6 +3,7 @@
  * 공식 사양이 막혀 있거나 없으면 2차 자료임을 출처 종류로 밝힌다. 화면에는 출처와 신뢰도를 함께 보여 준다.
  */
 import type { VideoResolution, Workload } from './plannerGoal.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 
 export type WorkloadSourceKind = 'OFFICIAL' | 'SECONDARY' | 'REVIEW' | 'BENCHMARK_DB'
 export type WorkloadSource = { id: string; name: string; url: string; kind: WorkloadSourceKind; note: string }
@@ -76,9 +77,9 @@ export const PROGRAM_PROFILES: Record<string, ProgramProfile> = {
     recommended: { ramGiB: 32, vramGiB: 8, note: 'CPU: Intel 11세대·Ryzen 3000 이상 · HD는 16GB로 충분' },
     // RAM은 Adobe 공식(HD 16GB, 4K 이상 32GB, 8K는 64GB로 확장), VRAM은 Puget 해상도별 최소값.
     byResolution: {
-      FHD: { label: '1080p 편집', ramGiB: 16, vramGiB: 4 },
-      '4K': { label: '4K 편집', ramGiB: 32, vramGiB: 8 },
-      '8K': { label: '8K 편집', ramGiB: 64, vramGiB: 16 },
+      FHD: { label: `${RESOLUTION_TEXT.FHD} 편집`, ramGiB: 16, vramGiB: 4 },
+      '4K': { label: `${RESOLUTION_TEXT['4K']} 편집`, ramGiB: 32, vramGiB: 8 },
+      '8K': { label: `${RESOLUTION_TEXT['8K']} 편집`, ramGiB: 64, vramGiB: 16 },
     },
   },
   'DaVinci Resolve': {
@@ -88,8 +89,8 @@ export const PROGRAM_PROFILES: Record<string, ProgramProfile> = {
     recommended: { ramGiB: 32, vramGiB: 8, note: 'Fusion은 32GB' },
     // RAM은 Blackmagic 안내(16GB, Fusion 32GB)를 해상도에 맞춰 늘린 값, VRAM은 Puget 해상도별 최소값.
     comfortable: {
-      LIGHT: { label: '1080p 편집', ramGiB: 16, vramGiB: 8 },
-      MEDIUM: { label: '4K 편집', ramGiB: 32, vramGiB: 12 },
+      LIGHT: { label: `${RESOLUTION_TEXT.FHD} 편집`, ramGiB: 16, vramGiB: 8 },
+      MEDIUM: { label: `${RESOLUTION_TEXT['4K']} 편집`, ramGiB: 32, vramGiB: 12 },
       HEAVY: { label: '6K~8K 편집', ramGiB: 64, vramGiB: 20 },
     },
   },

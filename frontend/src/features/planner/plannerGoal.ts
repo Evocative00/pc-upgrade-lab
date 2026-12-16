@@ -1,4 +1,5 @@
 import { supportsFrameEstimate } from './frameEstimate.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 import { isRecord } from '../../lib/pageState.ts'
 
 export type Purpose = 'GAME' | 'CREATION' | 'DEVELOPMENT' | 'OFFICE'
@@ -110,10 +111,10 @@ export function frameEstimateGames(games: string[]): string[] {
 
 export function goalSettings(goal: UpgradeGoal): string {
   if (goal.purpose === 'GAME') {
-    return frameEstimateGames(goal.games).length > 0 ? `${goal.resolution} · ${goal.targetFps}fps 목표` : ''
+    return frameEstimateGames(goal.games).length > 0 ? `${RESOLUTION_TEXT[goal.resolution]} · ${goal.targetFps}fps 목표` : ''
   }
   const premiere = goal.purpose === 'CREATION' && goal.programs.includes('Premiere Pro')
-    ? ` · Premiere ${goal.videoResolution === 'FHD' ? '1080p' : goal.videoResolution}` : ''
+    ? ` · Premiere ${RESOLUTION_TEXT[goal.videoResolution]}` : ''
   return { LIGHT: '가벼운 작업', MEDIUM: '보통 작업', HEAVY: '무거운 작업' }[goal.workload] + premiere
 }
 

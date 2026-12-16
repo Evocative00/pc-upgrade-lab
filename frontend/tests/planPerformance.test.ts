@@ -31,7 +31,7 @@ function product(name: string, specification: PricedProduct['specification']): P
 test('게임별 권장 사양과 프레임이 모두 확인되어야 전체 목표 충족으로 표시한다', () => {
   const all = assessPerformance(desktop, game(league, cyberpunk))
   assert.equal(all.tone, 'good')
-  assert.match(all.detail, /리그 오브 레전드.*사이버펑크 2077.*FHD 60 FPS/)
+  assert.match(all.detail, /리그 오브 레전드.*사이버펑크 2077.*FHD\(1080p\) 60 FPS/)
   const mixed = assessPerformance(desktop, game(league, '직접 입력 게임'))
   assert.equal(mixed.tone, 'caution')
   assert.match(mixed.detail, /직접 입력 게임.*자료 없음/)

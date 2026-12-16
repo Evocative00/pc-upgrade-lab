@@ -43,6 +43,7 @@ function CheckDetails({ guide }: Pick<Props, 'guide'>) {
 export function CompatibilityReport({ guide, renderItemAction, onLinkParts, onRetry, children }: Props) {
   const { summary, conflicts, actions, waiting, checks, error, scope } = guide
   const hasIssues = !!(conflicts.length || actions.length)
+  const showCaseFit = guide.caseFitConfirmed && !!actions.length
   const edit = onLinkParts && (scope.unlinked.length || scope.missing.length) && guide.status !== 'loading'
     ? <button className="link-button" type="button" onClick={onLinkParts}>
       {scope.missing.length ? '내 PC에서 부품 정보 보완하기' : '내 PC에서 연결하기'}
@@ -62,11 +63,17 @@ export function CompatibilityReport({ guide, renderItemAction, onLinkParts, onRe
   return <div className="compat-report">
     <div className="compat-report__head">
       <h3>호환성</h3>
-      <strong role="status" aria-atomic="true" className={`is-${summary.tone}`}>{summary.title}</strong>
+      <strong role="status" aria-atomic="true" className={showCaseFit ? 'is-good' : `is-${summary.tone}`}>
+        {showCaseFit ? <>비호환 없음<span className="visually-hidden"> · {summary.title}</span></> : summary.title}
+      </strong>
     </div>
+    {showCaseFit && <p>
+      메인보드와 파워의 장착 규격, 파워 길이가 케이스 기준에 맞습니다.
+    </p>}
     {itemList(conflicts, 'conflict')}
     {children}
-    {!!conflicts.length && !!actions.length && <strong className="compat-report__secondary">확인 필요 {actions.length}건</strong>}
+    {(!!conflicts.length || showCaseFit) && !!actions.length &&
+      <strong className="compat-report__secondary">확인 필요 {actions.length}건</strong>}
     {itemList(actions, 'action')}
     {waiting && <div className="compat-report__next">
       <p>{waiting.message}</p>

@@ -8,6 +8,7 @@ import {
 import { GPU_RELATIVE_DATASET, GPU_RESOLUTION_SCALE } from './gpuRelativeScores.ts'
 import { comparePartScore } from './partScores.ts'
 import { primaryGpu } from './primaryGpu.ts'
+import { RESOLUTION_TEXT } from './resolutionText.ts'
 
 /**
  * 기준점(공식 단계 또는 측정값)과 GPU 상대 성능으로 예상 프레임을 계산한다.
@@ -44,7 +45,6 @@ const CROSS_RESOLUTION_SPREAD = 0.1
 // RTX 4090·5080·5090급(GTX 1060 6GB = 100 기준 600 이상). 이 GPU의 1080p 측정값은 CPU 한계에 가깝다.
 const TOP_GPU_RELATIVE = 600
 const CPU_RATIO_FLOOR = 0.3
-const RESOLUTION_LABEL: Record<FrameResolution, string> = { FHD: '1080p', QHD: '1440p', '4K': '4K' }
 
 function performanceAt(name: string, resolution: FrameResolution): number | null {
   const relative = GPU_RELATIVE_DATASET.scores[name]
@@ -120,7 +120,7 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
   const gpuPerformance = performanceAt(name, resolution)
   if (!gpuPerformance) {
     return { ...base, status: 'UNKNOWN', sourceIds: [],
-      reason: `내 GPU(${name})는 ${RESOLUTION_LABEL[resolution]} 측정 자료가 없어 이 해상도의 프레임을 추정할 수 없습니다.` }
+      reason: `내 GPU(${name})는 ${RESOLUTION_TEXT[resolution]} 측정 자료가 없어 이 해상도의 프레임을 추정할 수 없습니다.` }
   }
   const best = { name, performance: gpuPerformance }
 
@@ -149,7 +149,7 @@ export function estimateFrame(parts: PartInput[], preset: FramePreset, resolutio
   const spread = estimateSpread(chosen.map(anchor => anchor.point), resolution)
   const sourceIds = [...new Set(chosen.map((anchor) => anchor.point.sourceId))]
   const nearest = chosen[0]
-  const anchorText = chosen.map((anchor) => `${anchor.model} ${RESOLUTION_LABEL[anchor.point.resolution]} ${anchor.point.fps}fps`).join(', ')
+  const anchorText = chosen.map((anchor) => `${anchor.model} ${RESOLUTION_TEXT[anchor.point.resolution]} ${anchor.point.fps}fps`).join(', ')
 
   let cpuNote: string | null = null
   if (preset.cpu) {

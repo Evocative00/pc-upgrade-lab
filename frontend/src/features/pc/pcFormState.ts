@@ -22,6 +22,8 @@ export function isPartDrafts(value: unknown): value is PartDraft[] {
       (part.recognitionLevel == null || ['SPEC_GROUP', 'MODEL', 'PHYSICAL_VARIANT'].includes(String(part.recognitionLevel))) &&
       typeof part.edited === 'boolean' && typeof part.persisted === 'boolean' &&
       (part.capacityText === undefined || isString(part.capacityText)) &&
+      (part.autoQuantity === undefined || Number.isInteger(part.autoQuantity) && Number(part.autoQuantity) >= 1 && Number(part.autoQuantity) <= 64) &&
+      (part.autoCapacityBytes == null || Number.isSafeInteger(part.autoCapacityBytes) && Number(part.autoCapacityBytes) > 0) &&
       (part.visualSlot === undefined || part.visualSlot === 'SSD' || part.visualSlot === 'HDD') &&
       isRecord(part.specs) && Object.values(part.specs).every((spec) =>
         spec === null || ['string', 'number', 'boolean'].includes(typeof spec))

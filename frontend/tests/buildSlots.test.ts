@@ -233,6 +233,21 @@ test('RAM 묶음이 맞지 않거나 모르면 가격을 임의로 나누거나 
   })
 })
 
+test('빈 배치도에서 키트 하나를 확정하면 RAM 두 장을 한 행에 넣고 가격은 한 번만 계산한다', () => {
+  const entry = detail('RAM', 2)
+  entry.specification.moduleCapacityBytes = 8 * gib
+  const rows = applyCatalogSelection([], diagramTarget([], 'RAM'), entry.product, entry.specification)
+  const installed = ramModuleViews(rows, () => null)
+  assert.equal(installed.installedCount, 2)
+  assert.deepEqual(installed.modules.map(item => item.label[0]), ['8GB', '8GB'])
+  const [draft] = rows.filter(item => item.type === 'RAM')
+  assert.equal(draft.quantity, 2)
+  assert.equal(toPartInputs(rows).length, 1)
+  assert.deepEqual(priceTotal([{ draft, detail: entry }]), {
+    amountKrw: 100000, pricedItems: 1, unpriced: 0, quantityNeedsCheck: 0,
+  })
+})
+
 test('카탈로그 연결은 최신 수량·수집 원문·용량을 유지하고 같은 자리의 행을 갱신한다', () => {
   const original = named('RAM', 'raw RAM', { source: 'AUTO', rawName: 'raw RAM', quantity: 2,
     specs: { capacityBytes: 8 * gib } })

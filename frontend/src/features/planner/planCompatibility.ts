@@ -44,6 +44,22 @@ export function compatibilityAssessment(compat: PlanCompatibility) {
   return compat.guide.summary
 }
 
+// 검사 요청의 성공과 실제 장착 가능 여부를 구분한다. 검사할 교체품이 없는 기존 PC의 진단은 유지한다.
+export function planReviewStatus(compat: PlanCompatibility, plan: UpgradePlan) {
+  switch (compat.state.status) {
+    case 'loading': return 'checking'
+    case 'error': return 'failed'
+    case 'idle': return plan.items.some(item => item.choice) ? 'unverified' : 'ready'
+    case 'done': return compat.state.result.status === 'INCOMPATIBLE' ? 'blocked' : 'ready'
+  }
+}
+
+export const REVIEW_MESSAGE = {
+  checking: '교체할 부품의 호환성을 확인하고 있어요',
+  failed: '호환성 검사에 실패해 성능 판정을 보류했어요',
+  unverified: '호환성을 확인할 부품 정보가 필요해요',
+}
+
 // 서버의 ram[i]는 실제 요청에 보낸 RAM 순서다. 단일 부품도 요청에 포함한 행만 연결한다.
 function requestedFieldIndexes(drafts: PartDraft[]): (field: string) => number[] {
   const request = buildCompatibilityRequest(drafts)

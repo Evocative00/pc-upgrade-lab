@@ -1,4 +1,5 @@
 import type { PartInput, PartType, ScanResult } from '../pc-scan/types.ts'
+import type { CatalogSpecification } from '../catalog/catalogTypes.ts'
 import { PART_TYPES, getPartTypeInfo } from './partCategories.ts'
 import type { PartDraft } from './types.ts'
 
@@ -37,7 +38,7 @@ export function toPersistedDraft(part: PartInput): PartDraft {
 }
 
 export function createManualDraft(type: PartType): PartDraft {
-  return toDraft({
+  const draft = toDraft({
     type,
     displayName: '',
     rawName: null,
@@ -47,13 +48,60 @@ export function createManualDraft(type: PartType): PartDraft {
     matchStatus: 'UNMATCHED',
     specs: {},
   })
+  if (type === 'RAM') draft.autoQuantity = 1
+  if (type === 'RAM' || type === 'STORAGE') draft.autoCapacityBytes = null
+  return draft
+}
+
+const positiveInt = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+
+// 판매 용량은 십진 GB다. 제품명이나 단위가 불분명한 숫자를 파싱하지 않는다.
+function storageCapacity(spec: CatalogSpecification) {
+  const { capacityBytes, advertisedCapacityGb, capacityBasis } = spec
+  if (capacityBasis != null && capacityBasis !== 'DECIMAL_GB') return null
+  if (advertisedCapacityGb == null) return positiveInt(capacityBytes) ? capacityBytes : null
+  if (typeof advertisedCapacityGb !== 'number') return null
+  const bytes = Math.round(advertisedCapacityGb * 1_000_000_000)
+  return positiveInt(bytes) && bytes / 1_000_000_000 === advertisedCapacityGb &&
+    (capacityBytes == null || capacityBytes === bytes) ? bytes : null
+}
+
+// 미리보기와 실제 연결에서 같은 규칙을 쓴다. 다른 제품을 고르거나 연결을 해제하면
+// 이전 제품이 채운 필드만 초기값(1개, 용량 미확인)에서 다시 계산한다.
+export function catalogDefaults(type: PartType, spec: CatalogSpecification, current?: PartDraft) {
+  const defaults: { quantity?: number; capacityBytes?: number | null } = {}
+  if (type !== 'RAM' && type !== 'STORAGE') return defaults
+  if (current && (current.type !== type || current.persisted || current.source !== 'MANUAL')) return defaults
+  const blank = !current || !current.displayName.trim()
+  const { moduleCount, moduleCapacityBytes } = spec
+  const kit = type === 'RAM' && positiveInt(moduleCount) && moduleCount <= 64 &&
+    positiveInt(moduleCapacityBytes) && Number.isSafeInteger(moduleCount * moduleCapacityBytes)
+  if (type === 'RAM' && (!current || current.autoQuantity === current.quantity || blank && !current.edited && current.quantity === 1)) {
+    defaults.quantity = kit ? moduleCount : 1
+  }
+  const bytes = current?.specs.capacityBytes ?? null
+  // 구버전 임시 행에도 수량만 입력하고 용량을 한 번도 편집하지 않은 경우가 있다.
+  if (current?.capacityText === undefined && (current?.autoCapacityBytes === bytes || blank && current?.specs.capacityBytes === undefined)) {
+    defaults.capacityBytes = type === 'STORAGE' ? storageCapacity(spec) : kit ? moduleCapacityBytes : null
+  }
+  return defaults
+}
+
+function withCatalogDefaults(draft: PartDraft, spec: CatalogSpecification = {}): PartDraft {
+  const { quantity, capacityBytes } = catalogDefaults(draft.type, spec, draft)
+  if (quantity !== undefined) draft = { ...draft, quantity, autoQuantity: quantity }
+  if (capacityBytes !== undefined) {
+    const specs = (draft.specs.capacityBytes ?? null) === capacityBytes ? draft.specs : { ...draft.specs, capacityBytes }
+    draft = { ...draft, autoCapacityBytes: capacityBytes, specs }
+  }
+  return draft
 }
 
 // 표시 이름을 바꾸면 기존 카탈로그 연결은 맞지 않을 수 있으므로 해제한다.
 // 자동 인식 항목이어도 source와 rawName은 그대로 둔다 (원문 보존 규칙).
 export function renameDraft(draft: PartDraft, displayName: string): PartDraft {
   return {
-    ...draft,
+    ...withCatalogDefaults(draft),
     displayName,
     catalogProductId: null,
     matchStatus: 'UNMATCHED',
@@ -66,14 +114,14 @@ export function renameDraft(draft: PartDraft, displayName: string): PartDraft {
 export function linkCatalog(
   draft: PartDraft,
   product: { id: string; modelName: string; type: PartType; modelId?: string | null },
+  specification?: CatalogSpecification,
 ): PartDraft {
   if (product.type !== draft.type || !product.id.trim() || product.id.length > 128 ||
     !product.modelName.trim() || product.modelName.length > 255) {
     throw new Error('현재 항목에 연결할 수 없는 부품입니다.')
   }
-  // 장착 수량과 수집 제원은 사용자 PC의 사실이다. 카탈로그의 RAM 묶음 수량 등을 복사하지 않는다.
   return {
-    ...draft,
+    ...withCatalogDefaults(draft, specification),
     displayName: product.modelName,
     catalogProductId: product.id,
     matchStatus: 'MATCHED',
@@ -84,7 +132,7 @@ export function linkCatalog(
 }
 
 export function unlinkCatalog(draft: PartDraft): PartDraft {
-  return { ...draft, catalogProductId: null, matchStatus: 'UNMATCHED',
+  return { ...withCatalogDefaults(draft), catalogProductId: null, matchStatus: 'UNMATCHED',
     ...(draft.catalogModelId !== undefined ? { catalogModelId: null } : {}),
     ...(draft.recognitionLevel !== undefined ? { recognitionLevel: null } : {}), edited: true }
 }
@@ -95,7 +143,7 @@ export function linkCatalogModel(draft: PartDraft,
     !model.modelName.trim() || model.modelName.length > 255) {
     throw new Error('현재 항목에 확인할 수 없는 부품 모델입니다.')
   }
-  return { ...draft, displayName: model.modelName, catalogModelId: model.id,
+  return { ...withCatalogDefaults(draft), displayName: model.modelName, catalogModelId: model.id,
     recognitionLevel: model.kind === 'RAM_SPEC_GROUP' ? 'SPEC_GROUP' : 'MODEL',
     catalogProductId: null, matchStatus: 'UNMATCHED', edited: true }
 }
@@ -108,10 +156,15 @@ export function getCapacityBytes(part: PartInput): number | null {
   return typeof value === 'number' ? value : null
 }
 
+export function setQuantity(draft: PartDraft, quantity: number): PartDraft {
+  return { ...draft, quantity, autoQuantity: undefined, edited: true }
+}
+
 export function setCapacityBytes(draft: PartDraft, bytes: number | null): PartDraft {
   return {
     ...draft,
     specs: { ...draft.specs, capacityBytes: bytes },
+    autoCapacityBytes: undefined,
     capacityText: undefined,
     edited: true,
   }
@@ -153,6 +206,16 @@ export function formatCapacity(part: PartInput): string | null {
   }
 
   return `${Number((bytes / unit.bytes).toFixed(2))} ${unit.label}`
+}
+
+// 제품명에 키트 전체 용량이 포함돼 있어도 실제 장착량은 한 모듈의 용량과 수량으로 계산한다.
+export function installedQuantityLabel(part: PartInput): string {
+  if (!Number.isSafeInteger(part.quantity) || part.quantity < 1 || part.quantity > 64) return '수량 확인 필요'
+  if (part.type !== 'RAM') return part.quantity > 1 ? `× ${part.quantity}` : ''
+  const bytes = getCapacityBytes(part)
+  const count = `모듈 ${part.quantity}개`
+  if (!bytes || bytes < 0 || !Number.isSafeInteger(bytes * part.quantity)) return count
+  return `${count} · 총 ${Number((bytes * part.quantity / 1024 ** 3).toFixed(2))} GiB`
 }
 
 // 용량 이외의 제원을 "키: 값" 목록으로. 미확인(null)은 그대로 알린다.
